@@ -3104,6 +3104,22 @@ export function computeEstoqueQuantidadesPorLocal(
   const loteVasId = estoqueItem?.lotes?.[0]?.vasilhame_id;
   if (loteVasId) addCandidate(vasilhameById.get(loteVasId));
 
+  // Unitários No Pátio (Bombona/IBC/Tambor) do mesmo produto/cliente/lote:
+  // origem tanka não grava estoque_id na composição — sem este passo eles
+  // ficam de fora de candidateVas quando tanques stamped já populam o set,
+  // e a coluna Embalado zera (O-39 item 335 / T420·T516).
+  const loteEstoquePhysEarly = normLoteKey(
+    estoqueItem.lote || estoqueItem.lotes?.[0]?.lote
+  );
+  if (loteEstoquePhysEarly && saldoCtx?.vasilhamesNoPatio) {
+    for (const v of saldoCtx.vasilhamesNoPatio) {
+      if (!isVasilhameLegadoEmbalado(v?.tipo)) continue;
+      if (!vasilhameMatchesEstoqueProdutoCliente(v, estoqueItem)) continue;
+      if (!vasilhameMatchesEstoqueLote(v, loteEstoquePhysEarly)) continue;
+      addCandidate(v);
+    }
+  }
+
   // Sem rastro FIFO e sem stamp: fallback legado (entrada direta / OP).
   const patioList =
     candidateVas.size > 0
@@ -3130,9 +3146,6 @@ export function computeEstoqueQuantidadesPorLocal(
   let physicalPatioMine = 0;
   /** @type {Set<string>} */
   const physicalCountedVasIds = new Set();
-  const loteEstoquePhysEarly = normLoteKey(
-    estoqueItem.lote || estoqueItem.lotes?.[0]?.lote
-  );
   if (saldoCtx?.tankaFifoSharesByVasilhameId) {
     for (const [vasId, byEst] of saldoCtx.tankaFifoSharesByVasilhameId) {
       const v = vasilhameById.get(vasId);
@@ -3174,7 +3187,9 @@ export function computeEstoqueQuantidadesPorLocal(
     );
   }
   // Dono do rótulo de lote quando o FIFO tanka está inconsistente (saldo
-  // livro 0 / stamp só de tanka): inclui o tanque no orçamento físico.
+  // livro 0 / stamp só de tanka): inclui o tanque/unitário no orçamento físico.
+  // Unitários (Bombona/IBC/Tambor) também entram — senão tanques esgotam
+  // roomOp e Embalado fica "—" com bombonas No Pátio do mesmo lote.
   const loteEstoquePhys = loteEstoquePhysEarly;
   if (loteEstoquePhys && saldoCtx?.vasilhamesNoPatio) {
     for (const v of saldoCtx.vasilhamesNoPatio) {
@@ -3182,7 +3197,6 @@ export function computeEstoqueQuantidadesPorLocal(
       if (isVasilhameExpedido(v)) continue;
       if ((v.status || "No Pátio") !== "No Pátio") continue;
       if ((v.tipo || "") === "Tankagem") continue;
-      if (isVasilhameLegadoEmbalado(v.tipo)) continue;
       if (!vasilhameMatchesEstoqueProdutoCliente(v, estoqueItem)) continue;
       if (!vasilhameMatchesEstoqueLote(v, loteEstoquePhys)) continue;
       const qtdPhys = resolveQuantidadeEstoqueNoVasilhame(
@@ -3380,13 +3394,14 @@ export function computeEstoqueQuantidadesPorLocal(
     roomOp = Math.max(0, roundOp(estoqueItem, roomOp - qtdTanka));
   }
 
-  // Residual do saldo ainda sem local: tanques No Pátio do mesmo
+  // Residual do saldo ainda sem local: tanques/unitários No Pátio do mesmo
   // produto/cliente/lote sem stamp de outro estoque (METANOL Vibra T465/T424
   // com composição sem estoque_id). Só após tanka — assim E632 fica com o
   // pátio e entradas irmãs com saldo só em tanka não roubam os litros.
   // Ignora residual de arredondamento (ex.: E514 1,7 kg após tanka) para
   // não fragmentar tanques inteiros do dono real.
   // Não reivindicar tanque cujo dono FIFO de tanka já é outro estoque.
+  // Unitários (Bombona/IBC/Tambor) vão para Embalado, não Saldo Tanque.
   const residualMinOp = estoqueOperaEmLitros(estoqueItem) ? 1 : 10;
   if (
     roomOp >= residualMinOp &&
@@ -3399,8 +3414,8 @@ export function computeEstoqueQuantidadesPorLocal(
       if (isVasilhameExpedido(v)) continue;
       if ((v.status || "No Pátio") !== "No Pátio") continue;
       if ((v.tipo || "") === "Tankagem") continue;
-      if (isVasilhameLegadoEmbalado(v.tipo)) continue;
-      if (vasilhameHasTankaFifoShares(v, saldoCtx)) {
+      const unitario = isVasilhameLegadoEmbalado(v.tipo);
+      if (!unitario && vasilhameHasTankaFifoShares(v, saldoCtx)) {
         // Dono FIFO conhecido: só a fatia deste estoque (nunca o tanque cheio).
         const mine = tankaFifoShareOperacional(estoqueItem, v, saldoCtx);
         if (mine > 0) {
@@ -3451,7 +3466,11 @@ export function computeEstoqueQuantidadesPorLocal(
       if (qtd <= 0) continue;
 
       vasilhamesContados.add(v.id);
-      qtyVasilhamesOp += qtd;
+      if (unitario) {
+        qtyPatioOp += qtd;
+      } else {
+        qtyVasilhamesOp += qtd;
+      }
       roomOp = Math.max(0, roundOp(estoqueItem, roomOp - qtd));
     }
   }
@@ -3563,7 +3582,13 @@ export function computeEstoqueQuantidadesPorLocal(
     // Saldo menor que o alocado (ex.: ajuste manual embalado −1 L):
     // em litros o envaseIntegral só absorve ≤0,001 — sem este ramo o
     // pátio ficava inchado e a grade ignorava o ledger.
+    // Quando o pátio físico (tanques + Bombona/IBC) já supera o livro,
+    // não sacrificar Embalado para fechar o gap — o orçamento físico manda
+    // (O-39: 2 tanques 3900 + bombona 182 com saldo livro 3724).
     let remaining = roundOp(estoqueItem, -diff);
+    if (physicalPatioMine > saldoOp + 0.5) {
+      remaining = 0;
+    }
     if ((qtyPatioOp > 0 || entradaEmbalado) && remaining > 0) {
       const take = Math.min(qtyPatioOp, remaining);
       qtyPatioOp = Math.max(0, roundOp(estoqueItem, qtyPatioOp - take));

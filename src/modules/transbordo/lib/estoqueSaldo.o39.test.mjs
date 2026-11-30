@@ -157,6 +157,7 @@ const tankT220 = {
   ],
 };
 
+// Bombona com stamp de estoque (entrada direta / OP lastreado).
 const bombona = {
   id: "vas-bomb",
   placa: "07 x Bombonas de 20 L",
@@ -169,6 +170,7 @@ const bombona = {
   produto_nome: "SISBRAX SCAVE O-39",
   produto_codigo: "1023957",
   cliente_nome: "VIBRA ENERGIA",
+  numero_op: "T420",
   composicao: [
     {
       lote: "2609080977",
@@ -176,6 +178,33 @@ const bombona = {
       entrada_id: ID_335,
       quantidade_l: 140,
       quantidade_kg: 182,
+    },
+  ],
+};
+
+// Bombona origem tanka: composição sem estoque_id (só lote) — cenário real T516.
+const bombonaSemStamp = {
+  id: "vas-bomb-tanka",
+  placa: "25 x Bombonas de 20 L",
+  tipo: "Bombona de 20 L",
+  status: "No Pátio",
+  volume: 500,
+  peso_liquido: 650,
+  densidade: DENS,
+  lote: "2609080977",
+  produto_nome: "SISBRAX SCAVE O-39",
+  produto_codigo: "1023957",
+  cliente_nome: "VIBRA ENERGIA",
+  numero_op: "T516",
+  composicao: [
+    {
+      lote: "2609080977",
+      // Stamp de tanka — não é id de estoque (persistência de origem tanka).
+      estoque_id: ID_TANKA,
+      entrada_id: ID_TANKA,
+      quantidade_l: 500,
+      quantidade_kg: 650,
+      transbordo_codigo: "T516",
     },
   ],
 };
@@ -246,13 +275,13 @@ const transbordos = [
   },
 ];
 
-const vasilhames = [tankOwnA, tankOwnB, tankT220, bombona];
+const vasilhames = [tankOwnA, tankOwnB, tankT220, bombona, bombonaSemStamp];
 const estoques = [estoque335, estoque336];
 
 const ctx = createEstoqueSaldoContext(transbordos, [], vasilhames, [], estoques);
 ctx.claimedLitersByVasilhameId.clear();
 
-// 335: saldo livro 3724 — só os próprios tanques (não T220).
+// 335: saldo livro 3724 — só os próprios tanques (não T220) + bombonas Embalado.
 {
   const saldo = computeEstoqueSaldo(estoque335, transbordos, [], vasilhames, ctx);
   const locais = computeEstoqueQuantidadesPorLocal(estoque335, {
@@ -266,13 +295,18 @@ ctx.claimedLitersByVasilhameId.clear();
     Math.abs(locais.patio - 0.001) > 1e-9,
     `335 embalado residual 0,001 kg (veio ${locais.patio})`
   );
-  // 2 tanques próprios (3900) ± bombona em embalado — sem T220 (1950 extra).
+  // Bombonas No Pátio do lote (182 + 650) devem aparecer em Embalado.
   assert(
-    locais.vasilhames <= 3900 + 1,
-    `335 tanque acima dos 2 tanques próprios: ${locais.vasilhames}`
+    Math.abs(locais.patio - (182 + 650)) < 0.05,
+    `335 Embalado deve ser 832 kg (T420+T516); veio ${locais.patio}`
+  );
+  // 2 tanques próprios (3900) — sem T220 (1950 extra).
+  assert(
+    Math.abs(locais.vasilhames - 3900) < 0.05,
+    `335 tanque deve ser 3900; veio ${locais.vasilhames}`
   );
   assert(
-    locais.vasilhames + locais.patio < 3900 + 182 + 1950 - 10,
+    locais.vasilhames + locais.patio < 3900 + 832 + 1950 - 10,
     `335 suspeito de incluir T220: tanque=${locais.vasilhames} embalado=${locais.patio}`
   );
   console.log("335 ok", locais);

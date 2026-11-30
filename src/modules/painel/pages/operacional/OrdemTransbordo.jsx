@@ -77,6 +77,8 @@ import {
   aggregateComposicaoByLote,
   seedComposicaoFromVasilhame,
 } from "@transbordo/lib/vasilhameComposicao";
+import { usePainelRealtimeReload } from "@painel/hooks/usePainelRealtimeReload";
+import { PAINEL_RT } from "@painel/lib/realtimeSources";
 
 const INPUT_EDITABLE = "bg-card";
 const PERM = "painel_operacional_ordem_transbordo";
@@ -378,6 +380,12 @@ export default function OrdemTransbordo() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  usePainelRealtimeReload({
+    tables: PAINEL_RT.ordemTransbordo.tables,
+    entities: PAINEL_RT.ordemTransbordo.entities,
+    onReload: loadData,
+  });
 
   const origemOptions = useMemo(
     () =>

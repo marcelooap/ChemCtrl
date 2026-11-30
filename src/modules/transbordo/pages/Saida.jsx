@@ -1159,7 +1159,7 @@ export default function Saida({
                               ? "border-b-2 border-primary/25"
                               : "border-b border-primary/10"
                           }`
-                        : wmsNok
+                        : wmsNok && !isExpedicao
                           ? `border-b border-border last:border-0 bg-amber-50/40 dark:bg-amber-950/20 hover:bg-amber-50/60 dark:hover:bg-amber-950/30`
                           : `border-b border-border last:border-0 hover:bg-muted/40 ${
                               i % 2 === 1 ? "bg-muted/40/30" : ""
@@ -1408,6 +1408,7 @@ export default function Saida({
         showRelatorioFiscal={!isExpedicao}
         showChecklistColumn={isExpedicao}
         showValidadeLacreColumns={isExpedicao}
+        showWmsNokHighlight={!isExpedicao}
         checklistItems={
           isExpedicao
             ? checklistItemsFromBooking(

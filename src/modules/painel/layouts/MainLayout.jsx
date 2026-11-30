@@ -30,6 +30,7 @@ import {
 import { SECTION_ACCESS_KEYS } from '@industrializacao/lib/rbac/permissionCatalog';
 import AppShell from '@shared/components/layout/AppShell';
 import ModuleSidebar from '@shared/components/layout/ModuleSidebar';
+import { SaidaNovasProvider } from '@transbordo/context/SaidaNovasContext';
 
 /**
  * Layout do Painel — hub de módulos para usuários internos.
@@ -172,23 +173,25 @@ export default function MainLayout() {
   }
 
   return (
-    <AppShell
-      contentClassName="overflow-hidden"
-      sidebar={({ collapsed, setCollapsed }) => (
-        <ModuleSidebar
-          collapsed={collapsed}
-          setCollapsed={setCollapsed}
-          logoSrc="/icons/chemctrl-logo.svg"
-          logoAlt="ChemCtrl"
-          moduleName={t('sidebar.moduleName')}
-          moduleSubtitle={t('painel.subtitle')}
-          items={items}
-          canAccessPath={(path) =>
-            path === '/painel/home' || canAccessRoute(user, path)
-          }
-          showModulesLink={false}
-        />
-      )}
-    />
+    <SaidaNovasProvider channelKey="painel">
+      <AppShell
+        contentClassName="overflow-hidden"
+        sidebar={({ collapsed, setCollapsed }) => (
+          <ModuleSidebar
+            collapsed={collapsed}
+            setCollapsed={setCollapsed}
+            logoSrc="/icons/chemctrl-logo.svg"
+            logoAlt="ChemCtrl"
+            moduleName={t('sidebar.moduleName')}
+            moduleSubtitle={t('painel.subtitle')}
+            items={items}
+            canAccessPath={(path) =>
+              path === '/painel/home' || canAccessRoute(user, path)
+            }
+            showModulesLink={false}
+          />
+        )}
+      />
+    </SaidaNovasProvider>
   );
 }

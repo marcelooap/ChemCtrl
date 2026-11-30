@@ -34,6 +34,8 @@ import {
   buildVasilhameReservaRows,
   loadIndustrializacaoVasilhames,
 } from '@painel/lib/vasilhameReservas';
+import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
+import { PAINEL_RT } from '@painel/lib/realtimeSources';
 
 const TAB_TRIGGER_CLASS =
   'gap-2 px-5 py-2.5 text-sm font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md';
@@ -153,6 +155,12 @@ export default function Estoque() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  usePainelRealtimeReload({
+    tables: PAINEL_RT.estoqueOperacional.tables,
+    entities: PAINEL_RT.estoqueOperacional.entities,
+    onReload: loadData,
+  });
 
   const allClientsLabel = t('painel.operacional.estoque.allClients');
   const noClientLabel = t('painel.operacional.estoque.tankas.noClient');

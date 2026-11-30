@@ -3,12 +3,12 @@ import { useParams } from 'react-router-dom';
 import { I18nextProvider, useTranslation } from 'react-i18next';
 import { ThemeProvider } from '@/lib/theme/ThemeProvider';
 import { fetchPublicLotInfo, fetchPublicCoaData, fetchPublicSdsSignedUrl, fetchPublicRawMaterialInfo } from '@industrializacao/api/publicApi';
-import { generateCOAPDF } from '@industrializacao/lib/pdfReports';
 import { openProtectedPdf, revokeBlobUrl } from '@industrializacao/lib/protectedDocument';
 import publicI18n, { initPublicI18n } from '@/i18n/publicI18n';
 import { fmtDate } from '@/i18n/formatters';
 import { FileText, Download, Loader2, ShieldCheck, Package, Calendar, Building2, Hash, AlertCircle, Eye } from 'lucide-react';
 import PublicRawMaterialView from '@industrializacao/components/consulta/PublicRawMaterialView';
+import PublicQualityControlView from '@industrializacao/components/consulta/PublicQualityControlView';
 
 const LOGO_URL = 'https://media.base44.com/images/public/6a3bc68b6dcf809125758419/afb4730f3_image.png';
 
@@ -45,6 +45,7 @@ function ConsultaPublicaPage() {
   const [coaLoading, setCoaLoading] = useState(false);
   const [sdsLoading, setSdsLoading] = useState(false);
   const [pdfViewer, setPdfViewer] = useState(null);
+  const [qcViewer, setQcViewer] = useState(null);
 
   useForceLightMode();
 
@@ -97,7 +98,7 @@ function ConsultaPublicaPage() {
     };
   }, [pdfViewer]);
 
-  const handleCOA = async (view) => {
+  const handleViewQualityControl = async () => {
     setCoaLoading(true);
     try {
       const coaData = await fetchPublicCoaData(token);
@@ -105,30 +106,16 @@ function ConsultaPublicaPage() {
         alert(t('publicTraceability.coa.notAvailable'));
         return;
       }
-      const result = { ...coaData.result, results: parseArr(coaData.result.results) };
-      const containers = parseArr(coaData.containers);
-      const blob = await generateCOAPDF(result, coaData.production || {}, containers, coaData.recipe || {}, { returnBlob: true, locale: 'en' });
-      const url = URL.createObjectURL(blob);
-      const downloadName = 'COA ' + (result.lot || 'report') + '.pdf';
-      const revoke = () => revokeBlobUrl(url);
-
-      if (view) {
-        setPdfViewer({
-          url,
-          title: t('publicTraceability.coa.viewerTitle', { lot: result.lot || lotInfo?.lot }),
-          downloadName,
-          isBlob: true,
-          revoke,
-        });
-      } else {
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = downloadName;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(revoke, 5000);
-      }
+      const result = {
+        ...coaData.result,
+        results: parseArr(coaData.result.results),
+      };
+      setQcViewer({
+        title: t('publicTraceability.coa.viewerTitle', {
+          lot: result.lot || lotInfo?.lot,
+        }),
+        result,
+      });
     } catch (e) {
       alert(t('publicTraceability.coa.generateError'));
     } finally {
@@ -144,6 +131,8 @@ function ConsultaPublicaPage() {
     }
     setPdfViewer(null);
   };
+
+  const closeQcViewer = () => setQcViewer(null);
 
   const handleSDS = async (view) => {
     setSdsLoading(true);
@@ -166,6 +155,7 @@ function ConsultaPublicaPage() {
           title: t('publicTraceability.sds.viewerTitle', { lot: lotInfo?.lot }),
           downloadName: filename,
           isBlob: true,
+          allowDownload: true,
           revoke,
         });
       }
@@ -279,7 +269,7 @@ function ConsultaPublicaPage() {
           </div>
         </div>
 
-        {/* COA Section */}
+        {/* Controle de Qualidade (ensaios + resultado — só visualização) */}
         <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 mb-4">
           <div className="flex items-center justify-between mb-4">
             <div>
@@ -293,26 +283,16 @@ function ConsultaPublicaPage() {
             )}
           </div>
           {lotInfo.has_coa ? (
-            <div className="flex flex-col sm:flex-row gap-3">
-              <button
-                onClick={() => handleCOA(true)}
-                disabled={coaLoading}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 text-sm font-medium transition-colors hover:bg-blue-50 disabled:opacity-50"
-                style={{ borderColor: '#1e56a0', color: '#1e56a0' }}
-              >
-                {coaLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Eye className="w-4 h-4" />}
-                {t('publicTraceability.coa.view')}
-              </button>
-              <button
-                onClick={() => handleCOA(false)}
-                disabled={coaLoading}
-                className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-                style={{ background: '#1e56a0' }}
-              >
-                {coaLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                {t('publicTraceability.coa.download')}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleViewQualityControl}
+              disabled={coaLoading}
+              className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl border-2 text-sm font-medium transition-colors hover:bg-blue-50 disabled:opacity-50"
+              style={{ borderColor: '#1e56a0', color: '#1e56a0' }}
+            >
+              {coaLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Eye className="w-4 h-4" />}
+              {t('publicTraceability.coa.view')}
+            </button>
           ) : (
             <div className="flex items-center gap-2 p-4 rounded-xl bg-gray-100">
               <FileText className="w-4 h-4 text-gray-400 shrink-0" />
@@ -363,14 +343,48 @@ function ConsultaPublicaPage() {
           )}
         </div>
 
-        {/* PDF Viewer Overlay */}
+        {/* Controle de Qualidade — visualização (sem download) */}
+        {qcViewer && (
+          <div
+            className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+            onClick={closeQcViewer}
+          >
+            <div
+              className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col border border-gray-200"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div
+                className="flex items-center justify-between px-4 py-3 border-b border-gray-200 shrink-0"
+                style={{ background: '#1e56a0' }}
+              >
+                <span className="text-white text-sm font-semibold">
+                  {qcViewer.title}
+                </span>
+                <button
+                  type="button"
+                  onClick={closeQcViewer}
+                  className="text-white text-xs font-medium px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30"
+                >
+                  {t('publicTraceability.coa.close')}
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 overflow-auto">
+                <PublicQualityControlView result={qcViewer.result} />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SDS PDF Viewer Overlay (download permitido só para FDS) */}
         {pdfViewer && (
           <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={closePdfViewer}>
             <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl h-[85vh] flex flex-col border border-gray-200" onClick={e => e.stopPropagation()}>
               <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200" style={{ background: '#1e56a0' }}>
                 <span className="text-white text-sm font-semibold">{pdfViewer.title}</span>
                 <div className="flex items-center gap-2">
-                  <a href={pdfViewer.url} download={pdfViewer.downloadName} className="text-white text-xs font-medium px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 flex items-center gap-1"><Download className="w-3.5 h-3.5" /> {t('publicTraceability.coa.downloadButton')}</a>
+                  {pdfViewer.allowDownload ? (
+                    <a href={pdfViewer.url} download={pdfViewer.downloadName} className="text-white text-xs font-medium px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 flex items-center gap-1"><Download className="w-3.5 h-3.5" /> {t('publicTraceability.sds.downloadButton')}</a>
+                  ) : null}
                   <button onClick={closePdfViewer} className="text-white text-xs font-medium px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30">{t('publicTraceability.coa.close')}</button>
                 </div>
               </div>

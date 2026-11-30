@@ -63,6 +63,7 @@ import {
   upsertFiltracaoForVasilhame,
   syncFiltracaoFromVasilhame,
 } from "@transbordo/lib/filtracao";
+import { resolveVasilhameData } from "@transbordo/lib/vasilhameData";
 import {
   syncEstoqueSaldos,
   resolveEstoqueIdsFromVasilhame,
@@ -192,31 +193,6 @@ function resolveVasilhameMedida(vasilhame, transbordos = [], estoqueById = null)
     return { embalado: true, unidade: "kg" };
   }
   return { embalado: false, unidade: "L" };
-}
-
-/** Data da operação (transbordo) que gerou o vasilhame; senão, a data de criação. */
-function resolveVasilhameData(vasilhame, transbordos = []) {
-  if (!vasilhame) return null;
-  if (vasilhame.transbordo_id) {
-    const linked = (transbordos || []).find((t) => t.id === vasilhame.transbordo_id);
-    if (linked?.data) return linked.data;
-  }
-  const codigos = new Set(
-    [
-      vasilhame.numero_op,
-      ...(Array.isArray(vasilhame.composicao)
-        ? vasilhame.composicao.map((c) => c?.transbordo_codigo)
-        : []),
-    ]
-      .map((c) => String(c || "").trim())
-      .filter(Boolean)
-  );
-  const byCodigo = (transbordos || []).find((t) =>
-    codigos.has(String(t.codigo_transbordo || "").trim())
-  );
-  if (byCodigo?.data) return byCodigo.data;
-  const fromComp = (vasilhame.composicao || []).map((c) => c?.data).find(Boolean);
-  return fromComp || vasilhame.created_at || vasilhame.created_date || null;
 }
 
 function renderVolumeQuantidadeCells(

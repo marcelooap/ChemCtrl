@@ -31,7 +31,12 @@ const SaidaNovasContext = createContext({
   lastSaidaChange: null,
 });
 
-export function SaidaNovasProvider({ children, onlyIndustrializacao = false }) {
+export function SaidaNovasProvider({
+  children,
+  onlyIndustrializacao = false,
+  /** Override do sufixo de canal Realtime (ex.: hub Painel). */
+  channelKey: channelKeyProp,
+} = {}) {
   const { user } = useInternalAuth();
   const usuarioId = user?.id ? String(user.id) : '';
   const [unreadIds, setUnreadIds] = useState(EMPTY_SET);
@@ -39,7 +44,8 @@ export function SaidaNovasProvider({ children, onlyIndustrializacao = false }) {
   const [lastSaidaChange, setLastSaidaChange] = useState(null);
   const usuarioIdRef = useRef(usuarioId);
   usuarioIdRef.current = usuarioId;
-  const channelKey = onlyIndustrializacao ? 'ind' : 'tb';
+  const channelKey =
+    channelKeyProp || (onlyIndustrializacao ? 'ind' : 'tb');
   const modulo = onlyIndustrializacao ? ORIGEM_INDUSTRIALIZACAO : ORIGEM_TRANSBORDO;
 
   const bumpSaidasRevision = useCallback((payload) => {

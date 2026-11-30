@@ -26,6 +26,8 @@ import { entities } from '@transbordo/services/entities';
 import { base44 } from '@industrializacao/api/base44Client';
 import { getLatestRecipeForProduct } from '@industrializacao/lib/recipeRevisions';
 import { fmtDate } from '@/i18n/formatters';
+import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
+import { PAINEL_RT } from '@painel/lib/realtimeSources';
 import {
   OPERACAO,
   OPERACAO_BADGE_CLASS,
@@ -134,8 +136,8 @@ export default function QuitacaoOT() {
     };
   }, []);
 
-  const loadRows = useCallback(async () => {
-    setLoading(true);
+  const loadRows = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const result = await listQuitacaoOt({
         search: debouncedSearch,
@@ -160,13 +162,19 @@ export default function QuitacaoOT() {
       setTotal(0);
       setTotals(emptyQuitacaoOtTotals());
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [debouncedSearch, cliente, dateFrom, dateTo, page, t, toast]);
 
   useEffect(() => {
     loadRows();
   }, [loadRows]);
+
+  usePainelRealtimeReload({
+    tables: PAINEL_RT.quitacaoOt.tables,
+    entities: PAINEL_RT.quitacaoOt.entities,
+    onReload: loadRows,
+  });
 
   useEffect(() => {
     setPage(1);

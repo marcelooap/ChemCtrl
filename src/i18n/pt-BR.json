@@ -1627,7 +1627,7 @@
         "viewSaidaMissingTitle": "Saída não encontrada",
         "viewSaidaMissing": "A saída deste horário não está mais disponível.",
         "qtdEmbalagens": "Qtd. de embalagens",
-        "relatorioSaida": "Relatório de Saída",
+        "relatorioSaida": "Romaneio de Carga",
         "relatorioSaidaTitle": "Relatório de Saída {{codigo}}",
         "printLabel": "Imprimir etiqueta",
         "printBlocked": "Permita pop-ups para imprimir.",
@@ -1895,6 +1895,7 @@
       },
       "reservarMaterial": {
         "subtitle": "Reserve embalados do Transbordo e vasilhames em estoque da Industrialização e do Transbordo",
+        "recordsCount": "{{count}} registro(s)",
         "tableTitle": "Embalados por lote",
         "searchPlaceholder": "Buscar cliente, código, produto ou lote...",
         "filterClient": "Todos os clientes",
@@ -4329,8 +4330,8 @@
     "lotLabel": "Lote {{lot}}",
     "sections": {
       "lotInfo": "Informações do Lote",
-      "coa": "Certificado de Análise",
-      "coaSubtitle": "Documento oficial de qualidade"
+      "coa": "Controle de Qualidade",
+      "coaSubtitle": "Ensaios, metodologias e resultado final"
     },
     "fields": {
       "product": "Produto",
@@ -4352,13 +4353,28 @@
     "coa": {
       "available": "Disponível",
       "unavailable": "Indisponível",
-      "view": "Visualizar COA",
-      "download": "Baixar COA",
-      "notAvailable": "Certificado de Análise ainda não disponível.",
-      "viewerTitle": "Certificado de Análise — {{lot}}",
+      "view": "Visualizar controle de qualidade",
+      "download": "Baixar",
+      "notAvailable": "Controle de qualidade ainda não disponível.",
+      "viewerTitle": "Controle de Qualidade — {{lot}}",
       "downloadButton": "Baixar",
       "close": "Fechar",
-      "generateError": "Erro ao gerar Certificado de Análise. Tente novamente."
+      "generateError": "Erro ao carregar o controle de qualidade. Tente novamente.",
+      "qcTitle": "Controle de Qualidade",
+      "qcSubtitle": "{{product}} · Lote {{lot}}",
+      "finalResult": "Resultado final",
+      "statusApproved": "Aprovado",
+      "statusRejected": "Reprovado",
+      "statusRestricted": "Aprovado com restrição",
+      "noRows": "Nenhum ensaio registrado para este lote.",
+      "columns": {
+        "analysis": "Ensaio",
+        "methodology": "Metodologia",
+        "unit": "Unidade",
+        "specification": "Especificação",
+        "result": "Resultado",
+        "status": "Status"
+      }
     },
     "rawMaterial": {
       "subtitle": "Estoque de MP",

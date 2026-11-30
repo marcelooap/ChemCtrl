@@ -6,15 +6,9 @@ import {
   Search,
 } from "lucide-react";
 import { formatVolume, formatMass, formatCurrency, formatNum } from "@transbordo/lib/format";
-import {
-  computeEstoqueSaldo,
-  createEstoqueSaldoContext,
-  getEstoqueQuantidade,
-  getEstoqueUnidade,
-} from "@transbordo/lib/estoqueSaldo";
 import { getDominantLote } from "@transbordo/lib/vasilhameComposicao";
 import { isMateriaPrimaIndustrializacao } from "@transbordo/lib/materiaPrimaIndustrializacao";
-import { useTransbordoWorkspace } from "@transbordo/hooks/useTransbordoWorkspace";
+import { useTransbordoHome } from "@transbordo/hooks/useTransbordoHome";
 
 const isSameMonth = (dateStr) => {
   if (!dateStr) return false;
@@ -68,169 +62,119 @@ const isInWeekMonSat = (dateStr, monday, saturday) => {
   return key >= toDateKey(monday) && key <= toDateKey(saturday);
 };
 
+const getEstoqueSaldoPersistido = (item) =>
+  Number(item?.saldo_final ?? item?.saldo_atual) || 0;
+
+const getDataEnvase = (v) => {
+  const fromComp = (v.composicao || []).map((c) => c?.data).find(Boolean);
+  return fromComp || v.created_date || v.created_at || null;
+};
+
+const calcDiasNoPatio = (v) => {
+  const dataEnvase = getDataEnvase(v);
+  if (!dataEnvase) return null;
+  const envase = new Date(String(dataEnvase).slice(0, 10) + "T00:00:00");
+  const hoje = new Date();
+  hoje.setHours(0, 0, 0, 0);
+  return Math.floor((hoje - envase) / (1000 * 60 * 60 * 24));
+};
+
+const DIAS_SEMANA_LABELS = ["Seg.", "Ter.", "Qua.", "Qui.", "Sex.", "Sab."];
+
 export default function Home() {
-  const { data: workspace, isLoading: loading } = useTransbordoWorkspace();
-
-  const { transbordos, estoque, vasilhames } = useMemo(() => {
-    const transbordos = workspace?.transbordos ?? [];
-    const vasilhames = workspace?.vasilhames ?? [];
-    const rawEstoque = workspace?.estoque ?? [];
-    const saidas = workspace?.saidas ?? [];
-
-    if (!workspace) {
-      return { transbordos: [], estoque: [], vasilhames: [] };
-    }
-
-    const saldoCtx = createEstoqueSaldoContext(
-      transbordos,
-      saidas,
-      vasilhames,
-      [],
-      rawEstoque
-    );
-    const estoqueWithSaldo = rawEstoque
-      .filter((e) => !isMateriaPrimaIndustrializacao(e, null))
-      .map((e) => {
-        const quantidade = getEstoqueQuantidade(e);
-        const unidade_medida = getEstoqueUnidade(e);
-        const itemOp = { ...e, quantidade, unidade_medida };
-        return {
-          ...itemOp,
-          saldo_atual: computeEstoqueSaldo(
-            itemOp,
-            transbordos,
-            saidas,
-            vasilhames,
-            saldoCtx
-          ),
-        };
-      });
-
-    return { transbordos, estoque: estoqueWithSaldo, vasilhames };
-  }, [workspace]);
-
-  const transbordosMes = transbordos.filter((t) => isSameMonth(t.data));
-  const volumeTransbordadoMes = transbordosMes.reduce(
-    (sum, t) => sum + (t.volume_total || 0),
-    0
-  );
-
-  const transbordosHoje = transbordos.filter((t) => isToday(t.data));
-  const volumeTransbordadoHoje = transbordosHoje.reduce(
-    (sum, t) => sum + (t.volume_total || 0),
-    0
-  );
-
-  const { monday: semanaInicio, saturday: semanaFim } = getWeekRangeMonSat();
-  const dataDia = formatDateBr(new Date());
-  const transbordosSemana = transbordos.filter((t) =>
-    isInWeekMonSat(t.data, semanaInicio, semanaFim)
-  );
-  const volumeTransbordadoSemana = transbordosSemana.reduce(
-    (sum, t) => sum + (t.volume_total || 0),
-    0
-  );
-
-  const totalEmEstoque = estoque.reduce(
-    (sum, e) => sum + (e.saldo_atual || 0),
-    0
-  );
-  const custoTotalEstoque = estoque.reduce(
-    (sum, e) => sum + (e.saldo_atual || 0) * (e.preco_unitario || 0),
-    0
-  );
-  const itensComSaldo = estoque.filter((e) => (e.saldo_atual || 0) > 0).length;
-
-  const cards = [
-    {
-      title: "VOLUME TRANSBORDADO NO MÊS",
-      value: loading ? "..." : `${formatNum(volumeTransbordadoMes, 0)} L`,
-      subtitle: loading
-        ? "Carregando..."
-        : `${transbordosMes.length} transbordo(s) registrado(s)`,
-      footer: loading
-        ? null
-        : {
-            primary: `${formatVolume(volumeTransbordadoHoje)} L hoje`,
-            secondary: `Média diária: ${formatVolume(
-              volumeTransbordadoMes /
-                Math.max(new Date().getDate(), 1)
-            )} L`,
-          },
-      icon: BarChart3,
-      color: "#3B82F6",
-      valueClass: "text-foreground",
-      accentClass: "border-b-blue-500",
-    },
-    {
-      title: "TRANSBORDADO NA SEMANA",
-      value: loading ? "..." : `${formatNum(volumeTransbordadoSemana, 0)} L`,
-      subtitle: loading
-        ? "Carregando..."
-        : `${transbordosSemana.length} transbordo(s) na semana`,
-      footer: loading
-        ? null
-        : {
-            primary: "Volume da semana (seg. a sáb.)",
-            secondary: `Acumulado no mês: ${formatNum(volumeTransbordadoMes, 0)} L`,
-          },
-      icon: ArrowLeftRight,
-      color: "#10B981",
-      valueClass: "text-emerald-600",
-      accentClass: "border-b-emerald-500",
-    },
-    {
-      title: "EM ESTOQUE",
-      value: loading ? "..." : formatNum(totalEmEstoque, 0),
-      subtitle: loading ? "Carregando..." : "unidades mistas",
-      subtitleClass: "text-amber-600 font-medium",
-      footer: loading
-        ? null
-        : {
-            primary: `Custo total armazenado: ${formatCurrency(custoTotalEstoque)}`,
-            secondary: `${itensComSaldo} item(ns) com saldo`,
-            primaryClass: "text-amber-700 dark:text-amber-500",
-          },
-      icon: Package,
-      color: "#F59E0B",
-      valueClass: "text-foreground",
-      accentClass: "border-b-amber-500",
-    },
-  ];
-
-  const DIAS_SEMANA_LABELS = ["Seg.", "Ter.", "Qua.", "Qui.", "Sex.", "Sab."];
-  const volumePorDia = DIAS_SEMANA_LABELS.map((label, offset) => {
-    const day = new Date(semanaInicio);
-    day.setDate(semanaInicio.getDate() + offset);
-    const key = toDateKey(day);
-    const volume = transbordosSemana
-      .filter((t) => String(t.data || "").slice(0, 10) === key)
-      .reduce((sum, t) => sum + (t.volume_total || 0), 0);
-    return { label, volume };
-  });
-
-  const transbordosDoDia = transbordosHoje.slice().sort((a, b) => {
-    return new Date(b.created_date || 0) - new Date(a.created_date || 0);
-  });
-
-  const operacoes = transbordosDoDia.map((t) => ({
-    numero: t.codigo_transbordo || "-",
-    produto: t.produto_nome || "-",
-    cliente: t.cliente_nome || "-",
-    volume: `${formatVolume(t.volume_total)} L`,
-    operadores: t.operadores || [],
-    data: t.data
-      ? new Date(t.data + "T00:00:00").toLocaleDateString("pt-BR")
-      : "-",
-  }));
-
+  const {
+    transbordos,
+    vasilhames: fracionados,
+    estoque,
+    isLoadingCore: loading,
+    isLoadingEstoque: loadingEstoque,
+  } = useTransbordoHome();
   const [fracionadosSearch, setFracionadosSearch] = useState("");
 
-  const fracionados = vasilhames.filter(
-    (v) =>
-      v.fracionado === true &&
-      (v.status || "No Pátio") === "No Pátio"
-  );
+  const metrics = useMemo(() => {
+    const { monday: semanaInicio, saturday: semanaFim } = getWeekRangeMonSat();
+    const dataDia = formatDateBr(new Date());
+
+    const transbordosMes = transbordos.filter((t) => isSameMonth(t.data));
+    const volumeTransbordadoMes = transbordosMes.reduce(
+      (sum, t) => sum + (t.volume_total || 0),
+      0
+    );
+
+    const transbordosHoje = transbordos.filter((t) => isToday(t.data));
+    const volumeTransbordadoHoje = transbordosHoje.reduce(
+      (sum, t) => sum + (t.volume_total || 0),
+      0
+    );
+
+    const transbordosSemana = transbordos.filter((t) =>
+      isInWeekMonSat(t.data, semanaInicio, semanaFim)
+    );
+    const volumeTransbordadoSemana = transbordosSemana.reduce(
+      (sum, t) => sum + (t.volume_total || 0),
+      0
+    );
+
+    // KPIs de estoque usam saldo_final persistido (visão resumida).
+    // O recálculo FIFO completo fica na tela de Estoque.
+    const estoqueOperacional = estoque.filter(
+      (e) => !isMateriaPrimaIndustrializacao(e, null)
+    );
+    const totalEmEstoque = estoqueOperacional.reduce(
+      (sum, e) => sum + getEstoqueSaldoPersistido(e),
+      0
+    );
+    const custoTotalEstoque = estoqueOperacional.reduce(
+      (sum, e) =>
+        sum + getEstoqueSaldoPersistido(e) * (Number(e.preco_unitario) || 0),
+      0
+    );
+    const itensComSaldo = estoqueOperacional.filter(
+      (e) => getEstoqueSaldoPersistido(e) > 0
+    ).length;
+
+    const volumePorDia = DIAS_SEMANA_LABELS.map((label, offset) => {
+      const day = new Date(semanaInicio);
+      day.setDate(semanaInicio.getDate() + offset);
+      const key = toDateKey(day);
+      const volume = transbordosSemana
+        .filter((t) => String(t.data || "").slice(0, 10) === key)
+        .reduce((sum, t) => sum + (t.volume_total || 0), 0);
+      return { label, volume };
+    });
+
+    const operacoes = transbordosHoje
+      .slice()
+      .sort(
+        (a, b) =>
+          new Date(b.created_date || b.created_at || 0) -
+          new Date(a.created_date || a.created_at || 0)
+      )
+      .map((t) => ({
+        numero: t.codigo_transbordo || "-",
+        produto: t.produto_nome || "-",
+        cliente: t.cliente_nome || "-",
+        volume: `${formatVolume(t.volume_total)} L`,
+        operadores: t.operadores || [],
+        data: t.data
+          ? new Date(t.data + "T00:00:00").toLocaleDateString("pt-BR")
+          : "-",
+      }));
+
+    return {
+      volumeTransbordadoMes,
+      volumeTransbordadoHoje,
+      volumeTransbordadoSemana,
+      transbordosMesCount: transbordosMes.length,
+      transbordosSemanaCount: transbordosSemana.length,
+      totalEmEstoque,
+      custoTotalEstoque,
+      itensComSaldo,
+      volumePorDia,
+      operacoes,
+      dataDia,
+    };
+  }, [transbordos, estoque]);
 
   const fracionadosFiltrados = useMemo(() => {
     const q = fracionadosSearch.trim().toLowerCase();
@@ -244,19 +188,64 @@ export default function Home() {
     );
   }, [fracionados, fracionadosSearch]);
 
-  const getDataEnvase = (v) => {
-    const fromComp = (v.composicao || []).map((c) => c?.data).find(Boolean);
-    return fromComp || v.created_date || v.created_at || null;
-  };
-
-  const calcDiasNoPatio = (v) => {
-    const dataEnvase = getDataEnvase(v);
-    if (!dataEnvase) return null;
-    const envase = new Date(String(dataEnvase).slice(0, 10) + "T00:00:00");
-    const hoje = new Date();
-    hoje.setHours(0, 0, 0, 0);
-    return Math.floor((hoje - envase) / (1000 * 60 * 60 * 24));
-  };
+  const cards = [
+    {
+      title: "VOLUME TRANSBORDADO NO MÊS",
+      value: loading ? "..." : `${formatNum(metrics.volumeTransbordadoMes, 0)} L`,
+      subtitle: loading
+        ? "Carregando..."
+        : `${metrics.transbordosMesCount} transbordo(s) registrado(s)`,
+      footer: loading
+        ? null
+        : {
+            primary: `${formatVolume(metrics.volumeTransbordadoHoje)} L hoje`,
+            secondary: `Média diária: ${formatVolume(
+              metrics.volumeTransbordadoMes /
+                Math.max(new Date().getDate(), 1)
+            )} L`,
+          },
+      icon: BarChart3,
+      color: "#3B82F6",
+      valueClass: "text-foreground",
+      accentClass: "border-b-blue-500",
+    },
+    {
+      title: "TRANSBORDADO NA SEMANA",
+      value: loading
+        ? "..."
+        : `${formatNum(metrics.volumeTransbordadoSemana, 0)} L`,
+      subtitle: loading
+        ? "Carregando..."
+        : `${metrics.transbordosSemanaCount} transbordo(s) na semana`,
+      footer: loading
+        ? null
+        : {
+            primary: "Volume da semana (seg. a sáb.)",
+            secondary: `Acumulado no mês: ${formatNum(metrics.volumeTransbordadoMes, 0)} L`,
+          },
+      icon: ArrowLeftRight,
+      color: "#10B981",
+      valueClass: "text-emerald-600",
+      accentClass: "border-b-emerald-500",
+    },
+    {
+      title: "EM ESTOQUE",
+      value: loadingEstoque ? "..." : formatNum(metrics.totalEmEstoque, 0),
+      subtitle: loadingEstoque ? "Carregando..." : "unidades mistas",
+      subtitleClass: "text-amber-600 font-medium",
+      footer: loadingEstoque
+        ? null
+        : {
+            primary: `Custo total armazenado: ${formatCurrency(metrics.custoTotalEstoque)}`,
+            secondary: `${metrics.itensComSaldo} item(ns) com saldo`,
+            primaryClass: "text-amber-700 dark:text-amber-500",
+          },
+      icon: Package,
+      color: "#F59E0B",
+      valueClass: "text-foreground",
+      accentClass: "border-b-amber-500",
+    },
+  ];
 
   return (
     <div className="h-full min-h-0 overflow-y-auto space-y-6">
@@ -321,10 +310,10 @@ export default function Home() {
             <h2 className="text-base font-semibold text-foreground">
               Transbordo do dia
             </h2>
-            <p className="text-xs text-muted-foreground mt-1">{dataDia}</p>
+            <p className="text-xs text-muted-foreground mt-1">{metrics.dataDia}</p>
           </div>
           <div className="flex items-start gap-1.5 sm:gap-2 shrink-0 overflow-x-auto">
-            {volumePorDia.map((dia) => (
+            {metrics.volumePorDia.map((dia) => (
               <div key={dia.label} className="flex flex-col items-center gap-1 min-w-[3.25rem]">
                 <span className="inline-flex items-center justify-center w-full px-2 py-0.5 rounded-md text-[11px] font-semibold bg-orange-100 text-orange-800">
                   {dia.label}
@@ -355,14 +344,14 @@ export default function Home() {
                     Carregando transbordos...
                   </td>
                 </tr>
-              ) : operacoes.length === 0 ? (
+              ) : metrics.operacoes.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="px-5 py-8 text-center text-muted-foreground">
                     Nenhum transbordo hoje.
                   </td>
                 </tr>
               ) : (
-                operacoes.map((op, i) => (
+                metrics.operacoes.map((op, i) => (
                   <tr
                     key={i}
                     className="border-b border-border last:border-0 hover:bg-muted/40 transition-colors"

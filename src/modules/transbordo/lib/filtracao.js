@@ -7,14 +7,30 @@
 import { roundVolume } from "@transbordo/lib/format";
 import { getDominantLote, placaKey } from "@transbordo/lib/vasilhameComposicao";
 import { resolveVasilhameExpedidoDisplay } from "@transbordo/lib/vasilhamePatio";
+import { resolveVasilhameData } from "@transbordo/lib/vasilhameData";
 
 export const PARTICULA_TAMANHOS = [
-  { key: "particulas_6", label: "6 mm", short: "6", max: 1950 },
-  { key: "particulas_14", label: "14 mm", short: "14", max: 346 },
-  { key: "particulas_21", label: "21 mm", short: "21", max: 61.2 },
-  { key: "particulas_38", label: "38 mm", short: "38", max: 10.6 },
-  { key: "particulas_70", label: "70 mm", short: "70", max: 1.6 },
+  { key: "particulas_6", label: "6 μm", short: "6", max: 1950 },
+  { key: "particulas_14", label: "14 μm", short: "14", max: 346 },
+  { key: "particulas_21", label: "21 μm", short: "21", max: 61.2 },
+  { key: "particulas_38", label: "38 μm", short: "38", max: 10.6 },
+  { key: "particulas_70", label: "70 μm", short: "70", max: 1.6 },
 ];
+
+/**
+ * Limites superiores de contagem por tamanho de partícula e classe SAE (AS4059).
+ * Gaps da tabela impressa são preenchidos de forma contínua: se a contagem
+ * ultrapassa o teto da classe N, cai na classe N+1.
+ */
+export const SAE_LIMITES_POR_PARTICULA = {
+  particulas_6: { 4: 521.3, 5: 973, 6: 1950, 7: 3890, 8: 7790, 9: 15600, 10: 31100 },
+  particulas_14: { 4: 92.7, 5: 173, 6: 346, 7: 692, 8: 1390, 9: 2770, 10: 5540 },
+  particulas_21: { 4: 16.5, 5: 30.6, 6: 61.2, 7: 122, 8: 245, 9: 490, 10: 980 },
+  particulas_38: { 4: 2.99, 5: 5.3, 6: 10.6, 7: 21.2, 8: 42.4, 9: 84.8, 10: 170 },
+  particulas_70: { 4: 0.3, 5: 0.8, 6: 1.6, 7: 3.2, 8: 6.4, 9: 12.8, 10: 25.6 },
+};
+
+export const SAE_CLASSES = [4, 5, 6, 7, 8, 9, 10];
 
 /** Contagens em formato PT-BR (ex.: 10.000 ou 13,547). */
 export function formatParticulaCount(v) {
@@ -25,6 +41,39 @@ export function formatParticulaCount(v) {
     minimumFractionDigits: 0,
     maximumFractionDigits: 3,
   });
+}
+
+/**
+ * SAE de um tamanho de partícula a partir da contagem.
+ * Retorna null se a contagem estiver vazia/inválida.
+ * Contagens acima do teto SAE 10 ainda retornam 10 (pior classe da tabela).
+ */
+export function calcSaePorParticula(particulaKey, contagem) {
+  if (contagem === null || contagem === undefined || contagem === "") return null;
+  const n = Number(contagem);
+  if (!Number.isFinite(n) || n < 0) return null;
+
+  const limites = SAE_LIMITES_POR_PARTICULA[particulaKey];
+  if (!limites) return null;
+
+  for (const sae of SAE_CLASSES) {
+    if (n <= limites[sae]) return sae;
+  }
+  return 10;
+}
+
+/**
+ * SAE final = maior SAE entre os tamanhos informados.
+ * Retorna null se nenhuma partícula tiver contagem válida.
+ */
+export function calcSaeFinal(particulas = {}) {
+  let max = null;
+  for (const { key } of PARTICULA_TAMANHOS) {
+    const sae = calcSaePorParticula(key, particulas[key]);
+    if (sae == null) continue;
+    if (max == null || sae > max) max = sae;
+  }
+  return max;
 }
 
 /**
@@ -295,9 +344,6 @@ export async function alignFiltracoesComVasilhames(
   ]);
 
   const vasById = new Map((vasList || []).filter((v) => v?.id).map((v) => [v.id, v]));
-  const transbordoById = new Map(
-    (transList || []).filter((t) => t?.id).map((t) => [t.id, t])
-  );
   const saidaByVas = indexSaidaItemsByVasilhame(saidaList);
   const rows = [];
   const patches = [];
@@ -308,13 +354,12 @@ export async function alignFiltracoesComVasilhames(
       linkedItems: saidaByVas.get(filtracao.vasilhame_id) || [],
       transbordos: transList || [],
     });
-    const transbordoId = mirrored.row?.transbordo_id || vasilhame?.transbordo_id;
-    const transbordo = transbordoId ? transbordoById.get(transbordoId) : null;
     if (vasilhame?.fracionado === true) continue;
     rows.push({
       ...mirrored.row,
+      // Mesma regra da tela de Vasilhames: data do transbordo (não created_at da filtração)
       data_operacao:
-        transbordo?.data ||
+        resolveVasilhameData(vasilhame, transList) ||
         mirrored.row?.created_at ||
         mirrored.row?.created_date ||
         null,

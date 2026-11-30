@@ -6,7 +6,9 @@ import { Button } from '@shared/components/ui/button';
 import { useToast } from '@shared/components/ui/use-toast';
 import { entities } from '@transbordo/services/entities';
 import {
+  isSaidaAgendamentoPendente,
   isSaidaExpedida,
+  listSaidaIdsAgendadas,
   listSaidaIdsExpedidas,
 } from '@transbordo/lib/saidaExpedicao';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
@@ -16,6 +18,7 @@ import AgendamentoConcluirCarregamentoModal from '@painel/components/comercial/A
 import AgendamentoCarregamentoChecklistModal from '@painel/components/comercial/AgendamentoCarregamentoChecklistModal';
 import AgendamentoJustificativaAtrasoModal from '@painel/components/comercial/AgendamentoJustificativaAtrasoModal';
 import SaidaViewDialog from '@transbordo/components/saida/SaidaViewDialog';
+import { isSaidaCancelada } from '@transbordo/lib/saidaOrigem';
 import PontualidadeStatsCard, {
   computePontualidadeStats,
 } from '@painel/components/logistica/PontualidadeStatsCard';
@@ -66,6 +69,8 @@ import {
   formatDateBR,
   findAgendamentoDisplayBySaida,
 } from '@painel/lib/agendamentosCarregamento';
+import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
+import { PAINEL_RT } from '@painel/lib/realtimeSources';
 
 const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
@@ -105,6 +110,8 @@ export default function AgendamentosGrade({
   const [agendamentos, setAgendamentos] = useState([]);
   const [saidas, setSaidas] = useState([]);
   const [expedidasIds, setExpedidasIds] = useState(() => new Set());
+  /** Saídas com agendamento ativo (qualquer semana) — status de listagem "Agendado". */
+  const [agendadasIds, setAgendadasIds] = useState(() => new Set());
   const [vasilhames, setVasilhames] = useState([]);
   const [entradas, setEntradas] = useState([]);
   const [activeSlot, setActiveSlot] = useState(null);
@@ -144,10 +151,21 @@ export default function AgendamentosGrade({
     return map;
   }, [saidas]);
 
-  /** Saídas ainda Aguardando (não expedidas) — únicas elegíveis para agendar. */
+  /**
+   * Saídas elegíveis no modal de horário livre:
+   * só agendamento "Pendente" (sem data programada e sem booking ativo).
+   */
   const saidasAguardando = useMemo(
-    () => (saidas || []).filter((s) => !isSaidaExpedida(s?.id, expedidasIds)),
-    [saidas, expedidasIds]
+    () =>
+      (saidas || []).filter((s) => {
+        if (!s?.id || isSaidaCancelada(s)) return false;
+        if (isSaidaExpedida(s.id, expedidasIds)) return false;
+        if (agendadasIds.has(String(s.id))) return false;
+        // Mesmo critério da listagem Comercial: Pendente = sem data programada.
+        if (!isSaidaAgendamentoPendente(s)) return false;
+        return true;
+      }),
+    [saidas, expedidasIds, agendadasIds]
   );
 
   const loadData = useCallback(
@@ -158,17 +176,20 @@ export default function AgendamentosGrade({
       const fromIso = toISODate(weekStart);
       const toIso = toISODate(addDays(weekStart, WEEKDAY_COUNT - 1));
       try {
-        const [bookings, saidasList, vascs, ents, expedidas] = await Promise.all([
-          listAgendamentosByRange(fromIso, toIso),
-          entities.saidas.list('-created_date'),
-          needVasilhames ? entities.vasilhames.list() : Promise.resolve([]),
-          needVasilhames ? entities.estoque.list() : Promise.resolve([]),
-          listSaidaIdsExpedidas(),
-        ]);
+        const [bookings, saidasList, vascs, ents, expedidas, agendadas] =
+          await Promise.all([
+            listAgendamentosByRange(fromIso, toIso),
+            entities.saidas.list('-created_date'),
+            needVasilhames ? entities.vasilhames.list() : Promise.resolve([]),
+            needVasilhames ? entities.estoque.list() : Promise.resolve([]),
+            listSaidaIdsExpedidas(),
+            listSaidaIdsAgendadas(),
+          ]);
         if (seq !== loadSeqRef.current) return;
         setAgendamentos(bookings || []);
         setSaidas(saidasList || []);
         setExpedidasIds(expedidas instanceof Set ? expedidas : new Set());
+        setAgendadasIds(agendadas instanceof Set ? agendadas : new Set());
         setVasilhames(vascs || []);
         setEntradas(ents || []);
         didLoadOnceRef.current = true;
@@ -184,6 +205,7 @@ export default function AgendamentosGrade({
         setAgendamentos([]);
         setSaidas([]);
         setExpedidasIds(new Set());
+        setAgendadasIds(new Set());
       } finally {
         if (seq === loadSeqRef.current && !isSilent) setLoading(false);
       }
@@ -194,6 +216,12 @@ export default function AgendamentosGrade({
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  usePainelRealtimeReload({
+    tables: PAINEL_RT.agendamentos.tables,
+    entities: PAINEL_RT.agendamentos.entities,
+    onReload: loadData,
+  });
 
   const lockedSaidaId = lockedSaida?.id;
   const lockedSaidaProgramada = lockedSaida?.data_programada;
@@ -227,14 +255,8 @@ export default function AgendamentosGrade({
     transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
   };
 
-  const scheduledSaidaIds = useMemo(() => {
-    const set = new Set();
-    for (const row of agendamentos) {
-      // Só bloqueia re-agendamento enquanto o slot ainda está ativo.
-      if (row?.saida_id && row.status === 'agendado') set.add(String(row.saida_id));
-    }
-    return set;
-  }, [agendamentos]);
+  /** Bloqueia re-agendamento de qualquer saída já com booking ativo (todas as semanas). */
+  const scheduledSaidaIds = agendadasIds;
 
   const occupiedSlotCountByDay = useMemo(() => {
     const map = new Map();
@@ -377,15 +399,14 @@ export default function AgendamentosGrade({
       scoped.length > 0
         ? scoped
         : normalizeBookings(bookingMap.get(`${selectedIso}|${horario}`));
-    // Horário já carregado: permanece preenchido, sem edição de agendamento.
-    if (isCarregado(existing)) return;
+    // Card com saída: não reabre o modal — só horário livre agenda.
+    if (existing.length > 0) return;
     setActiveSlot({
       key: `${selectedIso}|${horario}`,
       dateIso: selectedIso,
       horario,
       tipo: isEncaixe ? 'encaixe' : tipo,
-      // Encaixe: null = novo carregamento; array = editar só essa saída.
-      // Regular: undefined → sincroniza o horário inteiro.
+      // Encaixe livre: array vazio = novo carregamento.
       groupBookings: isEncaixe ? scoped : undefined,
       scopeSaidaIds: isEncaixe
         ? new Set(scoped.map((b) => String(b.saida_id)).filter(Boolean))
@@ -768,11 +789,6 @@ export default function AgendamentosGrade({
                   key={group.key}
                   hora={t('painel.comercial.agendamentos.encaixe')}
                   bookings={group.bookings}
-                  onClick={
-                    canBook
-                      ? () => openSlot(ENCAIXE_HORARIO, 'encaixe', group.bookings)
-                      : undefined
-                  }
                   availableLabel={t('painel.comercial.agendamentos.available')}
                   carregadoLabel={t('painel.comercial.agendamentos.carregado')}
                   showViewSaida={canViewSaida}
@@ -1048,7 +1064,8 @@ function TimeSlotButton({
         : '';
   const carregado = isCarregado(list);
   const checklistValidado = isChecklistValidado(list);
-  const interactive = typeof onClick === 'function' && !carregado;
+  // Só horário livre abre o modal de agendamento; card ocupado usa só as ações laterais.
+  const interactive = typeof onClick === 'function' && !occupied;
   const showEye = occupied && showViewSaida;
   const showTruck = occupied && Boolean(onEditTransporte);
   const showChecklistBtn = occupied && !carregado && Boolean(onChecklist);

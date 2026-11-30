@@ -463,7 +463,7 @@ function ProductSummary({ row }) {
         <span className="text-muted-foreground">
           {t('painel.comercial.reservarMaterial.columns.lote')}
         </span>
-        <span className="font-mono text-right">{row.lote}</span>
+        <span className="font-medium text-right tabular-nums">{row.lote}</span>
       </div>
     </div>
   );
@@ -472,8 +472,10 @@ function ProductSummary({ row }) {
 function Stat({ label, value }) {
   return (
     <div className="rounded-lg border border-border bg-card px-2 py-2">
-      <div className="text-[11px] text-muted-foreground leading-tight">{label}</div>
-      <div className="text-sm font-semibold tabular-nums mt-0.5">{value}</div>
+      <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground leading-tight">
+        {label}
+      </div>
+      <div className="text-sm font-semibold tabular-nums text-foreground mt-0.5">{value}</div>
     </div>
   );
 }

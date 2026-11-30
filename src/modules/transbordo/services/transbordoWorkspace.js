@@ -19,6 +19,17 @@ const cache = {
  * @property {Array} vasilhames
  */
 
+/**
+ * @typedef {Object} TransbordoHomeData
+ * @property {Array} transbordos
+ * @property {Array} estoque
+ * @property {Array} vasilhames
+ */
+
+/** Colunas mínimas da Home — evita baixar origens/destinos (JSON pesado). */
+const HOME_TRANSBORDOS_SELECT =
+  'id,created_at,codigo_transbordo,data,produto_nome,cliente_nome,volume_total,operadores';
+
 async function fetchWorkspace() {
   // As 4 listas em paralelo: o estoque é hidratado com os vasilhames em memória
   // (antes esperava a lista de vasilhames terminar para só então ser buscado).
@@ -87,6 +98,53 @@ export function peekTransbordoWorkspaceLists() {
   return cache.data;
 }
 
+/**
+ * Núcleo da Home (transbordos + fracionados): sem saídas e sem JSON
+ * pesado de origens/destinos.
+ * @returns {Promise<{ transbordos: Array, vasilhames: Array }>}
+ */
+export async function loadTransbordoHomeCore() {
+  const [transbordos, vasilhames] = await Promise.all([
+    entities.transbordos.list('-created_date', {
+      select: HOME_TRANSBORDOS_SELECT,
+    }),
+    // Só fracionados no pátio — evita baixar o inventário completo de tanques.
+    entities.vasilhames.filter({ fracionado: true, status: 'No Pátio' }),
+  ]);
+
+  return {
+    transbordos: transbordos || [],
+    vasilhames: vasilhames || [],
+  };
+}
+
+/**
+ * Estoque da Home: saldo_final persistido (sem recálculo FIFO / sem tank hydration).
+ * @returns {Promise<Array>}
+ */
+export async function loadTransbordoHomeEstoque() {
+  const estoque = await entities.estoque.list(null, {
+    skipTankHydration: true,
+  });
+  return estoque || [];
+}
+
+/**
+ * Payload completo da Home (compat / prefetch).
+ * @returns {Promise<TransbordoHomeData>}
+ */
+export async function loadTransbordoHomeData() {
+  const [core, estoque] = await Promise.all([
+    loadTransbordoHomeCore(),
+    loadTransbordoHomeEstoque(),
+  ]);
+  return {
+    transbordos: core.transbordos,
+    vasilhames: core.vasilhames,
+    estoque,
+  };
+}
+
 /** Invalida cache após gravações (create/update/delete). */
 export function invalidateTransbordoWorkspaceCache() {
   cache.data = null;
@@ -94,6 +152,9 @@ export function invalidateTransbordoWorkspaceCache() {
   cache.promise = null;
   queryClientInstance.invalidateQueries({
     queryKey: TRANSBORDO_WORKSPACE_QUERY_KEY,
+  });
+  queryClientInstance.invalidateQueries({
+    queryKey: TRANSBORDO_HOME_QUERY_KEY,
   });
 }
 
@@ -156,3 +217,4 @@ export function patchTransbordoWorkspaceSaida(saida) {
 }
 
 export const TRANSBORDO_WORKSPACE_QUERY_KEY = ['transbordo', 'workspace'];
+export const TRANSBORDO_HOME_QUERY_KEY = ['transbordo', 'home'];

@@ -47,6 +47,8 @@ import {
   loadPainelLogisticaDashboard,
 } from '@painel/lib/dashboardLogisticaData';
 import DashboardLogisticaView from '@painel/components/dashboard/DashboardLogisticaView';
+import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
+import { PAINEL_RT } from '@painel/lib/realtimeSources';
 
 const VIEW = Object.freeze({
   TRANSBORDO: 'transbordo',
@@ -318,8 +320,8 @@ export default function Dashboard() {
     return Array.from(years).sort((a, b) => b - a);
   }, [currentYear, selectedYear]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       if (view === VIEW.LOGISTICA) {
@@ -335,13 +337,24 @@ export default function Dashboard() {
       if (view === VIEW.LOGISTICA) setLogisticaPayload(null);
       else setYearPayload(null);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [selectedYear, view, t]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  const rtSource =
+    view === VIEW.LOGISTICA
+      ? PAINEL_RT.dashboardLogistica
+      : PAINEL_RT.dashboardTransbordo;
+
+  usePainelRealtimeReload({
+    tables: rtSource.tables,
+    entities: rtSource.entities,
+    onReload: load,
+  });
 
   const dashboard = useMemo(() => {
     if (!yearPayload) return EMPTY_DASHBOARD;

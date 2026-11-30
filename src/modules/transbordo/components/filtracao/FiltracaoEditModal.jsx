@@ -10,7 +10,12 @@ import { Button } from "@shared/components/ui/button";
 import { Label } from "@shared/components/ui/label";
 import SearchableSelect from "@transbordo/components/cadastro/SearchableSelect";
 import NumberInputBr from "@transbordo/components/NumberInputBr";
-import { PARTICULA_TAMANHOS, formatParticulaCount } from "@transbordo/lib/filtracao";
+import {
+  PARTICULA_TAMANHOS,
+  formatParticulaCount,
+  calcSaePorParticula,
+  calcSaeFinal,
+} from "@transbordo/lib/filtracao";
 
 function toInputValue(v) {
   return v === null || v === undefined || v === "" ? "" : String(v);
@@ -22,6 +27,14 @@ function parseOptionalNumber(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+const EMPTY_PARTICULAS = {
+  particulas_6: "",
+  particulas_14: "",
+  particulas_21: "",
+  particulas_38: "",
+  particulas_70: "",
+};
+
 export default function FiltracaoEditModal({
   open,
   onClose,
@@ -32,13 +45,7 @@ export default function FiltracaoEditModal({
 }) {
   const [sae, setSae] = useState("");
   const [filtroId, setFiltroId] = useState("");
-  const [particulas, setParticulas] = useState({
-    particulas_6: "",
-    particulas_14: "",
-    particulas_21: "",
-    particulas_38: "",
-    particulas_70: "",
-  });
+  const [particulas, setParticulas] = useState(EMPTY_PARTICULAS);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -71,6 +78,13 @@ export default function FiltracaoEditModal({
     if (!el) return filtracao?.filtro_codigo || "Sem filtro";
     return el.status === "Em uso" ? `${el.codigo} (Em uso)` : el.codigo;
   })();
+
+  const handleParticulaChange = (key, value) => {
+    const next = { ...particulas, [key]: value === "" ? "" : value };
+    setParticulas(next);
+    const calculado = calcSaeFinal(next);
+    setSae(calculado != null ? String(calculado) : "");
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -154,47 +168,61 @@ export default function FiltracaoEditModal({
             />
           </div>
 
+          <div className="space-y-2">
+            <Label>Contagem de partículas</Label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              {PARTICULA_TAMANHOS.map(({ key, label, max }) => {
+                const saeParticula = calcSaePorParticula(key, particulas[key]);
+                return (
+                  <div key={key} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-1">
+                      <Label
+                        htmlFor={`filtracao-${key}`}
+                        className="text-xs text-muted-foreground"
+                      >
+                        {label}
+                        {max != null && (
+                          <span className="ml-1 font-normal text-muted-foreground/80">
+                            (máx. {formatParticulaCount(max)})
+                          </span>
+                        )}
+                      </Label>
+                      {saeParticula != null && (
+                        <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                          SAE {saeParticula}
+                        </span>
+                      )}
+                    </div>
+                    <NumberInputBr
+                      id={`filtracao-${key}`}
+                      decimals={3}
+                      trimTrailingZeros
+                      min={0}
+                      value={particulas[key]}
+                      onChange={(v) => handleParticulaChange(key, v)}
+                      placeholder="0"
+                      className="bg-card"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="space-y-1.5">
-            <Label htmlFor="filtracao-sae">SAE</Label>
+            <Label htmlFor="filtracao-sae">SAE final</Label>
             <NumberInputBr
               id="filtracao-sae"
               decimals={0}
               min={0}
               value={sae}
               onChange={(v) => setSae(v === "" ? "" : v)}
-              placeholder="Ex.: 1, 2, 3..."
+              placeholder="Calculado automaticamente"
               className="bg-card"
             />
-          </div>
-
-          <div className="space-y-2">
-            <Label>Contagem de partículas</Label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {PARTICULA_TAMANHOS.map(({ key, label, max }) => (
-                <div key={key} className="space-y-1.5">
-                  <Label htmlFor={`filtracao-${key}`} className="text-xs text-muted-foreground">
-                    {label}
-                    {max != null && (
-                      <span className="ml-1 font-normal text-muted-foreground/80">
-                        (máx. {formatParticulaCount(max)})
-                      </span>
-                    )}
-                  </Label>
-                  <NumberInputBr
-                    id={`filtracao-${key}`}
-                    decimals={3}
-                    trimTrailingZeros
-                    min={0}
-                    value={particulas[key]}
-                    onChange={(v) =>
-                      setParticulas((prev) => ({ ...prev, [key]: v === "" ? "" : v }))
-                    }
-                    placeholder="0"
-                    className="bg-card"
-                  />
-                </div>
-              ))}
-            </div>
+            <p className="text-xs text-muted-foreground">
+              Atualiza com o maior SAE das partículas. Você pode editar manualmente.
+            </p>
           </div>
         </div>
 

@@ -25,6 +25,8 @@ import FaturamentoVasilhamesTarifasPanel from '@painel/components/faturamento/va
 import FaturamentoVasilhamesKpis from '@painel/components/faturamento/vasilhames/FaturamentoVasilhamesKpis';
 import FaturamentoVasilhamesTabela from '@painel/components/faturamento/vasilhames/FaturamentoVasilhamesTabela';
 import FaturamentoVasilhamesDetalheModal from '@painel/components/faturamento/vasilhames/FaturamentoVasilhamesDetalheModal';
+import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
+import { PAINEL_RT } from '@painel/lib/realtimeSources';
 
 export default function FaturamentoVasilhames() {
   const { t } = useTranslation();
@@ -84,6 +86,12 @@ export default function FaturamentoVasilhames() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  usePainelRealtimeReload({
+    tables: PAINEL_RT.faturamentoVasilhames.tables,
+    entities: PAINEL_RT.faturamentoVasilhames.entities,
+    onReload: loadData,
+  });
 
   const clienteNomeSelecionado = useMemo(() => {
     if (!clienteId) return '';

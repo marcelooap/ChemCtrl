@@ -21,6 +21,8 @@ import FaturamentoFiltros from '@painel/components/faturamento/FaturamentoFiltro
 import FaturamentoKpis from '@painel/components/faturamento/FaturamentoKpis';
 import FaturamentoTabela from '@painel/components/faturamento/FaturamentoTabela';
 import FaturamentoDetalheModal from '@painel/components/faturamento/FaturamentoDetalheModal';
+import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
+import { PAINEL_RT } from '@painel/lib/realtimeSources';
 
 export default function Faturamento() {
   const { t } = useTranslation();
@@ -82,6 +84,12 @@ export default function Faturamento() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  usePainelRealtimeReload({
+    tables: PAINEL_RT.faturamentoEmbalados.tables,
+    entities: PAINEL_RT.faturamentoEmbalados.entities,
+    onReload: loadData,
+  });
 
   const clienteNomeSelecionado = useMemo(() => {
     if (!clienteId) return '';

@@ -51,6 +51,8 @@ import {
   reverterCarregamento,
 } from '@painel/lib/agendamentosCarregamento';
 import { checklistItemsFromBooking } from '@painel/lib/carregamentoChecklistConfig';
+import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
+import { PAINEL_RT } from '@painel/lib/realtimeSources';
 import { resolveVasilhameDaSaida } from '@transbordo/lib/vasilhameSaidaLink';
 
 /** Destinos distintos das saídas do carregamento. */
@@ -195,6 +197,12 @@ export default function LogisticaCarregamentos() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  usePainelRealtimeReload({
+    tables: PAINEL_RT.carregamentos.tables,
+    entities: PAINEL_RT.carregamentos.entities,
+    onReload: loadData,
+  });
 
   const displayRows = useMemo(() => {
     return rows.map((row) => {

@@ -30,9 +30,9 @@ import { useSubmitGuard } from '@shared/hooks/useSubmitGuard';
 import { useToast } from '@shared/components/ui/use-toast';
 
 const thClass =
-  'px-3 py-1.5 text-center text-[11px] font-medium text-muted-foreground uppercase bg-muted/40';
+  'px-2 py-1.5 text-center text-[11px] font-medium text-muted-foreground uppercase bg-muted/40';
 const tdClass =
-  'px-3 py-2 text-center align-middle text-sm border-t border-border';
+  'px-2 py-1.5 text-center align-middle text-sm border-t border-border whitespace-nowrap';
 
 function SectionCard({ icon: Icon, title, children, action = null }) {
   return (
@@ -65,7 +65,7 @@ function InfoField({ label, value, mono = false }) {
       </div>
       <div
         className={`text-sm text-foreground break-words ${
-          mono ? 'font-semibold tabular-nums font-mono' : 'font-medium'
+          mono ? 'font-semibold tabular-nums' : 'font-medium'
         }`}
       >
         {display}
@@ -77,7 +77,7 @@ function InfoField({ label, value, mono = false }) {
 function StatusBadge({ active, activeLabel, removedLabel }) {
   return (
     <span
-      className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+      className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${
         active
           ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
           : 'bg-red-50 text-red-700 border-red-200'
@@ -147,17 +147,17 @@ export default function ReservaViewModal({ open, onClose, row, reservas = [] }) 
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-4xl max-h-[92vh] overflow-hidden flex flex-col gap-0 p-0">
+      <DialogContent className="w-[min(96vw,64rem)] max-w-[min(96vw,64rem)] max-h-[92vh] overflow-hidden flex flex-col gap-0 p-0">
         <DialogHeader className="shrink-0 border-b border-border px-5 py-4 text-left space-y-1">
           <DialogTitle className="flex items-center gap-3 flex-wrap text-base">
             <span>{t('painel.comercial.reservarMaterial.viewTitle')}</span>
             {headerBadge ? (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-slate-50 text-slate-700 border-slate-200 font-mono">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border bg-slate-50 text-slate-700 border-slate-200">
                 {headerBadge}
               </span>
             ) : null}
             <span
-              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+              className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${
                 statusReservado
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                   : 'bg-slate-50 text-slate-600 border-slate-200'
@@ -410,7 +410,7 @@ export default function ReservaViewModal({ open, onClose, row, reservas = [] }) 
                               )}
                             />
                           </td>
-                          <td className={`${tdClass} text-muted-foreground`}>
+                          <td className={`${tdClass} text-muted-foreground whitespace-normal`}>
                             {removed ? (
                               <div className="space-y-0.5">
                                 <div>{r.removido_por_nome || '—'}</div>
@@ -422,7 +422,7 @@ export default function ReservaViewModal({ open, onClose, row, reservas = [] }) 
                               '—'
                             )}
                           </td>
-                          <td className={`${tdClass} text-muted-foreground max-w-[220px]`}>
+                          <td className={`${tdClass} text-muted-foreground max-w-[220px] whitespace-normal`}>
                             <span className="line-clamp-2 text-left inline-block w-full">
                               {removed
                                 ? r.motivo_remocao || r.observacao || '—'
@@ -439,7 +439,7 @@ export default function ReservaViewModal({ open, onClose, row, reservas = [] }) 
           </SectionCard>
         </div>
 
-        <div className="shrink-0 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 border-t border-border px-5 py-3 bg-muted/20">
+        <div className="shrink-0 flex justify-end gap-2 border-t border-border px-5 py-3 bg-muted/20">
           {isVasilhame ? (
             <Button
               type="button"

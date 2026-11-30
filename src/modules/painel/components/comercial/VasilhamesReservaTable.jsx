@@ -219,19 +219,19 @@ export default function VasilhamesReservaTable({
 
   return (
     <>
-      <div className="h-full bg-card rounded-xl border border-border shadow-sm overflow-hidden flex flex-col">
-        <div className="shrink-0 px-5 py-4 border-b border-border flex items-center justify-between gap-2">
+      <div className="bg-card rounded-xl border border-border shadow-sm flex flex-col h-full min-h-0 overflow-hidden">
+        <div className="shrink-0 px-5 py-3 border-b border-border flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
             <h3 className="text-sm font-semibold text-foreground">
               {showDataSaida
                 ? t('painel.comercial.reservarMaterial.vasilhames.tableTitleAll')
                 : t('painel.comercial.reservarMaterial.vasilhames.tableTitle')}
             </h3>
-            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold tabular-nums text-foreground/70">
               {rows.length}
             </span>
             {selectedRows.length > 0 ? (
-              <span className="text-xs font-semibold text-primary">
+              <span className="inline-flex px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-medium">
                 {t('painel.comercial.reservarMaterial.vasilhames.selected', {
                   count: selectedRows.length,
                 })}
@@ -333,7 +333,7 @@ export default function VasilhamesReservaTable({
                       row.emPatio === false ? 'text-muted-foreground' : ''
                     }`}
                   >
-                    <td className="px-3 py-3 text-center">
+                    <td className="px-3 py-3 align-middle text-center">
                       <Checkbox
                         checked={selected.has(row.id)}
                         onCheckedChange={() => toggleSelect(row.id)}
@@ -342,27 +342,31 @@ export default function VasilhamesReservaTable({
                         })}
                       />
                     </td>
-                    <td className="px-4 py-3 font-mono font-bold text-primary">
+                    <td className="px-4 py-3 align-middle font-medium text-primary whitespace-nowrap">
                       {row.displayId}
                     </td>
-                    <td className="px-4 py-3 font-mono text-muted-foreground">{row.codigo}</td>
-                    <td className="px-4 py-3 font-medium text-foreground">{row.produto}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{row.clienteNome}</td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 align-middle text-muted-foreground whitespace-nowrap">
+                      {row.codigo}
+                    </td>
+                    <td className="px-4 py-3 align-middle text-foreground">{row.produto}</td>
+                    <td className="px-4 py-3 align-middle text-muted-foreground whitespace-nowrap">
+                      {row.clienteNome}
+                    </td>
+                    <td className="px-4 py-3 align-middle whitespace-nowrap">
                       <OrigemBadge origem={row.origem} />
                     </td>
-                    <td className="px-4 py-3 font-medium text-foreground whitespace-nowrap">
+                    <td className="px-4 py-3 align-middle font-medium text-foreground whitespace-nowrap">
                       {row.placa}
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
+                    <td className="px-4 py-3 align-middle text-muted-foreground whitespace-nowrap">
                       {row.barril}
                     </td>
-                    <td className="px-4 py-3 font-mono">
+                    <td className="px-4 py-3 align-middle text-muted-foreground whitespace-nowrap">
                       <span className="inline-flex items-center gap-1.5">
                         <span>{row.lote}</span>
                         {row.lotesExtras > 0 ? (
                           <span
-                            className="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700"
+                            className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border bg-purple-50 text-purple-700 border-purple-200"
                             title={t('painel.comercial.reservarMaterial.vasilhames.multiLotHint')}
                           >
                             +{row.lotesExtras}
@@ -370,19 +374,19 @@ export default function VasilhamesReservaTable({
                         ) : null}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums">
+                    <td className="px-4 py-3 align-middle text-right font-medium tabular-nums text-foreground">
                       <span className="inline-flex items-center justify-end whitespace-nowrap">
                         {row.fracionado ? <FracionadoBadge /> : null}
                         {formatVolume(row.volume, { empty: '—' })}
                       </span>
                     </td>
                     <td
-                      className="px-4 py-3 text-muted-foreground max-w-[220px] truncate"
+                      className="px-4 py-3 align-middle text-muted-foreground max-w-[220px] truncate"
                       title={row.observacao !== '—' ? row.observacao : undefined}
                     >
                       {row.observacao}
                     </td>
-                    <td className="px-4 py-3 text-center">
+                    <td className="px-4 py-3 align-middle text-center">
                       <StatusBadge
                         reservado={row.reservado}
                         reservaParcial={row.reservaParcial}
@@ -391,14 +395,14 @@ export default function VasilhamesReservaTable({
                       />
                     </td>
                     {showDataSaida ? (
-                      <td className="px-4 py-3 whitespace-nowrap tabular-nums font-medium text-foreground">
+                      <td className="px-4 py-3 align-middle whitespace-nowrap tabular-nums text-muted-foreground">
                         {row.dataSaida
                           ? formatExitDate(row.dataSaida, i18n.language)
                           : '—'}
                       </td>
                     ) : null}
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-center gap-1">
+                    <td className="px-4 py-3 align-middle">
+                      <div className="flex items-center justify-center gap-1 whitespace-nowrap">
                         <RowActionButton
                           title={t('painel.comercial.reservarMaterial.vasilhames.actions.view')}
                           onClick={() => setViewRow(row)}
@@ -609,8 +613,10 @@ function OrigemBadge({ origem }) {
   const isInd = origem === ORIGEM_INDUSTRIALIZACAO;
   return (
     <span
-      className={`inline-flex px-2.5 py-1 rounded-full text-xs font-semibold ${
-        isInd ? 'bg-indigo-100 text-indigo-800' : 'bg-sky-100 text-sky-800'
+      className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${
+        isInd
+          ? 'bg-purple-50 text-purple-700 border-purple-200'
+          : 'bg-sky-50 text-sky-700 border-sky-200'
       }`}
     >
       {isInd
@@ -638,12 +644,12 @@ function StatusBadge({
 
   return (
     <span
-      className={`inline-flex px-2.5 py-1 rounded-full text-xs font-semibold ${
+      className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${
         !reservado
-          ? 'bg-green-100 text-green-800'
+          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
           : reservaParcial
-            ? 'bg-amber-100 text-amber-800'
-            : 'bg-purple-100 text-purple-800'
+            ? 'bg-amber-50 text-amber-700 border-amber-200'
+            : 'bg-purple-50 text-purple-700 border-purple-200'
       }`}
     >
       {label}
@@ -654,7 +660,7 @@ function StatusBadge({
 function FracionadoBadge() {
   const { t } = useTranslation();
   return (
-    <span className="mr-2 inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-blue-800">
+    <span className="mr-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border bg-primary/5 text-primary border-primary/20">
       {t('painel.comercial.reservarMaterial.vasilhames.fracionado', {
         defaultValue: 'Fracionado',
       })}

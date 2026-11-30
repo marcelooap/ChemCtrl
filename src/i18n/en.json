@@ -1895,6 +1895,7 @@
       },
       "reservarMaterial": {
         "subtitle": "Reserve packaged stock from Transshipment and yard containers from Industrialization and Transshipment",
+        "recordsCount": "{{count}} record(s)",
         "tableTitle": "Packaged stock by lot",
         "searchPlaceholder": "Search client, code, product or lot...",
         "filterClient": "All clients",
@@ -4410,8 +4411,8 @@
     "lotLabel": "Batch {{lot}}",
     "sections": {
       "lotInfo": "Batch Information",
-      "coa": "Certificate of Analysis",
-      "coaSubtitle": "Official quality document",
+      "coa": "Quality Control",
+      "coaSubtitle": "Assays, methods and final result",
       "sds": "Safety Data Sheet (SDS)",
       "sdsSubtitle": "Official product safety document"
     },
@@ -4435,13 +4436,28 @@
     "coa": {
       "available": "Available",
       "unavailable": "Unavailable",
-      "view": "View",
+      "view": "View quality control",
       "download": "Download",
-      "notAvailable": "Certificate of Analysis is not yet available.",
-      "viewerTitle": "Certificate of Analysis — {{lot}}",
+      "notAvailable": "Quality control results are not yet available.",
+      "viewerTitle": "Quality Control — {{lot}}",
       "downloadButton": "Download",
       "close": "Close",
-      "generateError": "Failed to generate Certificate of Analysis. Please try again."
+      "generateError": "Failed to load quality control results. Please try again.",
+      "qcTitle": "Quality Control",
+      "qcSubtitle": "{{product}} · Lot {{lot}}",
+      "finalResult": "Final result",
+      "statusApproved": "Approved",
+      "statusRejected": "Rejected",
+      "statusRestricted": "Approved with restriction",
+      "noRows": "No assays recorded for this lot.",
+      "columns": {
+        "analysis": "Assay",
+        "methodology": "Methodology",
+        "unit": "Unit",
+        "specification": "Specification",
+        "result": "Result",
+        "status": "Status"
+      }
     },
     "sds": {
       "available": "Available",

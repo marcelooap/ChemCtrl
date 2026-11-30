@@ -1050,9 +1050,30 @@ export default function SaidaItemRow({
     });
   };
 
+  const resolveRetornoMpPackaging = (stockId) => {
+    if (!stockId) return { pesoLiq: 0, packagingType: "" };
+    const stock =
+      stocksInd.find((s) => String(s.id) === String(stockId)) || null;
+    return {
+      pesoLiq: Number(stock?.packaging_capacity) || 0,
+      packagingType: String(stock?.packaging_type || "").trim(),
+    };
+  };
+
+  const qtdEmbalagensRetornoMp = (qtd, pesoLiq) => {
+    const quantidade = Number(qtd) || 0;
+    const peso = Number(pesoLiq) || 0;
+    if (!(peso > 0) || !(quantidade > 0)) return 0;
+    return Math.ceil(quantidade / peso);
+  };
+
   const handleRetornoMpChange = (_label, option) => {
     if (!option) return;
     if (option._kind === "movement") {
+      const { pesoLiq, packagingType } = resolveRetornoMpPackaging(
+        option.stock_id
+      );
+      const qtd = option.quantity || 0;
       onChange({
         ...item,
         movement_id: option.id,
@@ -1060,14 +1081,18 @@ export default function SaidaItemRow({
         produto_nome: option.mp_name || "",
         produto_codigo: option.mp_code || "",
         lote: option.lot || "",
-        quantidade_solicitada: option.quantity || 0,
+        quantidade_solicitada: qtd,
         unidade: option.unit || "kg",
-        estoque_atual: option.quantity || 0,
+        estoque_atual: qtd,
         estoque_final: 0,
+        peso_liquido_embalagem: pesoLiq,
+        quantidade_embalagens: qtdEmbalagensRetornoMp(qtd, pesoLiq),
+        tipo_embalagem: packagingType || item.tipo_embalagem || "",
       });
       return;
     }
     const saldo = getAvailableStockSaldo?.(option.id, index) ?? option.current_stock ?? 0;
+    const { pesoLiq, packagingType } = resolveRetornoMpPackaging(option.id);
     onChange({
       ...item,
       movement_id: "",
@@ -1079,13 +1104,27 @@ export default function SaidaItemRow({
       unidade: option.unit || "kg",
       estoque_atual: saldo,
       estoque_final: 0,
+      peso_liquido_embalagem: pesoLiq,
+      quantidade_embalagens: qtdEmbalagensRetornoMp(saldo, pesoLiq),
+      tipo_embalagem: packagingType || item.tipo_embalagem || "",
     });
   };
 
   const handleRetornoQtyChange = (v) => {
+    const qtd = v || 0;
+    let pesoLiq = Number(item.peso_liquido_embalagem) || 0;
+    let packagingType = String(item.tipo_embalagem || "").trim();
+    if (!(pesoLiq > 0) && item.stock_id) {
+      const resolved = resolveRetornoMpPackaging(item.stock_id);
+      pesoLiq = resolved.pesoLiq;
+      packagingType = packagingType || resolved.packagingType;
+    }
     onChange({
       ...item,
-      quantidade_solicitada: v || 0,
+      quantidade_solicitada: qtd,
+      peso_liquido_embalagem: pesoLiq,
+      quantidade_embalagens: qtdEmbalagensRetornoMp(qtd, pesoLiq),
+      ...(packagingType ? { tipo_embalagem: packagingType } : {}),
     });
   };
 

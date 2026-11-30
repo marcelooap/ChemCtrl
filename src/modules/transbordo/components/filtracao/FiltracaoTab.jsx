@@ -297,7 +297,7 @@ export default function FiltracaoTab({ readOnly = false, lockedCliente = "" }) {
                 <th className="px-4 py-3 font-medium">SAE</th>
                 {PARTICULA_TAMANHOS.map(({ key, short }) => (
                   <th key={key} className="px-3 py-3 font-medium whitespace-nowrap">
-                    {short} mm
+                    {short} μm
                   </th>
                 ))}
                 <th className="px-4 py-3 font-medium">Ações</th>

@@ -358,6 +358,8 @@ export default function SaidaViewDialog({
   showChecklistColumn = false,
   /** Solicitações de Saída: Validade + Lacre no lugar de Qtd. Final Estoque. */
   showValidadeLacreColumns = false,
+  /** Transbordo/Industrialização: banner + fundo amarelo WMS NOK. Painel Solicitações: só ícone. */
+  showWmsNokHighlight = true,
   showPrintEtiqueta = true,
   agendamento = null,
   onSaidaChange,
@@ -374,6 +376,7 @@ export default function SaidaViewDialog({
   const [checklistDownloadingIndex, setChecklistDownloadingIndex] = useState(null);
   const [unifyingChecklists, setUnifyingChecklists] = useState(false);
   const [containersById, setContainersById] = useState(() => new Map());
+  const [stocksById, setStocksById] = useState(() => new Map());
   const [devalidarItem, setDevalidarItem] = useState(null);
   const [devalidando, setDevalidando] = useState(false);
 
@@ -453,6 +456,54 @@ export default function SaidaViewDialog({
     };
   }, [open, saida]);
 
+  // Entrada de MP: peso líquido (packaging_capacity) e tipo de embalagem.
+  useEffect(() => {
+    if (!open || !saida) {
+      setStocksById(new Map());
+      return undefined;
+    }
+
+    const ids = [
+      ...new Set(
+        (saida.itens || [])
+          .filter((item) => {
+            if (item?.tipo !== TIPO_IND_RETORNO_MP || !item?.stock_id) {
+              return false;
+            }
+            const hasPeso = Number(item.peso_liquido_embalagem) > 0;
+            const hasTipo = Boolean(
+              String(item.tipo_embalagem || item.packaging_type || "").trim()
+            );
+            return !hasPeso || !hasTipo;
+          })
+          .map((item) => String(item.stock_id))
+      ),
+    ];
+    if (ids.length === 0) {
+      setStocksById(new Map());
+      return undefined;
+    }
+
+    let cancelled = false;
+    (async () => {
+      const rows = await Promise.all(
+        ids.map((id) =>
+          base44.entities.RawMaterialStock.get(id).catch(() => null)
+        )
+      );
+      if (cancelled) return;
+      const next = new Map();
+      rows.forEach((row) => {
+        if (row?.id) next.set(String(row.id), row);
+      });
+      setStocksById(next);
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, saida]);
+
   const displayItens = useMemo(() => {
     if (!saida) return [];
     const aligned = (saida.itens || []).map((item) => {
@@ -504,9 +555,14 @@ export default function SaidaViewDialog({
     return map;
   }, [entradas]);
 
+  // Agendamentos (comercial/logística): não exibe alerta/destaque WMS NOK no modal.
+  // Painel Solicitações (showWmsNokHighlight=false): só o ícone ao lado do item.
   const hasWmsNok = useMemo(
-    () => displayItens.some((item) => isSaidaItemWmsNok(item, wmsCtx)),
-    [displayItens, wmsCtx]
+    () =>
+      showWmsNokHighlight &&
+      variant !== "agendamento" &&
+      displayItens.some((item) => isSaidaItemWmsNok(item, wmsCtx)),
+    [displayItens, wmsCtx, variant, showWmsNokHighlight]
   );
 
   if (!saida) return null;
@@ -900,7 +956,9 @@ export default function SaidaViewDialog({
                       : null;
                   const checklistPronto = isChecklistItemRealizado(checklistItem);
                   const wmsNok =
-                    !aguardandoInfo && isSaidaItemWmsNok(item, wmsCtx);
+                    !isAgendamento &&
+                    !aguardandoInfo &&
+                    isSaidaItemWmsNok(item, wmsCtx);
 
                   if (aguardandoInfo) {
                     const awaitingCols =
@@ -932,7 +990,7 @@ export default function SaidaViewDialog({
                   <tr
                     key={i}
                     className={`border-b border-border last:border-0 ${
-                      wmsNok
+                      wmsNok && showWmsNokHighlight
                         ? "bg-amber-50/40 dark:bg-amber-950/20"
                         : i % 2 === 1
                           ? "bg-muted/30"
@@ -999,7 +1057,12 @@ export default function SaidaViewDialog({
                       })}
                     </td>
                     <td className="px-2 py-2.5 text-muted-foreground whitespace-nowrap">
-                      {formatSaidaItemEmbalagem(item, { vasilhame })}
+                      {formatSaidaItemEmbalagem(item, {
+                        vasilhame,
+                        stock: item?.stock_id
+                          ? stocksById.get(String(item.stock_id)) || null
+                          : null,
+                      })}
                     </td>
                     <td className={`px-2 py-2.5 font-medium whitespace-nowrap ${
                       isForeignModule ? "text-muted-foreground" : "text-foreground"
@@ -1010,7 +1073,11 @@ export default function SaidaViewDialog({
                       isForeignModule ? "text-muted-foreground" : "text-foreground"
                     }`}>
                       {isAgendamento
-                        ? formatQtdEmbalagens(item)
+                        ? formatQtdEmbalagens(item, {
+                            stock: item?.stock_id
+                              ? stocksById.get(String(item.stock_id)) || null
+                              : null,
+                          })
                         : useValidadeLacre
                           ? formatItemValidade(item, {
                               embalagemSource: vasilhame,
@@ -1184,44 +1251,60 @@ export default function SaidaViewDialog({
           </p>
         ) : null}
 
-        <DialogFooter>
-          {checklistProntos.length > 0 ? (
-            <Button
-              type="button"
-              className="gap-2"
-              disabled={unifyingChecklists || checklistDownloadingIndex != null}
-              title={t("painel.logistica.carregamentos.checklistUnifyHint")}
-              onClick={handleUnifyChecklists}
-            >
-              {unifyingChecklists ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Files className="w-4 h-4" />
-              )}
-              {t("painel.logistica.carregamentos.checklistUnify")}
+        <DialogFooter className="sm:justify-between sm:items-end gap-3">
+          <div className="mr-auto text-left space-y-0.5 min-w-0">
+            <p className="text-xs text-muted-foreground">
+              Responsável pelo registro
+            </p>
+            <p className="text-sm font-medium text-foreground truncate">
+              {saida.usuario_criador || saida.usuario_responsavel || "—"}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Inclusão:{" "}
+              <span className="font-medium text-foreground">
+                {formatDateTime(saida.created_at || saida.created_date)}
+              </span>
+            </p>
+          </div>
+          <div className="flex flex-col-reverse sm:flex-row gap-2 sm:space-x-2 shrink-0">
+            {checklistProntos.length > 0 ? (
+              <Button
+                type="button"
+                className="gap-2"
+                disabled={unifyingChecklists || checklistDownloadingIndex != null}
+                title={t("painel.logistica.carregamentos.checklistUnifyHint")}
+                onClick={handleUnifyChecklists}
+              >
+                {unifyingChecklists ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Files className="w-4 h-4" />
+                )}
+                {t("painel.logistica.carregamentos.checklistUnify")}
+              </Button>
+            ) : null}
+            {showRelatorio ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="gap-2"
+                disabled={
+                  printing || (!isAgendamento && selectableIndexes.length === 0)
+                }
+                onClick={handlePrintRelatorio}
+              >
+                <FileText className="w-4 h-4" />
+                {isAgendamento
+                  ? t("painel.comercial.agendamentos.relatorioSaida")
+                  : selected.size > 0
+                    ? `Relatório Fiscal (${selected.size})`
+                    : "Relatório Fiscal"}
+              </Button>
+            ) : null}
+            <Button variant="outline" onClick={onClose}>
+              Fechar
             </Button>
-          ) : null}
-          {showRelatorio ? (
-            <Button
-              type="button"
-              variant="outline"
-              className="gap-2"
-              disabled={
-                printing || (!isAgendamento && selectableIndexes.length === 0)
-              }
-              onClick={handlePrintRelatorio}
-            >
-              <FileText className="w-4 h-4" />
-              {isAgendamento
-                ? t("painel.comercial.agendamentos.relatorioSaida")
-                : selected.size > 0
-                  ? `Relatório Fiscal (${selected.size})`
-                  : "Relatório Fiscal"}
-            </Button>
-          ) : null}
-          <Button variant="outline" onClick={onClose}>
-            Fechar
-          </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

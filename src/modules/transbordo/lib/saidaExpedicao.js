@@ -35,7 +35,38 @@ export async function listSaidaIdsExpedidas() {
   return ids;
 }
 
+/**
+ * IDs de saídas com agendamento ativo (status = agendado), em qualquer data.
+ * Status na listagem Comercial: Agendado (não Pendente).
+ */
+export async function listSaidaIdsAgendadas() {
+  assertConfigured('t_agendamentos_carregamento.listSaidaIdsAgendadas');
+  const { data, error } = await chemflowSupabase
+    .from('t_agendamentos_carregamento')
+    .select('saida_id')
+    .eq('status', 'agendado')
+    .not('saida_id', 'is', null);
+
+  if (error) {
+    throw new Error(
+      `[ChemFlow:t_agendamentos_carregamento.listSaidaIdsAgendadas] ${error.message || 'Erro desconhecido'}`
+    );
+  }
+
+  const ids = new Set();
+  for (const row of data || []) {
+    if (row?.saida_id) ids.add(String(row.saida_id));
+  }
+  return ids;
+}
+
 export function isSaidaExpedida(saidaId, expedidasIds) {
   if (!saidaId || !expedidasIds) return false;
   return expedidasIds.has(String(saidaId));
+}
+
+/** True quando a saída ainda não tem data programada (agendamento Pendente). */
+export function isSaidaAgendamentoPendente(saida) {
+  if (!saida) return false;
+  return !String(saida.data_programada || '').trim();
 }

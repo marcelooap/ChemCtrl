@@ -6,6 +6,7 @@ import {
   stripAggregatedQtyPrefix,
   suggestLabelVolumePlaceholder,
 } from '@industrializacao/lib/packagingTypes';
+import { base44 } from '@industrializacao/api/base44Client';
 import { entities } from '@transbordo/services/entities';
 import { formatMass, formatVolume, parseDensidade } from '@transbordo/lib/format';
 import { getDominantLote, resolveVasilhameLoteDatas } from '@transbordo/lib/vasilhameComposicao';
@@ -136,11 +137,15 @@ function formatDescricaoEmbalagemUnitaria(item, vasilhame) {
  * Coluna Informações do relatório de saída (agendamento):
  * - Vasilhame (tanque): N placa (n barril)
  * - Embalado original: "-"
+ * - Retorno de MP: tipo de embalagem da entrada
  * - Bombona/tambor/IBC envasado: descrição (ex.: Bombonas de 200 L)
  */
-function formatRelatorioInformacoes(item, vasilhame) {
-  if (item?.tipo === TIPO_EMBALADO || item?.tipo === TIPO_IND_RETORNO_MP) {
+function formatRelatorioInformacoes(item, vasilhame, stock = null) {
+  if (item?.tipo === TIPO_EMBALADO) {
     return '-';
+  }
+  if (item?.tipo === TIPO_IND_RETORNO_MP) {
+    return formatSaidaItemEmbalagem(item, { stock });
   }
   if (isEmbalagemUnitariaNoRelatorio(item, vasilhame)) {
     return formatDescricaoEmbalagemUnitaria(item, vasilhame);
@@ -154,7 +159,16 @@ function formatQtdItem(n, unidade) {
   return `${isVol ? formatVolume(n) : formatMass(n)} ${unidade || 'kg'}`;
 }
 
-export function formatQtdEmbalagens(item) {
+/**
+ * Qtd. de embalagens na visão/relatório de agendamento.
+ * Retorno de MP: ceil(qtd solicitada / peso líquido da embalagem na entrada/estoque).
+ * @param {object} item
+ * @param {{ stock?: { packaging_capacity?: number } | null }} [opts]
+ */
+export function formatQtdEmbalagens(item, { stock = null } = {}) {
+  // Carregamento genérico não tem embalagem cadastrada.
+  if (isTanqueVazioItem(item)) return '—';
+
   if (item?.tipo === TIPO_CONVENCIONAL || item?.tipo === TIPO_IND_VASILHAME) {
     const stored = Number(item.quantidade_embalagens);
     if (Number.isFinite(stored) && stored > 0) {
@@ -169,11 +183,29 @@ export function formatQtdEmbalagens(item) {
     if (fromPlaca) return String(parseInt(fromPlaca[1], 10) || 1).padStart(2, '0');
     return '01';
   }
-  if (item?.tipo !== TIPO_EMBALADO) return '—';
+
+  const isEmbalado = item?.tipo === TIPO_EMBALADO;
+  const isRetornoMp = item?.tipo === TIPO_IND_RETORNO_MP;
+  if (!isEmbalado && !isRetornoMp) return '—';
 
   const stored = Number(item.quantidade_embalagens);
-  const peso = Number(item.peso_liquido_embalagem);
+  const peso =
+    Number(item.peso_liquido_embalagem) ||
+    Number(stock?.packaging_capacity) ||
+    0;
   const qtd = Number(item.quantidade_solicitada);
+
+  if (isRetornoMp) {
+    // Sempre arredonda para cima (0,75 → 1; 1,09 → 2).
+    if (peso > 0 && Number.isFinite(qtd) && qtd > 0) {
+      return String(Math.ceil(qtd / peso)).padStart(2, '0');
+    }
+    if (Number.isFinite(stored) && stored > 0) {
+      return String(Math.ceil(stored)).padStart(2, '0');
+    }
+    return '—';
+  }
+
   const value =
     Number.isFinite(stored) && stored > 0
       ? stored
@@ -380,6 +412,42 @@ export async function printSaidaAgendamento(
     }
   }
 
+  // Entrada de MP: peso líquido e tipo de embalagem.
+  const retornoStockIds = [
+    ...new Set(
+      itens
+        .filter((item) => {
+          if (item?.tipo !== TIPO_IND_RETORNO_MP || !item?.stock_id) {
+            return false;
+          }
+          const hasPeso = Number(item.peso_liquido_embalagem) > 0;
+          const hasTipo = Boolean(
+            String(item.tipo_embalagem || item.packaging_type || '').trim()
+          );
+          return !hasPeso || !hasTipo;
+        })
+        .map((item) => String(item.stock_id))
+    ),
+  ];
+  const stocksById = new Map();
+  if (retornoStockIds.length > 0) {
+    try {
+      const rows = await Promise.all(
+        retornoStockIds.map((id) =>
+          base44.entities.RawMaterialStock.get(id).catch(() => null)
+        )
+      );
+      rows.forEach((row) => {
+        if (row?.id) stocksById.set(String(row.id), row);
+      });
+    } catch (err) {
+      console.error(
+        '[Relatório Saída] Falha ao resolver estoque de retorno MP:',
+        err
+      );
+    }
+  }
+
   const rows =
     itens.length === 0
       ? `<tr><td colspan="${REPORT_COL_COUNT}" class="empty">Nenhum produto nesta saída.</td></tr>`
@@ -397,6 +465,9 @@ export async function printSaidaAgendamento(
             const vasilhame = resolveVasilhameForReport(item, vasilhameById);
             const container = findById(containerDatas, item?.container_id);
             const embalagemSource = vasilhame || container;
+            const stock = item?.stock_id
+              ? stocksById.get(String(item.stock_id)) || null
+              : null;
             const datas = resolveItemReportDates(item, {
               vasilhame,
               estoqueById,
@@ -412,7 +483,9 @@ export async function printSaidaAgendamento(
             : item.produto_nome || '—'
         )}</td>
         <td class="tipo">${escapeHtml(tipoItemLabelRelatorio(item, embalagemSource))}</td>
-        <td class="info">${escapeHtml(formatRelatorioInformacoes(item, embalagemSource))}</td>
+        <td class="info">${escapeHtml(
+          formatRelatorioInformacoes(item, embalagemSource, stock)
+        )}</td>
         <td class="lote">${escapeHtml(formatSaidaItemLote(item, { vasilhame: embalagemSource, preferVasilhame: true }))}</td>
         <td class="date">${escapeHtml(formatDate(datas.data_fabricacao))}</td>
         <td class="date">${escapeHtml(
@@ -426,7 +499,9 @@ export async function printSaidaAgendamento(
           })
         )}</td>
         <td class="num solicitado">${escapeHtml(qtdSolicitada(item))}</td>
-        <td class="num emb">${escapeHtml(formatQtdEmbalagens(item))}</td>
+        <td class="num emb">${escapeHtml(
+          formatQtdEmbalagens(item, { stock })
+        )}</td>
       </tr>`;
           })
           .join('');
@@ -533,22 +608,28 @@ export async function printSaidaAgendamento(
     padding: 8px 6px;
   }
   /* Larguras somam 100% — prioriza Item e Qtd. emb. nas bordas. */
-  th.col-code, td.code { width: 6%; }
-  th.col-produto, td.produto { width: 18%; }
-  th.col-tipo, td.tipo { width: 7%; }
-  th.col-info, td.info { width: 12%; }
+  th.col-code, td.code { width: 5%; }
+  th.col-produto, td.produto { width: 16%; }
+  th.col-tipo, td.tipo { width: 9%; }
+  th.col-info, td.info { width: 13%; }
   th.col-lote, td.lote { width: 9%; }
   th.col-date, td.date { width: 8%; }
   th.col-dias, td.dias { width: 7%; }
   th.col-solicitado, td.solicitado { width: 10%; }
-  th.col-emb, td.emb { width: 15%; }
+  th.col-emb, td.emb { width: 13%; }
   td.code {
     color: #1d4ed8;
     font-weight: 600;
     white-space: nowrap;
     overflow: visible;
   }
-  td.tipo, td.num, td.date, td.dias { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.num, td.date, td.dias { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.tipo {
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    white-space: normal;
+  }
   td.dias, td.solicitado, td.emb { text-align: right; }
   th.col-dias, th.col-solicitado, th.col-emb { text-align: right; }
   td.empty { text-align: center; color: #6b7280; padding: 20px; }
@@ -632,7 +713,7 @@ export async function printSaidaAgendamento(
         <th class="col-code">Item</th>
         <th class="col-produto">Produto</th>
         <th class="col-tipo">Tipo</th>
-        <th class="col-info">Informações</th>
+        <th class="col-info">Embalagem</th>
         <th class="col-lote">Lote</th>
         <th class="col-date">Fabricação</th>
         <th class="col-date">Validade</th>

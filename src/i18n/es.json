@@ -1369,6 +1369,7 @@
       },
       "reservarMaterial": {
         "subtitle": "Reserve embalados de Transbordo y envases en stock de Industrialización y Transbordo",
+        "recordsCount": "{{count}} registro(s)",
         "tableTitle": "Embalados por lote",
         "searchPlaceholder": "Buscar cliente, código, producto o lote...",
         "filterClient": "Todos los clientes",

@@ -34,7 +34,9 @@ const Permissoes = lazy(() => import('@painel/pages/Permissoes'));
 
 /**
  * Rotas internas do Painel, montadas em `/painel/*`.
- * Sem RealtimeProvider da Industrialização (evita assinar tabelas Ind no hub).
+ * Sem RealtimeProvider global da Industrialização (evita assinar todas as
+ * tabelas Ind no hub). Telas usam `usePainelRealtimeReload` com fontes
+ * seletivas; `MainLayout` monta `SaidaNovasProvider` para Solicitações.
  * Páginas em lazy; Suspense fica no AppShell (mantém sidebar/topbar sem piscar).
  */
 export default function PainelRoutes() {

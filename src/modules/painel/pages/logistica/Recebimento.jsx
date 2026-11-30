@@ -45,6 +45,8 @@ import { listProdutos } from "@transbordo/lib/cadastroProdutosCentral";
 import { formatMass, formatNum } from "@transbordo/lib/format";
 import { loteToKg } from "@transbordo/lib/conversao";
 import { useInternalAuth } from "@/lib/InternalAuthContext";
+import { usePainelRealtimeReload } from "@painel/hooks/usePainelRealtimeReload";
+import { PAINEL_RT } from "@painel/lib/realtimeSources";
 
 const INPUT_EDITABLE = "bg-card";
 const PERM = "painel_logistica_recebimento";
@@ -131,6 +133,12 @@ export default function LogisticaRecebimento() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  usePainelRealtimeReload({
+    tables: PAINEL_RT.recebimento.tables,
+    entities: PAINEL_RT.recebimento.entities,
+    onReload: loadData,
+  });
 
   const tipoOptions = useMemo(
     () =>

@@ -81,7 +81,11 @@ export const TIPO_CONVENCIONAL = "convencional";
 export const TIPO_IND_VASILHAME = "ind_vasilhame";
 export const TIPO_IND_RETORNO_MP = "ind_retorno_mp";
 
+/** Destino fiscal das movimentações de estoque (não alterar — casa com dados gravados). */
 export const DESTINO_RETORNO_MP = "Retorno de MP Não Aplicada";
+
+/** Rótulo curto para colunas Tipo (modal / relatório). */
+export const LABEL_RETORNO_MP_CURTO = "MP não Aplicada";
 
 export function normalizeClientName(name) {
   return String(name || "")
@@ -747,13 +751,25 @@ function codigoEmbalagem(...values) {
 
 /**
  * Coluna Embalagem.
- * - Embalado / retorno de MP: "-"
+ * - Embalado: "-"
+ * - Retorno de MP: tipo de embalagem da entrada (packaging_type)
  * - Placa e barril: "nº placa (nº barril)"
  * - Só um dos dois: o que estiver registrado
+ * @param {object} item
+ * @param {{ vasilhame?: object, stock?: { packaging_type?: string } | null }} [opts]
  */
-export function formatSaidaItemEmbalagem(item, { vasilhame } = {}) {
-  if (item?.tipo === TIPO_EMBALADO || item?.tipo === TIPO_IND_RETORNO_MP) {
+export function formatSaidaItemEmbalagem(item, { vasilhame, stock = null } = {}) {
+  if (item?.tipo === TIPO_EMBALADO) {
     return "-";
+  }
+
+  if (item?.tipo === TIPO_IND_RETORNO_MP) {
+    const tipo = codigoEmbalagem(
+      item?.tipo_embalagem,
+      stock?.packaging_type,
+      item?.packaging_type
+    );
+    return tipo || "—";
   }
 
   // Carregamento genérico não tem embalagem cadastrada.
@@ -813,7 +829,7 @@ export function tipoItemLabel(item) {
   if (tipo === TIPO_EMBALADO) return "Embalado";
   if (tipo === TIPO_CONVENCIONAL) return "Vasilhame";
   if (tipo === TIPO_IND_VASILHAME) return "Vasilhame";
-  if (tipo === TIPO_IND_RETORNO_MP) return DESTINO_RETORNO_MP;
+  if (tipo === TIPO_IND_RETORNO_MP) return LABEL_RETORNO_MP_CURTO;
   return tipo || "—";
 }
 
