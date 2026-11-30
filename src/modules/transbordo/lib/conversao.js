@@ -193,7 +193,8 @@ function toFiniteNumber(value) {
 /**
  * Quantidade da nota fiscal para exibição (comunicação / modal).
  * Se a pesagem fora da margem gravou o peso líquido em `quantidade`,
- * recupera a NF de `quantidade_declarada` ou da janela de margem.
+ * recupera a NF de `quantidade_declarada` / `quantidade_nf` ou da janela
+ * de margem (kg e volume L/gal).
  */
 export function getQuantidadeNotaFiscal(lote, entrada, { lotesCount = 1 } = {}) {
   const operacional = toFiniteNumber(lote?.quantidade);
@@ -209,13 +210,22 @@ export function getQuantidadeNotaFiscal(lote, entrada, { lotesCount = 1 } = {}) 
     const um = String(lote?.unidade_medida || entrada?.unidade_medida || "kg")
       .trim()
       .toLowerCase();
-    const isKg = um === "" || um === "kg" || um === "kgs";
     const min = Number(entrada.granel_peso_minimo);
     const err = Number(entrada.granel_erro_admissivel);
-    if (isKg && Number.isFinite(min) && Number.isFinite(err)) {
+    if (Number.isFinite(min) && Number.isFinite(err)) {
       const nfKg = Math.round(min + err);
-      if (nfKg > 0 && (operacional == null || Math.abs(nfKg - operacional) > 0.5)) {
-        return nfKg;
+      if (nfKg > 0) {
+        const nfNaUnidade = kgToLoteUnidade(
+          nfKg,
+          um || "kg",
+          lote?.densidade || entrada?.densidade
+        );
+        if (
+          nfNaUnidade > 0 &&
+          (operacional == null || Math.abs(nfNaUnidade - operacional) > 0.5)
+        ) {
+          return nfNaUnidade;
+        }
       }
     }
   }

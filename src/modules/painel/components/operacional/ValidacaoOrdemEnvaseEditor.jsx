@@ -11,7 +11,10 @@ import {
   parseDensidade,
   roundVolume,
 } from "@transbordo/lib/format";
-import { loteToLitros } from "@transbordo/lib/conversao";
+import {
+  getLoteQuantidadeDeclarada,
+  loteToLitros,
+} from "@transbordo/lib/conversao";
 import { matchesProdutoOperacional } from "@transbordo/lib/produtoMatch";
 import {
   computeEstoqueQuantidadesPorLocal,
@@ -67,12 +70,19 @@ function emptyGranelDraft() {
 function granelToDraft(granel) {
   if (!granel) return emptyGranelDraft();
   const lote0 = Array.isArray(granel.lotes) ? granel.lotes[0] : null;
+  // Sempre a qty da NF — não o header em kg efetiva (fora da margem).
+  const qtyDeclarada =
+    getLoteQuantidadeDeclarada(lote0 || granel) ||
+    granel?.quantidade_nf ||
+    lote0?.quantidade_nf ||
+    lote0?.quantidade ||
+    granel?.quantidade ||
+    "";
   return {
     nota_fiscal: granel.nota_fiscal || lote0?.nota_fiscal || "",
-    quantidade:
-      granel.quantidade ?? lote0?.quantidade ?? "",
+    quantidade: qtyDeclarada === "" || qtyDeclarada == null ? "" : qtyDeclarada,
     unidade_medida:
-      granel.unidade_medida || lote0?.unidade_medida || "kg",
+      lote0?.unidade_medida || granel.unidade_medida || "kg",
     lote: granel.lote || lote0?.lote || "",
     fornecedor: granel.fornecedor || lote0?.fornecedor || "",
     data_fabricacao:
@@ -90,11 +100,13 @@ function applyDraftToGranel(granel, draft) {
   const base = granel && typeof granel === "object" ? { ...granel } : {};
   const qty = draft.quantidade === "" ? "" : Number(draft.quantidade);
   const dens = draft.densidade === "" ? "" : draft.densidade;
+  const qtyNum = qty === "" ? 0 : qty;
   const nextLote = {
     ...(Array.isArray(base.lotes) && base.lotes[0] ? base.lotes[0] : {}),
     nota_fiscal: draft.nota_fiscal || "",
-    quantidade: qty === "" ? 0 : qty,
-    quantidade_nf: qty === "" ? 0 : qty,
+    quantidade: qtyNum,
+    quantidade_nf: qtyNum,
+    quantidade_declarada: qtyNum,
     unidade_medida: draft.unidade_medida || "kg",
     lote: draft.lote || "",
     fornecedor: draft.fornecedor || "",
@@ -106,7 +118,7 @@ function applyDraftToGranel(granel, draft) {
   return {
     ...base,
     nota_fiscal: draft.nota_fiscal || "",
-    quantidade: qty === "" ? 0 : qty,
+    quantidade: qtyNum,
     unidade_medida: draft.unidade_medida || "kg",
     lote: draft.lote || "",
     fornecedor: draft.fornecedor || "",

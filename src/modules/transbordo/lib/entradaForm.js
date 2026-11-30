@@ -183,6 +183,7 @@ export function parseEntradaLotes(lotes) {
       densidade: isEmbalado ? null : l.densidade,
       quantidade: isVasilhame ? volume : parseFloat(l.quantidade) || 0,
       quantidade_declarada: tipo === "granel" ? qtdDeclarada : null,
+      quantidade_nf: tipo === "granel" ? qtdDeclarada : null,
       unidade_medida: isVasilhame ? "L" : l.unidade_medida,
       data_fabricacao: l.data_fabricacao,
       data_validade: l.data_validade,

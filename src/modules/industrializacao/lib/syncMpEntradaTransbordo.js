@@ -94,6 +94,10 @@ function mpToLote(mp) {
   const packaging = String(mp?.packaging_type || "").toLowerCase();
   const embalado = packaging === "embalado";
   const qty = Number(mp?.initial_stock) || 0;
+  const qtdNf = (() => {
+    const nf = Number(mp?.quantidade_nf ?? mp?.quantidade_declarada);
+    return Number.isFinite(nf) && nf > 0 ? nf : null;
+  })();
   return {
     produto_nome: mp?.mp_name || "",
     produto_codigo: mp?.mp_code || "",
@@ -102,6 +106,9 @@ function mpToLote(mp) {
     densidade:
       mp?.density != null && mp.density !== "" ? String(mp.density) : "",
     quantidade: qty,
+    ...(qtdNf != null
+      ? { quantidade_nf: qtdNf, quantidade_declarada: qtdNf }
+      : {}),
     unidade_medida: mp?.unit || "kg",
     data_fabricacao: nullIfEmpty(mp?.manufacture_date),
     data_validade: nullIfEmpty(mp?.expiry_date),
@@ -365,21 +372,32 @@ export async function backfillEntradaPesagem(entrada, validacaoRow = undefined) 
   ) {
     return entrada;
   }
-  if (granelPesagemFields(entrada)) return entrada;
 
   const row = validacaoRow === undefined ? await findValidacaoRow(entrada) : validacaoRow;
+  const withNf = enrichLotesNfFromValidacao(entrada, row);
+  const lotesChanged = withNf !== entrada;
+  const pesagemMissing = !granelPesagemFields(entrada);
   const payload = asPayload(row?.entrada_payload);
-  const pesagem = granelPesagemFields(payload);
-  if (!pesagem) return entrada;
+  const pesagem = pesagemMissing ? granelPesagemFields(payload) : null;
 
-  await entities.entradas.update(entrada.id, pesagem);
-  const estoques = await entities.estoque.filter({ entrada_id: entrada.id });
-  await Promise.all(
-    (estoques || [])
-      .filter((row) => row?.id && !granelPesagemFields(row))
-      .map((row) => entities.estoque.update(row.id, pesagem))
-  );
-  return { ...entrada, ...pesagem };
+  if (!lotesChanged && !pesagem) return entrada;
+
+  const patch = {
+    ...(pesagem || {}),
+    ...(lotesChanged ? { lotes: withNf.lotes } : {}),
+  };
+  await entities.entradas.update(entrada.id, patch);
+
+  if (pesagem) {
+    const estoques = await entities.estoque.filter({ entrada_id: entrada.id });
+    await Promise.all(
+      (estoques || [])
+        .filter((est) => est?.id && !granelPesagemFields(est))
+        .map((est) => entities.estoque.update(est.id, pesagem))
+    );
+  }
+
+  return { ...entrada, ...withNf, ...(pesagem || {}) };
 }
 
 /**
@@ -410,12 +428,59 @@ async function resolveControleLotes(entrada) {
   }
 }
 
+/**
+ * Restaura quantidade_nf / quantidade_declarada a partir do payload da validação
+ * quando a entrada granel fora da margem ficou só com a qty operacional.
+ */
+function enrichLotesNfFromValidacao(entrada, row) {
+  const payload = asPayload(row?.entrada_payload);
+  const srcLotes = Array.isArray(payload?.lotes) ? payload.lotes : [];
+  const entradaLotes = Array.isArray(entrada?.lotes) ? entrada.lotes : [];
+  if (!srcLotes.length || !entradaLotes.length) return entrada;
+
+  let changed = false;
+  const lotes = entradaLotes.map((lote, i) => {
+    const src =
+      srcLotes[i] ||
+      srcLotes.find(
+        (item) =>
+          item?.lote &&
+          lote?.lote &&
+          String(item.lote).trim() === String(lote.lote).trim()
+      ) ||
+      null;
+    if (!src) return lote;
+
+    const nf =
+      Number(src.quantidade_nf ?? src.quantidade_declarada) || null;
+    if (!(nf > 0)) return lote;
+
+    const operacional = Number(lote.quantidade) || 0;
+    const atualNf = Number(lote.quantidade_nf ?? lote.quantidade_declarada);
+    const precisa =
+      !Number.isFinite(atualNf) ||
+      atualNf <= 0 ||
+      Math.abs(atualNf - operacional) <= 0.5;
+    if (!precisa || Math.abs(nf - operacional) <= 0.5) return lote;
+
+    changed = true;
+    return {
+      ...lote,
+      quantidade_nf: nf,
+      quantidade_declarada: nf,
+    };
+  });
+
+  return changed ? { ...entrada, lotes } : entrada;
+}
+
 function pesagemFromValidacao(entrada, row) {
-  if (granelPesagemFields(entrada)) return entrada;
+  const withNf = enrichLotesNfFromValidacao(entrada, row);
+  if (granelPesagemFields(withNf)) return withNf;
   const payload = asPayload(row?.entrada_payload);
   const pesagem = granelPesagemFields(payload);
-  if (!pesagem) return entrada;
-  return { ...entrada, ...pesagem };
+  if (!pesagem) return withNf;
+  return { ...withNf, ...pesagem };
 }
 
 /**

@@ -157,7 +157,7 @@ import { getQuantidadeNotaFiscal } from "@transbordo/lib/conversao";
                 <thead>
                   <tr>
                     <th className={thClass}>Produto</th>
-                    <th className={thClass}>Quantidade</th>
+                    <th className={thClass}>Qtde Nota</th>
                     <th className={thClass}>Unidade</th>
                     <th className={thClass}>Lote</th>
                   </tr>

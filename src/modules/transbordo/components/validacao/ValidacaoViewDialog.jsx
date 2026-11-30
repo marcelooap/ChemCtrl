@@ -37,6 +37,7 @@ import {
 import {
   applyPesoLiquidoForaMargem,
   getLoteQuantidadeDeclarada,
+  getQuantidadeNotaFiscal,
   loteToKg,
 } from "@transbordo/lib/conversao";
 import { normalizeUnidadeEntrada } from "@transbordo/lib/estoqueSaldo";
@@ -385,6 +386,49 @@ function resolveGranelQty(granel) {
   return `${formatNum(qty, 2)} ${unit}`.trim();
 }
 
+/** Quantidade da NF (não o volume operacional fora da margem). */
+function resolveQuantidadeNota(view, granel, transbordo) {
+  const lotes =
+    Array.isArray(granel?.lotes) && granel.lotes.length
+      ? granel.lotes
+      : granel
+        ? [granel]
+        : [];
+  if (lotes.length > 0) {
+    const lotesCount = lotes.length;
+    const total = lotes.reduce((sum, l) => {
+      const nf = getQuantidadeNotaFiscal(l, granel, { lotesCount });
+      return sum + (Number(nf) || 0);
+    }, 0);
+    const unit =
+      lotes[0]?.unidade_medida ||
+      granel?.unidade_medida ||
+      resumoQuantidadeValidacao(view)?.unidade_medida ||
+      "";
+    if (total > 0) {
+      return { quantidade: total, unidade_medida: unit };
+    }
+  }
+
+  const lote0 = lotes[0] || null;
+  const declared = Number(getLoteQuantidadeDeclarada(lote0 || granel)) || 0;
+  if (declared > 0) {
+    return {
+      quantidade: declared,
+      unidade_medida:
+        lote0?.unidade_medida || granel?.unidade_medida || "",
+    };
+  }
+
+  const resumo = resumoQuantidadeValidacao({
+    ...view,
+    granel_payload: granel,
+    transbordo_payload: transbordo,
+  });
+  if (resumo?.quantidade > 0) return resumo;
+  return null;
+}
+
 function resolveGranelDensidade(granel, transbordo) {
   const dens =
     granel?.densidade ||
@@ -396,11 +440,7 @@ function resolveGranelDensidade(granel, transbordo) {
 }
 
 function buildResumoDraft(view, granel, transbordo) {
-  const resumo = resumoQuantidadeValidacao({
-    ...view,
-    granel_payload: granel,
-    transbordo_payload: transbordo,
-  });
+  const qtdNota = resolveQuantidadeNota(view, granel, transbordo);
   const isGranel =
     view?.tipo === "granel_transbordo" ||
     view?.tipo === "entrada" ||
@@ -410,18 +450,20 @@ function buildResumoDraft(view, granel, transbordo) {
     cliente_nome: view?.cliente_nome || "",
     lote: view?.lote || granel?.lote || granel?.lotes?.[0]?.lote || "",
     quantidade:
-      resumo?.quantidade > 0
-        ? resumo.quantidade
+      qtdNota?.quantidade > 0
+        ? qtdNota.quantidade
         : view?.quantidade ??
-          granel?.quantidade ??
+          granel?.quantidade_nf ??
+          granel?.lotes?.[0]?.quantidade_nf ??
           granel?.lotes?.[0]?.quantidade ??
           "",
     unidade_medida: isGranel
-      ? granel?.unidade_medida ||
-        granel?.lotes?.[0]?.unidade_medida ||
+      ? granel?.lotes?.[0]?.unidade_medida ||
+        granel?.unidade_medida ||
         view?.unidade_medida ||
+        qtdNota?.unidade_medida ||
         "kg"
-      : resumo?.unidade_medida || "L",
+      : qtdNota?.unidade_medida || "L",
     densidade:
       granel?.densidade ||
       granel?.lotes?.[0]?.densidade ||
@@ -603,6 +645,7 @@ function mergeRecebimentoIntoGranel(granel, draft) {
  * onSaveCampos({ granelPayload?, header?, openEnvase?, deferPersist? })
  * — deferPersist: não grava ainda; abre envase com draft. Só confirma ao salvar o envase.
  * onEditTransbordo(validacao)
+ * allowEditValidated: permite editar Resumo/Recebimento/Transbordo mesmo validado.
  */
 export default function ValidacaoViewDialog({
   open,
@@ -611,6 +654,7 @@ export default function ValidacaoViewDialog({
   produtos = [],
   entradas = [],
   canEdit = false,
+  allowEditValidated = false,
   onSaveCampos,
   onEditTransbordo,
   saving = false,
@@ -627,7 +671,9 @@ export default function ValidacaoViewDialog({
   const transbordo = view?.transbordo_payload || null;
   const destinos = Array.isArray(transbordo?.destinos) ? transbordo.destinos : [];
   const isPendente = view?.status === "pendente";
-  const allowEdit = Boolean(canEdit && isPendente && onSaveCampos);
+  const allowEdit = Boolean(
+    canEdit && onSaveCampos && (isPendente || allowEditValidated)
+  );
 
   const produtoCadastro = useMemo(() => {
     if (!view && !granel && !transbordo) return null;
@@ -741,10 +787,10 @@ export default function ValidacaoViewDialog({
 
   const qtdHeader = (() => {
     if (!view) return "—";
-    const resumo = resumoQuantidadeValidacao(view);
-    if (resumo?.quantidade > 0) {
-      return `${formatNum(Number(resumo.quantidade), 2)} ${
-        resumo.unidade_medida || ""
+    const qtdNota = resolveQuantidadeNota(view, granel, transbordo);
+    if (qtdNota?.quantidade > 0) {
+      return `${formatNum(Number(qtdNota.quantidade), 2)} ${
+        qtdNota.unidade_medida || ""
       }`.trim();
     }
     return (
@@ -778,8 +824,9 @@ export default function ValidacaoViewDialog({
     if (!resumoDraft || !onSaveCampos) return;
     setSaveError("");
     try {
-      const qty =
+      const qtyNota =
         resumoDraft.quantidade === "" ? 0 : Number(resumoDraft.quantidade) || 0;
+      const foraMargem = granel?.granel_margem === "fora";
       // Densidade tabelada no cadastro não pode ser alterada pela tela.
       const dens = densidadeFromCadastro
         ? granel?.densidade ||
@@ -792,7 +839,10 @@ export default function ValidacaoViewDialog({
         ? {
             ...granel,
             lote: resumoDraft.lote || granel.lote,
-            quantidade: qty || granel.quantidade,
+            // Fora da margem: header/lote.quantidade permanece o volume operacional.
+            ...(foraMargem
+              ? {}
+              : { quantidade: qtyNota || granel.quantidade }),
             unidade_medida:
               resumoDraft.unidade_medida || granel.unidade_medida,
             densidade: dens || granel.densidade,
@@ -803,7 +853,16 @@ export default function ValidacaoViewDialog({
                   {
                     ...granel.lotes[0],
                     lote: resumoDraft.lote || granel.lotes[0].lote,
-                    quantidade: qty || granel.lotes[0].quantidade,
+                    ...(foraMargem
+                      ? {
+                          quantidade_nf: qtyNota,
+                          quantidade_declarada: qtyNota,
+                        }
+                      : {
+                          quantidade: qtyNota || granel.lotes[0].quantidade,
+                          quantidade_nf: qtyNota,
+                          quantidade_declarada: qtyNota,
+                        }),
                     unidade_medida:
                       resumoDraft.unidade_medida ||
                       granel.lotes[0].unidade_medida,
@@ -828,7 +887,12 @@ export default function ValidacaoViewDialog({
           data: resumoDraft.data || null,
           cliente_nome: resumoDraft.cliente_nome || null,
           lote: resumoDraft.lote || null,
-          quantidade: qty,
+          // Mantém qty operacional no header se fora da margem.
+          quantidade: foraMargem
+            ? Number(granel?.lotes?.[0]?.quantidade) ||
+              Number(granel?.quantidade) ||
+              qtyNota
+            : qtyNota,
           unidade_medida: resumoDraft.unidade_medida || null,
         },
         granelPayload: nextGranel,
@@ -1044,7 +1108,9 @@ export default function ValidacaoViewDialog({
                     }
                   />
                   <EditNumberField
-                    label={t("transbordo.validacao.fields.quantidade")}
+                    label={t("transbordo.validacao.fields.quantidadeNota", {
+                      defaultValue: "Quantidade Nota",
+                    })}
                     value={resumoDraft.quantidade}
                     onChange={(v) =>
                       setResumoDraft((p) => ({ ...p, quantidade: v }))
@@ -1115,7 +1181,9 @@ export default function ValidacaoViewDialog({
                     value={view.lote || granel?.lote || "—"}
                   />
                   <InfoField
-                    label={t("transbordo.validacao.fields.quantidade")}
+                    label={t("transbordo.validacao.fields.quantidadeNota", {
+                      defaultValue: "Quantidade Nota",
+                    })}
                     value={qtdHeader}
                     mono
                   />

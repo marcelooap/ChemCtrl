@@ -138,7 +138,7 @@ export default function ComunicacaoRecebimentoDialog({
                   <th className={thClass}>Cód</th>
                   <th className={thClass}>Produto</th>
                   <th className={thClass}>Nota Fiscal</th>
-                  <th className={`${thClass} text-right`}>Quantidade</th>
+                  <th className={`${thClass} text-right`}>Qtde Nota</th>
                   <th className={thClass}>Unidade</th>
                   <th className={thClass}>Lote</th>
                   {view.controle.mostrarPorProduto ? (

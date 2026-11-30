@@ -261,7 +261,13 @@ export default function ValidacaoIndustrializacao() {
   };
 
   const handleEditTransbordoFromView = () => {
-    if (!viewValidacao || viewValidacao.status !== "pendente") return;
+    if (
+      !viewValidacao ||
+      (viewValidacao.status !== "pendente" &&
+        viewValidacao.status !== "validado")
+    ) {
+      return;
+    }
     setEditValidacao(viewValidacao);
     setEditSaveError("");
     setEditModalOpen(true);
@@ -474,7 +480,7 @@ export default function ValidacaoIndustrializacao() {
                     >
                       <td className="px-3 py-3 align-middle font-semibold text-primary whitespace-nowrap">
                         <span className="inline-flex items-center gap-1.5">
-                          #{formatNumero(v.numero)}
+                          {formatNumero(v.numero)}
                           {isNew(v.id) ? (
                             <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none bg-primary/10 text-primary">
                               Novo
@@ -628,6 +634,7 @@ export default function ValidacaoIndustrializacao() {
         produtos={produtos}
         entradas={entradas}
         canEdit
+        allowEditValidated
         saving={viewSaving}
         onSaveCampos={handleSaveCamposView}
         onEditTransbordo={handleEditTransbordoFromView}

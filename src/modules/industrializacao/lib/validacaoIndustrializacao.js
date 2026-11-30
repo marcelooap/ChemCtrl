@@ -135,6 +135,10 @@ export function entradaPayloadToMpRows(payload) {
   return lotes.map((lote) => {
     const tipo = lote.tipo_recebimento || (lote.embalado ? "embalado" : "");
     const qty = Number(lote.quantidade) || 0;
+    const qtdNf = (() => {
+      const nf = Number(lote.quantidade_nf ?? lote.quantidade_declarada);
+      return Number.isFinite(nf) && nf > 0 ? nf : null;
+    })();
     const form = {
       mp_name: lote.produto_nome || data.produto_nome || "",
       mp_code: lote.produto_codigo || data.produto_codigo || "",
@@ -157,6 +161,9 @@ export function entradaPayloadToMpRows(payload) {
       packaging_capacity: tipo === "embalado" ? lote.peso_liquido || "" : "",
       packaging_quantity: tipo === "embalado" ? lote.quantidade_embalagens || 0 : 0,
       status_wms: !!data.status_wms,
+      ...(qtdNf != null
+        ? { quantidade_nf: qtdNf, quantidade_declarada: qtdNf }
+        : {}),
     };
     return buildMpStockPayload(form, { isEditing: false });
   });
@@ -315,8 +322,9 @@ export async function atualizarValidacaoIndustrializacao({
   if (!id) throw new Error("id obrigatório");
   const atual = await base44.entities.IndValidacao.get(id);
   if (!atual) throw new Error("Validação não encontrada");
-  if (atual.status !== "pendente") {
-    throw new Error("Não é possível editar uma validação já processada");
+  // Permite ajuste de dados do Resumo/Recebimento também após validado.
+  if (atual.status !== "pendente" && atual.status !== "validado") {
+    throw new Error("Não é possível editar uma validação neste status");
   }
 
   const nextEntrada =

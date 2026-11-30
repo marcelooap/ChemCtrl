@@ -398,6 +398,7 @@
         "origemTipo": "Origem",
         "lote": "Lote",
         "quantidade": "Quantidade",
+        "quantidadeNota": "Quantidade Nota",
         "notaFiscal": "Nota fiscal",
         "quantidadeGranel": "Quantidade recebida",
         "densidade": "Densidade",
@@ -484,7 +485,7 @@
       "validateSuccessTitle": "Recebimento validado",
       "validateSuccessDescription": "O material foi registrado no Estoque de MP.",
       "editSuccessTitle": "Validação atualizada",
-      "editSuccessDescription": "Alterações salvas. O recebimento continua pendente de validação.",
+      "editSuccessDescription": "Alterações salvas com sucesso.",
       "errors": {
         "loadTitle": "Erro ao carregar validações",
         "loadDescription": "Não foi possível carregar as validações. Tente novamente.",

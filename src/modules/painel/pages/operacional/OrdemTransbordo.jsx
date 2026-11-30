@@ -1253,6 +1253,7 @@ export default function OrdemTransbordo() {
       lotes: lotes.map((l) => ({
         ...l,
         quantidade_declarada: qtdDeclarada,
+        quantidade_nf: qtdDeclarada,
       })),
     };
   };
