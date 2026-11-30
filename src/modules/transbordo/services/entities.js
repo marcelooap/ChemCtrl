@@ -3,6 +3,7 @@ import {
   isChemFlowConfigured,
   CHEMFLOW_CONFIG_ERROR,
 } from '@/services/supabase/chemflow';
+import { LIST_PROJECTIONS } from '@shared/lib/pagination';
 import { withLoteList } from '@transbordo/lib/lotesList';
 import { createEntradaEntity, createEstoqueEntity } from '@transbordo/services/estoqueProdutos';
 
@@ -15,6 +16,21 @@ import { createEntradaEntity, createEstoqueEntity } from '@transbordo/services/e
  * update/delete/bulkCreate/bulkUpdate/deleteMany) — as chaves do
  * objeto `entities` (clientes, produtos, ...) não mudam.
  */
+
+/** Páginas pequenas evitam statement timeout no PostgREST/anon. */
+const LIST_BATCH_SIZE = 500;
+const LIST_HARD_CAP = 20000;
+
+/**
+ * Projeção automática só onde o schema foi validado no banco live.
+ * Demais tabelas continuam com `select *` + paginação em lotes.
+ */
+const DEFAULT_LIST_SELECT = {
+  t_vasilhames: LIST_PROJECTIONS.t_vasilhames,
+};
+
+/** PK não é `id` (ex.: checklist config usa cliente_id). */
+const TABLES_WITHOUT_ID = new Set(['t_checklist_expedicao_config']);
 
 function normalizeOrder(sort) {
   if (!sort) return { column: 'created_at', ascending: false };
@@ -34,6 +50,63 @@ function assertConfigured(context) {
   if (!isChemFlowConfigured || !chemflowSupabase) {
     throw new Error(`[ChemFlow:${context}] ${CHEMFLOW_CONFIG_ERROR}`);
   }
+}
+
+function resolveListSelect(table, select) {
+  if (select) return select;
+  return DEFAULT_LIST_SELECT[table] || '*';
+}
+
+function withAbort(builder, signal) {
+  if (signal && typeof builder.abortSignal === 'function') {
+    return builder.abortSignal(signal);
+  }
+  return builder;
+}
+
+/**
+ * Lista paginada em lotes (range). Cobre db-max-rows do PostgREST e
+ * reduz pico de tempo por statement — causa do timeout em t_vasilhames.
+ */
+async function fetchAllPages({
+  table,
+  select,
+  column,
+  ascending,
+  applyFilters,
+  limit,
+  offset = 0,
+  signal,
+  context,
+}) {
+  const hardCap =
+    Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : LIST_HARD_CAP;
+  const start = Number.isFinite(offset) && offset > 0 ? Math.floor(offset) : 0;
+  const all = [];
+
+  for (let from = start; all.length < hardCap; from += LIST_BATCH_SIZE) {
+    if (signal?.aborted) {
+      throw new Error(`[ChemFlow:${context}] requisição cancelada`);
+    }
+    const size = Math.min(LIST_BATCH_SIZE, hardCap - all.length);
+    let builder = chemflowSupabase
+      .from(table)
+      .select(select)
+      .order(column, { ascending });
+    // Desempate estável evita pular/duplicar linhas entre páginas.
+    if (column !== 'id' && !TABLES_WITHOUT_ID.has(table)) {
+      builder = builder.order('id', { ascending });
+    }
+    if (applyFilters) builder = applyFilters(builder);
+    builder = withAbort(builder.range(from, from + size - 1), signal);
+    const { data, error } = await builder;
+    throwIfError(error, context);
+    const rows = data || [];
+    all.push(...rows);
+    if (rows.length < size) break;
+  }
+
+  return all;
 }
 
 const TABLE_FALLBACKS = {
@@ -116,29 +189,31 @@ function createEntity(preferredTable) {
       const table = await tableOf();
       assertConfigured(`${table}.list`);
       const { column, ascending } = normalizeOrder(sort);
-      let builder = chemflowSupabase
-        .from(table)
-        .select(options.select || '*')
-        .order(column, { ascending });
-      if (Number.isFinite(options.limit) && options.limit > 0) {
-        const from = Number.isFinite(options.offset) ? options.offset : 0;
-        builder = builder.range(from, from + options.limit - 1);
-      }
-      const { data, error } = await builder;
-      throwIfError(error, `${table}.list`);
-      return presentRows(preferredTable, data);
+      const select = resolveListSelect(table, options.select);
+      const rows = await fetchAllPages({
+        table,
+        select,
+        column,
+        ascending,
+        limit: options.limit,
+        offset: options.offset,
+        signal: options.signal,
+        context: `${table}.list`,
+      });
+      return presentRows(preferredTable, rows);
     },
 
     async listPage({
       sort,
       page = 1,
       pageSize = 50,
-      select = '*',
+      select,
       filters = {},
       ilike = {},
       gte = {},
       lte = {},
       inFilters = {},
+      signal,
     } = {}) {
       const table = await tableOf();
       assertConfigured(`${table}.listPage`);
@@ -147,10 +222,14 @@ function createEntity(preferredTable) {
       const p = Math.max(1, Number(page) || 1);
       const from = (p - 1) * size;
       const to = from + size - 1;
+      const resolvedSelect = resolveListSelect(table, select);
       let builder = chemflowSupabase
         .from(table)
-        .select(select, { count: 'exact' })
+        .select(resolvedSelect, { count: 'exact' })
         .order(column, { ascending });
+      if (column !== 'id' && !TABLES_WITHOUT_ID.has(table)) {
+        builder = builder.order('id', { ascending });
+      }
       for (const [key, value] of Object.entries(filters || {})) {
         if (value === undefined || value === null || value === '') continue;
         builder = builder.eq(key, value);
@@ -171,7 +250,7 @@ function createEntity(preferredTable) {
         if (!Array.isArray(value) || value.length === 0) continue;
         builder = builder.in(key, value);
       }
-      builder = builder.range(from, to);
+      builder = withAbort(builder.range(from, to), signal);
       const { data, error, count } = await builder;
       throwIfError(error, `${table}.listPage`);
       return { rows: presentRows(preferredTable, data), page: p, pageSize: size, total: count };
@@ -189,16 +268,27 @@ function createEntity(preferredTable) {
       return presentRow(preferredTable, data);
     },
 
-    async filter(query = {}) {
+    async filter(query = {}, options = {}) {
       const table = await tableOf();
       assertConfigured(`${table}.filter`);
-      let builder = chemflowSupabase.from(table).select('*');
-      for (const [key, value] of Object.entries(query)) {
-        builder = builder.eq(key, value);
-      }
-      const { data, error } = await builder;
-      throwIfError(error, `${table}.filter`);
-      return presentRows(preferredTable, data);
+      const select = resolveListSelect(table, options.select);
+      const rows = await fetchAllPages({
+        table,
+        select,
+        column: TABLES_WITHOUT_ID.has(table) ? 'created_at' : 'id',
+        ascending: true,
+        applyFilters: (builder) => {
+          let next = builder;
+          for (const [key, value] of Object.entries(query || {})) {
+            next = next.eq(key, value);
+          }
+          return next;
+        },
+        limit: options.limit,
+        signal: options.signal,
+        context: `${table}.filter`,
+      });
+      return presentRows(preferredTable, rows);
     },
 
     async create(payload) {

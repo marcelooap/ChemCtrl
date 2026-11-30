@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Cylinder, Eye, Package, Pencil, Search } from 'lucide-react';
 import { RowActionButton } from '@shared/components/ui/RowActionButton';
@@ -53,30 +53,54 @@ export default function ReservarMaterial() {
   const [editRow, setEditRow] = useState(null);
   const [viewRow, setViewRow] = useState(null);
   const [patioScope, setPatioScope] = useState('patio');
+  const snapshotRef = useRef({ rows: [], reservas: [] });
 
   const loadData = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
     try {
-      const [ests, trans, saics, vascs, cliens, indPack] = await Promise.all([
-        entities.estoque.list(),
+      const settled = await Promise.allSettled([
+        entities.estoque.list('-created_date', { skipTankHydration: true }),
         entities.transbordos.list(),
         entities.saidas.list(),
         entities.vasilhames.list(),
         entities.clientes.list(),
         loadIndustrializacaoVasilhames(),
+        entities.materialReservas.list('-created_at'),
       ]);
 
-      let reservasList = [];
-      try {
-        reservasList = await entities.materialReservas.list('-created_at');
-      } catch (reservaErr) {
-        console.warn('[ReservarMaterial] reservas:', reservaErr);
+      const valueOf = (index, fallback) =>
+        settled[index].status === 'fulfilled' ? settled[index].value : fallback;
+
+      const failures = settled
+        .map((r, i) => (r.status === 'rejected' ? { i, reason: r.reason } : null))
+        .filter(Boolean);
+      if (failures.length > 0) {
+        const first = failures[0].reason;
+        console.error('[ReservarMaterial] loadData partial:', failures);
         toast({
           title: t('painel.comercial.reservarMaterial.loadErrorTitle'),
-          description: t('painel.comercial.reservarMaterial.loadErrorDescription'),
+          description:
+            first?.message || t('painel.comercial.reservarMaterial.loadErrorDescription'),
           variant: 'destructive',
         });
+        // Reload silencioso: preserva snapshot anterior se a fonte crítica falhou.
+        if (silent && failures.some((f) => f.i <= 3)) {
+          return snapshotRef.current;
+        }
       }
+
+      const ests = valueOf(0, []);
+      const trans = valueOf(1, []);
+      const saics = valueOf(2, []);
+      const vascs = valueOf(3, []);
+      const cliens = valueOf(4, []);
+      const indPack = valueOf(5, {
+        containers: [],
+        recipes: [],
+        productions: [],
+        transfers: [],
+      });
+      const reservasList = valueOf(6, []);
 
       const estoqueWithSaldo = (ests || [])
         .filter(
@@ -119,7 +143,8 @@ export default function ReservarMaterial() {
       );
       setReservas(reservasList || []);
       setClientes(cliens || []);
-      return { rows: aggregated, reservas: reservasList || [] };
+      snapshotRef.current = { rows: aggregated, reservas: reservasList || [] };
+      return snapshotRef.current;
     } catch (err) {
       console.error('[ReservarMaterial] loadData:', err);
       toast({
@@ -128,10 +153,13 @@ export default function ReservarMaterial() {
           err?.message || t('painel.comercial.reservarMaterial.loadErrorDescription'),
         variant: 'destructive',
       });
-      setRows([]);
-      setVasilhameRows([]);
-      setReservas([]);
-      return { rows: [], reservas: [] };
+      if (!silent) {
+        setRows([]);
+        setVasilhameRows([]);
+        setReservas([]);
+        snapshotRef.current = { rows: [], reservas: [] };
+      }
+      return snapshotRef.current;
     } finally {
       if (!silent) setLoading(false);
     }

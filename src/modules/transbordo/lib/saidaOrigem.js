@@ -912,35 +912,58 @@ function qtdEmbalagensDoItemSaida(item, vasilhame = null) {
   return 1;
 }
 
-function unitarioSaidaGroupKey(item, vasilhame = null) {
-  if (!isItemEmbalagemUnitaria(item, vasilhame)) return null;
-  const produto = String(item.produto_nome || item.produto_id || "")
-    .trim()
-    .toLowerCase();
-  const lote = String(item.lote || "").trim().toLowerCase();
-  if (item.tipo === TIPO_CONVENCIONAL) {
-    const id = String(item.vasilhame_id || "").trim();
-    const placa = String(
-      vasilhame?.placa || item.vasilhame_placa || item.tipo_embalagem || ""
-    )
-      .trim()
-      .toLowerCase()
-      .replace(/^\d+\s*x\s+/i, "");
-    return `tb:${id || placa}|${produto}|${lote}`;
-  }
-  const id = String(item.container_id || "").trim();
-  const placa = String(
-    vasilhame?.container_number || item.vasilhame_placa || item.container_type || ""
-  )
-    .trim()
-    .toLowerCase()
-    .replace(/^\d+\s*x\s+/i, "");
-  return `ind:${id || placa}|${produto}|${lote}`;
+/** Qtd. de embalagens explícita; null quando precisa recalcular na exibição. */
+function storedQtdEmbalagens(item) {
+  const stored = Number(item?.quantidade_embalagens);
+  return Number.isFinite(stored) && stored > 0 ? stored : null;
 }
 
 /**
- * Unifica linhas de bombona/IBC/tambor do mesmo envase na visualização
- * de agendamento (N× "01" → 1 linha com quantidade total).
+ * Chave de unificação no modal/romaneio de agendamento:
+ * mesmo tipo + produto + lote → uma linha (somatório das quantidades).
+ */
+function agendamentoSaidaGroupKey(item, vasilhame = null) {
+  if (!item || isItemSaidaVazio(item) || isTanqueVazioItem(item)) return null;
+
+  // Nome primeiro (o que o usuário vê); id/código só como fallback.
+  const produto = String(
+    item.produto_nome || item.produto_codigo || item.produto_id || ""
+  )
+    .trim()
+    .toLowerCase();
+  if (!produto) return null;
+
+  const lote = String(
+    resolveSaidaItemLote(item, { vasilhame, preferVasilhame: true }) || ""
+  )
+    .trim()
+    .toLowerCase();
+  const tipo = String(item.tipo || "").trim().toLowerCase() || "sem-tipo";
+  const unidade = String(item.unidade || "")
+    .trim()
+    .toLowerCase();
+
+  return `${tipo}|${produto}|${lote}|${unidade}`;
+}
+
+function embalagemIdentityKey(item, source = null) {
+  return [
+    item?.vasilhame_id,
+    item?.container_id,
+    item?.entrada_id,
+    item?.stock_id,
+    source?.placa || source?.container_number || item?.vasilhame_placa,
+    source?.barril || source?.barril_number || item?.vasilhame_barril,
+  ]
+    .map((value) => String(value || "").trim().toLowerCase())
+    .filter(Boolean)
+    .join("|");
+}
+
+/**
+ * Unifica linhas do mesmo produto/lote na visualização e no romaneio
+ * de agendamento (N linhas → 1 linha com quantidades somadas).
+ * Mantém o comportamento de bombona/IBC (rótulo Nx tipo).
  */
 export function aggregateUnitarioSaidaItens(
   itens = [],
@@ -970,14 +993,21 @@ export function aggregateUnitarioSaidaItens(
 
   list.forEach((item, index) => {
     const source = resolveSource(item);
-    const key = unitarioSaidaGroupKey(item, source);
+    const key = agendamentoSaidaGroupKey(item, source);
     if (!key) {
       out.push({ ...item, _sourceIndexes: [index] });
       return;
     }
 
-    const qtdEmb = qtdEmbalagensDoItemSaida(item, source);
+    const unitario = isItemEmbalagemUnitaria(item, source);
+    const isEmbaladoLike =
+      item?.tipo === TIPO_EMBALADO || item?.tipo === TIPO_IND_RETORNO_MP;
+    const qtdEmbStored = storedQtdEmbalagens(item);
+    const qtdEmbVasilhame = !isEmbaladoLike
+      ? qtdEmbalagensDoItemSaida(item, source)
+      : 0;
     const existingIdx = groupIndex.get(key);
+
     if (existingIdx == null) {
       groupIndex.set(key, out.length);
       const tipoEmb =
@@ -991,24 +1021,48 @@ export function aggregateUnitarioSaidaItens(
         getVolumePorEmbalagemFromVasilhame(source) ||
         getUnitPackagingCapacity(tipoEmb) ||
         0;
-      const placa =
-        source?.placa ||
-        source?.container_number ||
-        (qtdEmb > 0 && tipoEmb
-          ? item.tipo === TIPO_IND_VASILHAME
-            ? formatAggregatedContainerLabel(qtdEmb, tipoEmb)
-            : buildPlacaEmbalagens(qtdEmb, tipoEmb)
-          : item.vasilhame_placa) ||
-        item.vasilhame_placa ||
-        "";
-      out.push({
+      const qtdEmbInicial = isEmbaladoLike
+        ? qtdEmbStored
+        : qtdEmbVasilhame > 0
+          ? qtdEmbVasilhame
+          : null;
+      const placa = unitario
+        ? source?.placa ||
+          source?.container_number ||
+          (qtdEmbInicial > 0 && tipoEmb
+            ? item.tipo === TIPO_IND_VASILHAME
+              ? formatAggregatedContainerLabel(qtdEmbInicial, tipoEmb)
+              : buildPlacaEmbalagens(qtdEmbInicial, tipoEmb)
+            : item.vasilhame_placa) ||
+          item.vasilhame_placa ||
+          ""
+        : item.vasilhame_placa || source?.placa || source?.container_number || "";
+
+      const seed = {
         ...item,
-        quantidade_embalagens: qtdEmb,
         volume_por_embalagem: volPor || item.volume_por_embalagem || 0,
         vasilhame_placa: placa,
+        lote:
+          resolveSaidaItemLote(item, {
+            vasilhame: source,
+            preferVasilhame: true,
+          }) ||
+          item.lote ||
+          "",
         _sourceIndexes: [index],
         _aggregateKey: key,
-      });
+        _aggregateUnitario: unitario,
+        _qtdEmbConfiavel: qtdEmbInicial != null,
+        _embalagemKeys: new Set(
+          [embalagemIdentityKey(item, source)].filter(Boolean)
+        ),
+      };
+      if (qtdEmbInicial != null) {
+        seed.quantidade_embalagens = qtdEmbInicial;
+      } else if (isEmbaladoLike) {
+        delete seed.quantidade_embalagens;
+      }
+      out.push(seed);
       return;
     }
 
@@ -1019,36 +1073,86 @@ export function aggregateUnitarioSaidaItens(
     const peso = roundMass(
       (Number(acc.peso_liquido) || 0) + (Number(item.peso_liquido) || 0)
     );
-    const qtdTotal = (Number(acc.quantidade_embalagens) || 0) + qtdEmb;
+    const qtdSolicitada = roundMass(
+      (Number(acc.quantidade_solicitada) || 0) +
+        (Number(item.quantidade_solicitada) || 0)
+    );
+
+    const embalagemKeys = new Set(acc._embalagemKeys || []);
+    const embKey = embalagemIdentityKey(item, source);
+    if (embKey) embalagemKeys.add(embKey);
+    const multiEmbalagem = embalagemKeys.size > 1;
+    const keepUnitario = Boolean(acc._aggregateUnitario) && unitario;
+
+    let qtdEmbConfiavel = Boolean(acc._qtdEmbConfiavel);
+    let qtdTotal = Number(acc.quantidade_embalagens) || 0;
+    if (isEmbaladoLike) {
+      if (qtdEmbConfiavel && qtdEmbStored != null) {
+        qtdTotal += qtdEmbStored;
+      } else {
+        qtdEmbConfiavel = false;
+        qtdTotal = 0;
+      }
+    } else {
+      qtdTotal += qtdEmbVasilhame;
+      qtdEmbConfiavel = true;
+    }
+
     const tipoEmb =
       acc.tipo_embalagem ||
       acc.container_type ||
       source?.tipo ||
       source?.type ||
       "";
-    const placa =
-      source?.placa ||
-      source?.container_number ||
-      (qtdTotal > 0 && tipoEmb
-        ? item.tipo === TIPO_IND_VASILHAME
-          ? formatAggregatedContainerLabel(qtdTotal, tipoEmb)
-          : buildPlacaEmbalagens(qtdTotal, tipoEmb)
-        : acc.vasilhame_placa);
 
-    out[existingIdx] = {
+    let placa = acc.vasilhame_placa;
+    if (keepUnitario) {
+      placa =
+        (qtdTotal > 0 && tipoEmb
+          ? item.tipo === TIPO_IND_VASILHAME || acc.tipo === TIPO_IND_VASILHAME
+            ? formatAggregatedContainerLabel(qtdTotal, tipoEmb)
+            : buildPlacaEmbalagens(qtdTotal, tipoEmb)
+          : acc.vasilhame_placa) || acc.vasilhame_placa;
+    } else if (multiEmbalagem) {
+      placa = "";
+    }
+
+    const merged = {
       ...acc,
       volume_solicitado: vol,
       peso_liquido: peso,
       peso_bruto: roundMass((Number(acc.tara) || 0) + peso),
-      quantidade_solicitada: roundMass(
-        (Number(acc.quantidade_solicitada) || 0) +
-          (Number(item.quantidade_solicitada) || 0)
-      ),
-      quantidade_embalagens: qtdTotal,
-      vasilhame_placa: placa || acc.vasilhame_placa,
+      quantidade_solicitada: qtdSolicitada,
+      vasilhame_placa: placa,
       _sourceIndexes: [...(acc._sourceIndexes || []), index],
+      _aggregateUnitario: keepUnitario,
+      _qtdEmbConfiavel: qtdEmbConfiavel,
+      _embalagemKeys: embalagemKeys,
     };
+
+    if (multiEmbalagem && !keepUnitario) {
+      delete merged.vasilhame_id;
+      delete merged.vasilhame_barril;
+      delete merged.container_id;
+    }
+
+    if (qtdEmbConfiavel && qtdTotal > 0) {
+      merged.quantidade_embalagens = qtdTotal;
+    } else if (isEmbaladoLike || !qtdEmbConfiavel) {
+      delete merged.quantidade_embalagens;
+    }
+
+    out[existingIdx] = merged;
   });
 
-  return out;
+  return out.map((row) => {
+    if (!row || typeof row !== "object") return row;
+    const {
+      _embalagemKeys,
+      _aggregateUnitario,
+      _qtdEmbConfiavel,
+      ...rest
+    } = row;
+    return rest;
+  });
 }

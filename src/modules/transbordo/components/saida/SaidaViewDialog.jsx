@@ -523,7 +523,7 @@ export default function SaidaViewDialog({
         transbordos
       );
     });
-    // Agendamento (comercial/logística): unifica bombonas/IBC do mesmo envase.
+    // Agendamento (comercial/logística): unifica linhas do mesmo produto/lote.
     if (variant === "agendamento") {
       return aggregateUnitarioSaidaItens(aligned, {
         vasilhames,

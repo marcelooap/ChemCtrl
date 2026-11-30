@@ -40,7 +40,7 @@ export function usePainelRealtimeReload({
   tables = [],
   entities = [],
   onReload,
-  debounceMs = 400,
+  debounceMs = 800,
   enabled = true,
 } = {}) {
   const onReloadRef = useRef(onReload);
@@ -60,6 +60,10 @@ export function usePainelRealtimeReload({
     let inFlight = false;
     let queued = false;
     let cancelled = false;
+    // SUBSCRIBED dispara REFRESH em cada canal; nas telas com 5–7 tabelas
+    // isso dobrava o fan-out de queries logo após o load inicial.
+    const mountedAt = Date.now();
+    const SKIP_SUBSCRIBED_MS = 2500;
 
     const runReload = async () => {
       if (cancelled) return;
@@ -84,8 +88,16 @@ export function usePainelRealtimeReload({
       }
     };
 
-    const schedule = () => {
+    const schedule = (payload) => {
       if (cancelled) return;
+      // Ignora REFRESH de 1ª assinatura (ChemFlow: reason=subscribed; Ind: sem reason).
+      if (
+        payload?.eventType === 'REFRESH' &&
+        Date.now() - mountedAt < SKIP_SUBSCRIBED_MS &&
+        (payload?.reason === 'subscribed' || payload?.reason == null)
+      ) {
+        return;
+      }
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(runReload, debounceMs);
     };

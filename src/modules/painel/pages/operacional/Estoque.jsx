@@ -68,24 +68,62 @@ export default function Estoque() {
   const loadData = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
     try {
-      const [ests, trans, saics, vascs, cliens, tankasMestre, indPack, indStock] =
-        await Promise.all([
-          entities.estoque.list(),
-          entities.transbordos.list(),
-          entities.saidas.list(),
-          entities.vasilhames.list(),
-          entities.clientes.list(),
-          listTankas(),
-          loadIndustrializacaoVasilhames(),
-          base44.entities.RawMaterialStock.list('-created_date', 500).catch(() => []),
-        ]);
+      const settled = await Promise.allSettled([
+        entities.estoque.list('-created_date', { skipTankHydration: true }),
+        entities.transbordos.list(),
+        entities.saidas.list(),
+        entities.vasilhames.list(),
+        entities.clientes.list(),
+        listTankas(),
+        loadIndustrializacaoVasilhames(),
+        base44.entities.RawMaterialStock.list('-created_date', 500),
+        entities.materialReservas.list('-created_at'),
+      ]);
 
-      let reservasList = [];
-      try {
-        reservasList = await entities.materialReservas.list('-created_at');
-      } catch (reservaErr) {
-        console.warn('[OperacionalEstoque] reservas:', reservaErr);
+      const valueOf = (index, fallback) =>
+        settled[index].status === 'fulfilled' ? settled[index].value : fallback;
+
+      const failures = settled
+        .map((r, i) => (r.status === 'rejected' ? { i, reason: r.reason } : null))
+        .filter(Boolean);
+      if (failures.length > 0) {
+        console.error('[OperacionalEstoque] loadData partial:', failures);
+        // Fontes críticas (estoque/transbordo/saída/vasilhame): em silent, não zera a tela.
+        if (silent && failures.some((f) => f.i <= 3)) {
+          toast({
+            title: t('painel.operacional.estoque.loadErrorTitle'),
+            description:
+              failures[0].reason?.message ||
+              t('painel.operacional.estoque.loadErrorDescription'),
+            variant: 'destructive',
+          });
+          return;
+        }
+        if (!silent && failures.some((f) => f.i <= 3)) {
+          toast({
+            title: t('painel.operacional.estoque.loadErrorTitle'),
+            description:
+              failures[0].reason?.message ||
+              t('painel.operacional.estoque.loadErrorDescription'),
+            variant: 'destructive',
+          });
+        }
       }
+
+      const ests = valueOf(0, []);
+      const trans = valueOf(1, []);
+      const saics = valueOf(2, []);
+      const vascs = valueOf(3, []);
+      const cliens = valueOf(4, []);
+      const tankasMestre = valueOf(5, []);
+      const indPack = valueOf(6, {
+        containers: [],
+        recipes: [],
+        productions: [],
+        transfers: [],
+      });
+      const indStock = valueOf(7, []);
+      const reservasList = valueOf(8, []);
 
       const estoqueWithSaldo = (ests || [])
         .filter(
@@ -143,10 +181,12 @@ export default function Estoque() {
           err?.message || t('painel.operacional.estoque.loadErrorDescription'),
         variant: 'destructive',
       });
-      setRows([]);
-      setVasilhameRows([]);
-      setUnifiedTankas([]);
-      setReservas([]);
+      if (!silent) {
+        setRows([]);
+        setVasilhameRows([]);
+        setUnifiedTankas([]);
+        setReservas([]);
+      }
     } finally {
       if (!silent) setLoading(false);
     }

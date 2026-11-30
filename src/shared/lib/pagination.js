@@ -38,10 +38,13 @@ export const LIST_PROJECTIONS = {
   t_clientes: 'id,nome,created_at',
   t_saidas:
     'id,created_at,codigo,data_solicitacao,data_programada,cliente_id,cliente_nome,status,modulo_origem,itens,validacao_modulos,enviado_ao_fiscal,destino,pedido_cliente,observacoes,quantidade_total,usuario_criador,usuario_responsavel',
+  // Inclui colunas usadas por saldo/reserva/pátio (evita select * + jsonb ocioso).
+  // Colunas alinhadas ao schema live de t_vasilhames (sem inventar campos).
   t_vasilhames:
-    'id,created_at,codigo,cliente_id,cliente_nome,produto_id,produto_nome,status,volume,massa,densidade,lote,composicao,transbordo_id,placa,fracionado,capacidade,tipo',
+    'id,created_at,updated_at,codigo,origem,transbordo_id,numero_op,placa,barril,tipo,produto_id,produto_nome,produto_codigo,cliente_id,cliente_nome,lote,densidade,volume,capacidade,tara,peso_liquido,peso_bruto,lacres,eslinga,gps,menor_teste,status,data_saida,responsavel,fracionado,composicao,destino_index,observacao',
+  // Sem status/lote/filtrado — não existem na tabela live.
   t_transbordos:
-    'id,created_at,data,produto_id,produto_nome,cliente_id,cliente_nome,status,densidade,volume_total,massa_total,origens,destinos,operadores,lote',
+    'id,created_at,updated_at,codigo_transbordo,data,cliente_id,cliente_nome,produto_id,produto_nome,produto_codigo,densidade,volume_total,massa_total,operadores,observacoes,origens,destinos,operador_usuario_id',
   // Colunas reais de t_agendamentos_carregamento (saida_id singular; destino vem de t_saidas).
   t_agendamentos_carregamento:
     'id,created_at,updated_at,data,horario,hora_carregamento,data_carregamento,status,saida_id,saida_codigo,cliente_nome,placa,motorista,transportadora,checklist_respostas,grupo_conclusao_id,operador_conclusao_nome,usuario_nome,justificativa_atraso_responsavel,justificativa_atraso_motivo',
