@@ -1,5 +1,5 @@
 /**
- * Unificação produto+lote no modal/romaneio de agendamento.
+ * Unificação produto+lote no modal/romaneio de agendamento (só Embalado).
  *
  * Executar: npx vite-node src/modules/transbordo/lib/saidaOrigem.aggregate.test.mjs
  */
@@ -73,7 +73,7 @@ run("unifica embalados iguais (produto + lote) somando qtds", () => {
   assert.equal(ameroyal.quantidade_embalagens, 10);
 });
 
-run("não unifica lotes diferentes do mesmo produto", () => {
+run("não unifica lotes diferentes do mesmo produto embalado", () => {
   const out = aggregateUnitarioSaidaItens([
     {
       tipo: TIPO_EMBALADO,
@@ -95,7 +95,7 @@ run("não unifica lotes diferentes do mesmo produto", () => {
   assert.equal(out.length, 2);
 });
 
-run("unifica vasilhames mesmo produto/lote e limpa embalagem divergente", () => {
+run("não unifica vasilhames mesmo produto/lote", () => {
   const out = aggregateUnitarioSaidaItens([
     {
       tipo: TIPO_CONVENCIONAL,
@@ -116,11 +116,9 @@ run("unifica vasilhames mesmo produto/lote e limpa embalagem divergente", () => 
       quantidade_embalagens: 1,
     },
   ]);
-  assert.equal(out.length, 1);
-  assert.equal(out[0].volume_solicitado, 1440);
-  assert.equal(out[0].quantidade_embalagens, 2);
-  assert.equal(out[0].vasilhame_placa, "");
-  assert.equal(out[0].vasilhame_id, undefined);
+  assert.equal(out.length, 2);
+  assert.equal(out[0].vasilhame_placa, "118142020");
+  assert.equal(out[1].vasilhame_placa, "119232009");
 });
 
 console.log("all tests passed");
