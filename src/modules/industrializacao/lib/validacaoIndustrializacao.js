@@ -222,15 +222,78 @@ function isDuplicateMpEntryId(err) {
   );
 }
 
+function approxQty(a, b) {
+  return Math.abs((Number(a) || 0) - (Number(b) || 0)) < 0.051;
+}
+
+/** Reusa MP já criada (retry de validação / edição) em vez de gerar novo E-code. */
+async function findExistingMpForPayload(payload) {
+  const lot = String(payload?.lot || "").trim();
+  const code = String(payload?.mp_code || "").trim();
+  const name = String(payload?.mp_name || "").trim();
+  const nf = String(payload?.nota_fiscal || "").trim();
+  if (!lot && !nf) return null;
+
+  const query = {};
+  if (lot) query.lot = lot;
+  if (code) query.mp_code = code;
+  if (nf) query.nota_fiscal = nf;
+
+  let matches = [];
+  try {
+    matches = await base44.entities.RawMaterialStock.filter(query);
+  } catch {
+    return null;
+  }
+
+  const qty = Number(payload?.initial_stock ?? payload?.current_stock) || 0;
+  const candidates = (matches || []).filter((row) => {
+    if (!row?.id) return false;
+    if (name && String(row.mp_name || "").trim() !== name && !code) return false;
+    if (nf && String(row.nota_fiscal || "").trim() !== nf) return false;
+    if (lot && String(row.lot || "").trim() !== lot) return false;
+    return approxQty(row.initial_stock ?? row.current_stock, qty);
+  });
+  if (candidates.length === 0) return null;
+
+  return [...candidates].sort((a, b) => {
+    const da = new Date(a.created_date || a.created_at || 0).getTime();
+    const db = new Date(b.created_date || b.created_at || 0).getTime();
+    return da - db;
+  })[0];
+}
+
+/**
+ * @returns {Promise<{ rows: object[], createdIds: string[] }>}
+ */
 async function createMpStockRows(payloads, criadoPor) {
+  const reused = [];
+  const toCreate = [];
+  const createIndex = [];
+
+  for (let i = 0; i < (payloads || []).length; i += 1) {
+    const existing = await findExistingMpForPayload(payloads[i]);
+    if (existing) {
+      reused[i] = existing;
+    } else {
+      createIndex.push(i);
+      toCreate.push(payloads[i]);
+    }
+  }
+
+  if (toCreate.length === 0) {
+    return { rows: reused.filter(Boolean), createdIds: [] };
+  }
+
   let lastErr;
+  let createdBatch = null;
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const entryIds = await allocateMpEntryIds(
       base44.entities.RawMaterialStock,
-      payloads.length,
-      { offset: attempt * payloads.length }
+      toCreate.length,
+      { offset: attempt * toCreate.length }
     );
-    const rows = payloads.map((row, i) => {
+    const rows = toCreate.map((row, i) => {
       const { id: _omitId, entry_id: _omitEntry, ...rest } = row;
       return {
         ...rest,
@@ -240,13 +303,26 @@ async function createMpStockRows(payloads, criadoPor) {
     });
     try {
       const created = await base44.entities.RawMaterialStock.bulkCreate(rows);
-      return (created || []).map((row, i) => ({ ...rows[i], ...row }));
+      createdBatch = (created || []).map((row, i) => ({ ...rows[i], ...row }));
+      break;
     } catch (err) {
       lastErr = err;
       if (!isDuplicateMpEntryId(err) || attempt === 3) throw err;
     }
   }
-  throw lastErr;
+  if (!createdBatch) throw lastErr;
+
+  const result = new Array(payloads.length);
+  for (let i = 0; i < payloads.length; i += 1) {
+    if (reused[i]) result[i] = reused[i];
+  }
+  createIndex.forEach((payloadIdx, batchIdx) => {
+    result[payloadIdx] = createdBatch[batchIdx];
+  });
+  return {
+    rows: result.filter(Boolean),
+    createdIds: createdBatch.map((row) => row?.id).filter(Boolean),
+  };
 }
 
 async function rollbackMpRows(rows) {
@@ -439,14 +515,20 @@ export async function efetivarValidacaoIndustrializacao({ id, validadoPor = null
       if (mapped.length === 0) {
         throw new Error("Nenhum lote para registrar no estoque de MP.");
       }
-      const mpRows = await createMpStockRows(mapped, validadoPor);
+      const { rows: mpRows, createdIds } = await createMpStockRows(
+        mapped,
+        validadoPor
+      );
       const pesagem = granelPesagemFields(payload);
       try {
         await createEntradaFromMpRows(
           mpRows.map((row) => (pesagem ? { ...row, ...pesagem } : row))
         );
       } catch (syncErr) {
-        await rollbackMpRows(mpRows);
+        const createdSet = new Set(createdIds);
+        await rollbackMpRows(
+          mpRows.filter((row) => row?.id && createdSet.has(row.id))
+        );
         throw syncErr;
       }
       const ids = mpRows.map((r) => r.id).filter(Boolean);
@@ -474,8 +556,12 @@ export async function efetivarValidacaoIndustrializacao({ id, validadoPor = null
       transbordoPayload,
       densMp
     );
-    const mpRows = await createMpStockRows(mpPayloads, validadoPor);
+    const { rows: mpRows, createdIds } = await createMpStockRows(
+      mpPayloads,
+      validadoPor
+    );
     const newMpIds = mpRows.map((r) => r.id).filter(Boolean);
+    const createdNowIds = new Set(createdIds);
 
     let persisted = null;
     try {
@@ -485,50 +571,51 @@ export async function efetivarValidacaoIndustrializacao({ id, validadoPor = null
           ? { ...granel, origem: "industrializacao" }
           : null,
         transbordoPayload,
+        existingMpRows: mpRows,
       });
+      // Estoque unificado: MP já é a entrada — não cria espelho nem relinka.
       if (persisted?.entradaId) {
         await linkExistingEntradaToMp(persisted.entradaId, mpRows);
       } else {
         await createEntradaFromMpRows(mpRows);
       }
+
+      // Atualiza Containers Ind — soma ao volume já existente (nunca sobrescreve).
+      await applyTankagemDestinosToIndContainers(
+        persisted?.transbordoPayload || transbordoPayload,
+        {
+          clienteNome: locked.cliente_nome || granel?.cliente_nome || "",
+          produtoNome: locked.produto_nome || granel?.produto_nome || "",
+          densidade: densMp,
+          lote:
+            locked.lote ||
+            lotesLabelFromOrigens(
+              (persisted?.transbordoPayload || transbordoPayload)?.origens
+            ) ||
+            "",
+          operatorName: validadoPor?.nome || "",
+          excludeStockIds: newMpIds,
+        }
+      );
+
+      return base44.entities.IndValidacao.update(id, {
+        status: "validado",
+        estoque_mp_ids: mpRows.map((r) => r.id).filter(Boolean),
+        entrada_id: persisted?.entradaId ? String(persisted.entradaId) : null,
+        transbordo_id: persisted?.transbordoId
+          ? String(persisted.transbordoId)
+          : null,
+        transbordo_payload: persisted?.transbordoPayload || transbordoPayload,
+        validado_por_id: validadoPor?.id ? String(validadoPor.id) : null,
+        validado_por_nome: validadoPor?.nome || null,
+        validado_em: new Date().toISOString(),
+      });
     } catch (syncErr) {
-      if (!persisted) {
-        await rollbackMpRows(mpRows);
-        throw syncErr;
-      }
-      console.error("[validacaoIndustrializacao] espelho entrada:", syncErr);
+      await rollbackMpRows(
+        mpRows.filter((row) => row?.id && createdNowIds.has(row.id))
+      );
+      throw syncErr;
     }
-
-    // Atualiza Containers Ind — soma ao volume já existente (nunca sobrescreve).
-    await applyTankagemDestinosToIndContainers(
-      persisted?.transbordoPayload || transbordoPayload,
-      {
-        clienteNome: locked.cliente_nome || granel?.cliente_nome || "",
-        produtoNome: locked.produto_nome || granel?.produto_nome || "",
-        densidade: densMp,
-        lote:
-          locked.lote ||
-          lotesLabelFromOrigens(
-            (persisted?.transbordoPayload || transbordoPayload)?.origens
-          ) ||
-          "",
-        operatorName: validadoPor?.nome || "",
-        excludeStockIds: newMpIds,
-      }
-    );
-
-    return base44.entities.IndValidacao.update(id, {
-      status: "validado",
-      estoque_mp_ids: mpRows.map((r) => r.id).filter(Boolean),
-      entrada_id: persisted?.entradaId ? String(persisted.entradaId) : null,
-      transbordo_id: persisted?.transbordoId
-        ? String(persisted.transbordoId)
-        : null,
-      transbordo_payload: persisted?.transbordoPayload || transbordoPayload,
-      validado_por_id: validadoPor?.id ? String(validadoPor.id) : null,
-      validado_por_nome: validadoPor?.nome || null,
-      validado_em: new Date().toISOString(),
-    });
   } catch (err) {
     try {
       await chemflowSupabase

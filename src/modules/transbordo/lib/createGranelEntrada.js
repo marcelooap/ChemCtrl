@@ -12,6 +12,11 @@ function todayISO() {
   return local.toISOString().slice(0, 10);
 }
 
+function isOrigemMp(origem) {
+  const raw = String(origem || "").trim().toUpperCase();
+  return raw === "MATERIA_PRIMA" || raw === "INDUSTRIALIZACAO";
+}
+
 /**
  * Cria entrada granel + linhas de estoque (mesmo contrato da tela Entradas).
  * @returns {Promise<{ savedEntrada: object, savedEstoques: object[], entrada_codigo: string }>}
@@ -41,6 +46,45 @@ export async function createGranelEntrada({ data }) {
       : nullIfEmpty(data.data_validade),
     lotes: lotesNormalizados,
   };
+
+  // Estoque unificado: se a MP já existe (mesmo NF/lote/qty), reusa — não gera outro E-code.
+  if (isOrigemMp(data.origem) && lotesNormalizados.length > 0) {
+    try {
+      const { resolveEstoqueFromMpRows } = await import(
+        "@industrializacao/lib/syncMpEntradaTransbordo"
+      );
+      const { base44 } = await import("@industrializacao/api/base44Client");
+      const reused = [];
+      for (const lote of lotesNormalizados) {
+        const qty = Number(lote.quantidade) || 0;
+        const query = {};
+        if (lote.lote) query.lot = lote.lote;
+        if (lote.produto_codigo) query.mp_code = lote.produto_codigo;
+        if (lote.nota_fiscal) query.nota_fiscal = lote.nota_fiscal;
+        const matches = Object.keys(query).length
+          ? await base44.entities.RawMaterialStock.filter(query)
+          : [];
+        const hit = (matches || []).find((row) => {
+          if (lote.lote && String(row.lot || "").trim() !== String(lote.lote).trim()) {
+            return false;
+          }
+          if (
+            lote.nota_fiscal &&
+            String(row.nota_fiscal || "").trim() !== String(lote.nota_fiscal).trim()
+          ) {
+            return false;
+          }
+          return Math.abs((Number(row.initial_stock) || 0) - qty) < 0.051;
+        });
+        if (hit) reused.push(hit);
+      }
+      if (reused.length === lotesNormalizados.length) {
+        return resolveEstoqueFromMpRows(reused);
+      }
+    } catch (err) {
+      console.error("[createGranelEntrada] reuse MP:", err);
+    }
+  }
 
   const savedEntrada = await entities.entradas.create(entradaPayload);
   const linhasJaGravadas = await entities.estoque.filter({

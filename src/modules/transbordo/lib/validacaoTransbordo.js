@@ -833,28 +833,47 @@ function swapGranelPlaceholders(transbordoPayload, savedEstoques, entradaCodigo)
 /**
  * Efetiva o movimento físico (entrada granel + transbordo) a partir dos
  * payloads da validação. Usado pelo Transbordo e pela Industrialização.
+ *
+ * `existingMpRows`: quando a Ind já gravou a MP no estoque unificado,
+ * reutiliza essas linhas em vez de createGranelEntrada (evita E-codes duplicados).
  */
 export async function persistOperacaoFromValidacao({
   tipo,
   granelPayload = null,
   transbordoPayload = null,
+  existingMpRows = null,
 }) {
   let entradaId = null;
   let nextTransbordo = sanitizeFkIdsInPayload(transbordoPayload || {});
   const granelSafe = sanitizeFkIdsInPayload(granelPayload);
 
   if (tipo === "granel_transbordo") {
-    if (!granelSafe) {
-      throw new Error("granel_payload ausente na validação");
+    const mpRows = (existingMpRows || []).filter((row) => row?.id);
+    if (mpRows.length > 0) {
+      const { resolveEstoqueFromMpRows } = await import(
+        "@industrializacao/lib/syncMpEntradaTransbordo"
+      );
+      const { savedEntrada, savedEstoques, entrada_codigo } =
+        await resolveEstoqueFromMpRows(mpRows);
+      entradaId = savedEntrada?.id || null;
+      nextTransbordo = swapGranelPlaceholders(
+        nextTransbordo,
+        savedEstoques || [],
+        entrada_codigo
+      );
+    } else {
+      if (!granelSafe) {
+        throw new Error("granel_payload ausente na validação");
+      }
+      const { savedEntrada, savedEstoques, entrada_codigo } =
+        await createGranelEntrada({ data: granelSafe });
+      entradaId = savedEntrada?.id || null;
+      nextTransbordo = swapGranelPlaceholders(
+        nextTransbordo,
+        savedEstoques || [],
+        entrada_codigo
+      );
     }
-    const { savedEntrada, savedEstoques, entrada_codigo } =
-      await createGranelEntrada({ data: granelSafe });
-    entradaId = savedEntrada?.id || null;
-    nextTransbordo = swapGranelPlaceholders(
-      nextTransbordo,
-      savedEstoques || [],
-      entrada_codigo
-    );
   }
 
   const [transbordos, produtos, isotanques, vasilhames] = await Promise.all([

@@ -557,6 +557,57 @@ export async function createEntradaFromMpRows(mpRows) {
   return created;
 }
 
+/**
+ * Com estoque unificado a linha de MP JÁ É a entrada/estoque do Transbordo.
+ * Resolve o shape esperado por swapGranelPlaceholders / persistTransbordo
+ * sem chamar createGranelEntrada (que gerava id_entrada duplicado).
+ */
+export async function resolveEstoqueFromMpRows(mpRows) {
+  const rows = (mpRows || []).filter((mp) => mp?.id);
+  if (rows.length === 0) {
+    return { savedEntrada: null, savedEstoques: [], entrada_codigo: null };
+  }
+
+  await gravarPesagemNoRecebimento(rows);
+
+  const savedEstoques = [];
+  for (const mp of rows) {
+    let est = null;
+    try {
+      est = await entities.estoque.get(mp.id);
+    } catch {
+      est = null;
+    }
+    savedEstoques.push(
+      est || {
+        id: mp.id,
+        entrada_id: null,
+        entrada_codigo: mp.entry_id || null,
+        produto_nome: mp.mp_name || "",
+        produto_codigo: mp.mp_code || "",
+        lote: mp.lot || "",
+        nota_fiscal: mp.nota_fiscal || "",
+        saldo_inicial: Number(mp.initial_stock) || 0,
+        saldo_final: Number(mp.current_stock ?? mp.initial_stock) || 0,
+        origem: "industrializacao",
+        lotes: [mpToLote(mp)],
+      }
+    );
+  }
+
+  const first = savedEstoques[0];
+  const entradaCodigo =
+    first?.entrada_codigo || rows[0]?.entry_id || null;
+  return {
+    savedEntrada: {
+      id: first?.entrada_id || null,
+      id_entrada: entradaCodigo,
+    },
+    savedEstoques,
+    entrada_codigo: entradaCodigo,
+  };
+}
+
 /** Cria ou atualiza a entrada do Transbordo espelhada neste registro de MP. */
 export async function upsertEntradaFromMp(mp) {
   if (!mp?.id) return null;

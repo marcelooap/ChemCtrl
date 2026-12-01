@@ -848,11 +848,13 @@ export default function Entrada() {
                           >
                             <Printer />
                           </RowActionButton>
-                          <Can permission="tb_entrada.edit">
-                            <RowActionButton onClick={() => handleEdit(e)} title="Editar">
-                              <Pencil />
-                            </RowActionButton>
-                          </Can>
+                          {!isMateriaPrima && (
+                            <Can permission="tb_entrada.edit">
+                              <RowActionButton onClick={() => handleEdit(e)} title="Editar">
+                                <Pencil />
+                              </RowActionButton>
+                            </Can>
+                          )}
                           <Can permission="tb_entrada.delete">
                             <RowActionButton tone="danger" onClick={() => setDeleteId(e.id)} title="Excluir">
                               <Trash2 />

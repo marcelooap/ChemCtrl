@@ -190,6 +190,90 @@ async function linesForEntrada(lines) {
   }
 }
 
+function mpBusinessKey(row) {
+  const qty = Number(receivedQty(row)) || 0;
+  return [
+    String(row?.nota_fiscal || '').trim().toLowerCase(),
+    loteIdentityKey(row),
+    qty.toFixed(3),
+  ].join('||');
+}
+
+function isUnusedMpStock(row) {
+  const inicial = Number(receivedQty(row)) || 0;
+  const atual = Number(row?.saldo_final) || 0;
+  return Math.abs(inicial - atual) < 0.051;
+}
+
+/**
+ * createGranelEntrada + createMpStockRows geravam várias entradas (E-codes distintos)
+ * para o mesmo granel (retry / espelho). Remove:
+ * 1) espelhos sem legacy_mp_id_text quando já há MP canônica equivalente;
+ * 2) MPs canônicas extras sem consumo, mantendo a mais antiga (ou já enviada).
+ */
+async function purgeDuplicateMpEntradas(rows) {
+  const mpLike = (rows || []).filter(
+    (row) =>
+      isMateriaPrimaRow(row) &&
+      row.legacy_entrada_id &&
+      !String(row.grupo_entrada || '').startsWith('TB')
+  );
+  if (mpLike.length < 2) return rows;
+
+  const byKey = new Map();
+  for (const row of mpLike) {
+    const key = mpBusinessKey(row);
+    const list = byKey.get(key) || [];
+    list.push(row);
+    byKey.set(key, list);
+  }
+
+  const deleteIds = [];
+  for (const list of byKey.values()) {
+    if (list.length < 2) continue;
+
+    const canons = list.filter((row) => row.legacy_mp_id_text);
+    const ghosts = list.filter((row) => !row.legacy_mp_id_text);
+
+    if (canons.length > 0) {
+      for (const ghost of ghosts) deleteIds.push(ghost.id);
+
+      if (canons.length > 1) {
+        const ranked = [...canons].sort((a, b) => {
+          const aSent = a.comunicacao_enviada ? 0 : 1;
+          const bSent = b.comunicacao_enviada ? 0 : 1;
+          if (aSent !== bSent) return aSent - bSent;
+          const aUsed = isUnusedMpStock(a) ? 1 : 0;
+          const bUsed = isUnusedMpStock(b) ? 1 : 0;
+          if (aUsed !== bUsed) return aUsed - bUsed;
+          return Number(a.id) - Number(b.id);
+        });
+        const keep = ranked[0];
+        for (const extra of ranked.slice(1)) {
+          if (!isUnusedMpStock(extra)) continue;
+          if (String(extra.legacy_entrada_id) === String(keep.legacy_entrada_id)) {
+            continue;
+          }
+          deleteIds.push(extra.id);
+        }
+      }
+      continue;
+    }
+
+    // Só espelhos: mantém o mais antigo.
+    const rankedGhosts = [...ghosts].sort((a, b) => Number(a.id) - Number(b.id));
+    for (const ghost of rankedGhosts.slice(1)) deleteIds.push(ghost.id);
+  }
+
+  if (deleteIds.length === 0) return rows;
+
+  const { error } = await chemflowSupabase.from(TABLE).delete().in('id', deleteIds);
+  throwIfError(error, 'purge.duplicate_mp');
+
+  const removed = new Set(deleteIds);
+  return (rows || []).filter((row) => !removed.has(row.id));
+}
+
 async function nextEntradaId() {
   assertConfigured('next_entrada_id');
   const { data, error } = await chemflowSupabase.rpc('next_entrada_id');
@@ -444,9 +528,15 @@ function toEntrada(lines, tanks) {
 }
 
 async function groupEntradas(rows) {
-  const tanks = await vasilhamesById(rows.map((row) => row.vasilhame_id));
+  let cleaned = rows;
+  try {
+    cleaned = await purgeDuplicateMpEntradas(rows);
+  } catch (err) {
+    console.error('[estoque_produtos] purge duplicate mp:', err);
+  }
+  const tanks = await vasilhamesById(cleaned.map((row) => row.vasilhame_id));
   const groups = new Map();
-  for (const row of rows) {
+  for (const row of cleaned) {
     if (!row.legacy_entrada_id) continue;
     if (String(row.grupo_entrada || '').startsWith('TB')) continue;
     const list = groups.get(row.legacy_entrada_id) || [];
