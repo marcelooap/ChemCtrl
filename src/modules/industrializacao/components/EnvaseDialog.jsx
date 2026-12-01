@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus, Trash2, Loader2, ChevronDown } from 'lucide-react';
 import { Button } from '@shared/components/ui/button';
@@ -15,6 +15,11 @@ import {
   suggestPackageQty,
   formatAggregatedContainerLabel,
 } from '@industrializacao/lib/packagingTypes';
+import {
+  applyEnvasePlacaAutofill,
+  lookupEnvasePackagingByPlaca,
+  normalizePlacaKey,
+} from '@industrializacao/lib/envasePlacaLookup';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
 import { useToast } from '@shared/components/ui/use-toast';
 import { fmtVolume, fmtMass } from '@/i18n/formatters';
@@ -130,9 +135,13 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
   const [finishChecklistOpen, setFinishChecklistOpen] = useState(false);
   const [existingEvidence, setExistingEvidence] = useState({ containers: [], origins: [] });
   const [loadingExisting, setLoadingExisting] = useState(false);
+  const [placaLookupIdx, setPlacaLookupIdx] = useState(null);
   const { user: internalUser } = useInternalAuth();
   const { toast } = useToast();
   const { busy: submitBusy, run: runSubmit } = useSubmitGuard();
+  const placaLookupSeqRef = useRef(0);
+  const lastAutofilledPlacaRef = useRef({});
+  const placaDebounceRef = useRef({});
 
   useEffect(() => {
     if (!open) return;
@@ -145,6 +154,11 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
     setComplementDisplayVolume(null);
     setFinishChecklistOpen(false);
     setExistingEvidence({ containers: [], origins: [] });
+    setPlacaLookupIdx(null);
+    placaLookupSeqRef.current += 1;
+    lastAutofilledPlacaRef.current = {};
+    Object.values(placaDebounceRef.current).forEach((timer) => clearTimeout(timer));
+    placaDebounceRef.current = {};
 
     if (recipeProp) {
       setRecipe(recipeProp);
@@ -194,7 +208,11 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       })();
     }
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      Object.values(placaDebounceRef.current).forEach((timer) => clearTimeout(timer));
+      placaDebounceRef.current = {};
+    };
     // production?.id identifica a OP; demais campos usados no efeito são estáveis
     // enquanto o diálogo permanece aberto para a mesma OP.
   }, [open, production?.id, isComplement, recipeProp, t, toast]);
@@ -238,6 +256,57 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       next[idx] = updated;
       return next;
     });
+  };
+
+  const autofillFromPlaca = useCallback(async (idx, placaValue) => {
+    const placaKey = normalizePlacaKey(placaValue);
+    if (!placaKey) return;
+    // Evita sobrescrever edições manuais após o primeiro preenchimento da mesma placa.
+    if (lastAutofilledPlacaRef.current[idx] === placaKey) return;
+
+    const seq = ++placaLookupSeqRef.current;
+    setPlacaLookupIdx(idx);
+    try {
+      const lookup = await lookupEnvasePackagingByPlaca(placaKey);
+      if (seq !== placaLookupSeqRef.current) return;
+      if (!lookup) return;
+
+      setContainers((prev) => {
+        const next = [...prev];
+        const row = next[idx];
+        if (!row) return prev;
+        if (normalizePlacaKey(row.number) !== placaKey) return prev;
+        if (isUnitPackagingType(row.type) || isTankagemType(row.type)) return prev;
+        next[idx] = applyEnvasePlacaAutofill(row, lookup);
+        lastAutofilledPlacaRef.current[idx] = placaKey;
+        return next;
+      });
+    } catch (err) {
+      console.warn('[EnvaseDialog] autofill placa:', err);
+    } finally {
+      if (seq === placaLookupSeqRef.current) setPlacaLookupIdx(null);
+    }
+  }, []);
+
+  const handlePlacaChange = (idx, value) => {
+    updateContainer(idx, 'number', value);
+    const placaKey = normalizePlacaKey(value);
+    if (lastAutofilledPlacaRef.current[idx] && lastAutofilledPlacaRef.current[idx] !== placaKey) {
+      delete lastAutofilledPlacaRef.current[idx];
+    }
+    if (placaDebounceRef.current[idx]) clearTimeout(placaDebounceRef.current[idx]);
+    if (!placaKey || placaKey.length < 3) return;
+    placaDebounceRef.current[idx] = setTimeout(() => {
+      autofillFromPlaca(idx, value);
+    }, 450);
+  };
+
+  const handlePlacaBlur = (idx, value) => {
+    if (placaDebounceRef.current[idx]) {
+      clearTimeout(placaDebounceRef.current[idx]);
+      delete placaDebounceRef.current[idx];
+    }
+    autofillFromPlaca(idx, value);
   };
 
   const addRow = () => {
@@ -777,12 +846,27 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
                                     <label className="text-xs font-medium text-muted-foreground mb-1 block">
                                       {tankagemMode ? t('production.envase.tanka') : t('production.envase.plateNumber')} *
                                     </label>
-                                    <Input
-                                      value={c.number}
-                                      onChange={(e) => updateContainer(idx, 'number', e.target.value)}
-                                      className="h-10 text-sm"
-                                      placeholder={tankagemMode ? 'TKA-014' : '151340690 (806547-8)'}
-                                    />
+                                    <div className="relative">
+                                      <Input
+                                        value={c.number}
+                                        onChange={(e) => {
+                                          if (tankagemMode) {
+                                            updateContainer(idx, 'number', e.target.value);
+                                            return;
+                                          }
+                                          handlePlacaChange(idx, e.target.value);
+                                        }}
+                                        onBlur={(e) => {
+                                          if (!tankagemMode) handlePlacaBlur(idx, e.target.value);
+                                        }}
+                                        className="h-10 text-sm pr-9"
+                                        placeholder={tankagemMode ? 'TKA-014' : '151340690 (806547-8)'}
+                                        autoComplete="off"
+                                      />
+                                      {!tankagemMode && placaLookupIdx === idx && (
+                                        <Loader2 className="absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 animate-spin text-muted-foreground" />
+                                      )}
+                                    </div>
                                   </div>
                                 )}
                                 {showBarril && (
