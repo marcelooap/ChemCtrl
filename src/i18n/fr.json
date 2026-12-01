@@ -1869,7 +1869,8 @@
           },
           "fields": {
             "qtdNota": "Qté facture",
-            "diferenca": "Différence"
+            "diferenca": "Différence",
+            "volumeTotalTransbordado": "Volume total transbordé"
           },
           "sections": {
             "geral": "1. Informations générales",

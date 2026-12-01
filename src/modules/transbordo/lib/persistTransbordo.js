@@ -142,6 +142,56 @@ async function saveTransbordoRow(payload, editingId) {
 /** Converte string vazia em null (evita erro de UUID/date no Postgres). */
 const nullIfEmpty = (v) => (v === "" || v === undefined ? null : v);
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * IDs sintéticos Ind (`ind-mp:…`, `ind-cli:…`) e outros não-UUID
+ * não podem ir em colunas uuid (t_transbordos.produto_id / cliente_id).
+ */
+export function nullIfInvalidUuid(value) {
+  if (value === "" || value === undefined || value === null) return null;
+  const raw = String(value).trim();
+  if (!raw || raw.toLowerCase().startsWith("ind-")) return null;
+  return UUID_RE.test(raw) ? raw : null;
+}
+
+function normKeyLocal(value) {
+  return String(value ?? "")
+    .trim()
+    .toUpperCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function normCodigoLocal(code) {
+  const raw = String(code ?? "").trim();
+  if (!raw) return "";
+  if (/[a-zA-Z]/.test(raw)) return normKeyLocal(raw);
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return "";
+  return digits.replace(/^0+/, "") || "0";
+}
+
+/** UUID real do produto, ou resolução por código/nome no catálogo. */
+function resolveProdutoFkId(data, produtos = []) {
+  const direct = nullIfInvalidUuid(data?.produto_id);
+  if (direct) return direct;
+
+  const codigo = normCodigoLocal(data?.produto_codigo);
+  const nome = normKeyLocal(data?.produto_nome || data?.produto);
+  if (!codigo && !nome) return null;
+
+  const match = (produtos || []).find((p) => {
+    const id = nullIfInvalidUuid(p?.id);
+    if (!id) return false;
+    if (codigo && normCodigoLocal(p.codigo) === codigo) return true;
+    if (nome && normKeyLocal(p.produto || p.nome) === nome) return true;
+    return false;
+  });
+  return match ? nullIfInvalidUuid(match.id) : null;
+}
+
 /**
  * Baixa volume/composição de vasilhames usados como origem do transbordo.
  */
@@ -460,10 +510,10 @@ function buildVasilhameBase(
     placa,
     barril: isTankagem || isUnitario ? "" : d.barril || "",
     tipo: d.tipo_embalagem,
-    produto_id: nullIfEmpty(data.produto_id),
+    produto_id: nullIfInvalidUuid(data.produto_id),
     produto_nome: data.produto_nome || "",
     produto_codigo: data.produto_codigo || "",
-    cliente_id: nullIfEmpty(data.cliente_id),
+    cliente_id: nullIfInvalidUuid(data.cliente_id),
     cliente_nome: data.cliente_nome || "",
     lote,
     densidade: data.densidade || "",
@@ -714,8 +764,8 @@ export async function persistTransbordo({
       const { id: _formId, ...dataSemId } = data;
       const payload = {
         ...dataSemId,
-        cliente_id: nullIfEmpty(data.cliente_id),
-        produto_id: nullIfEmpty(data.produto_id),
+        cliente_id: nullIfInvalidUuid(data.cliente_id),
+        produto_id: resolveProdutoFkId(data, produtos),
         volume_total,
         massa_total,
         origens,
@@ -936,10 +986,14 @@ export async function persistTransbordo({
                 ...next,
                 numero_op: codigo,
                 ...(sharedTank ? { transbordo_id: null } : {}),
-                produto_id: nullIfEmpty(payload.produto_id) || existing.produto_id,
+                produto_id:
+                  nullIfInvalidUuid(payload.produto_id) ||
+                  nullIfInvalidUuid(existing.produto_id),
                 produto_nome: payload.produto_nome || existing.produto_nome,
                 produto_codigo: payload.produto_codigo || existing.produto_codigo,
-                cliente_id: nullIfEmpty(payload.cliente_id) || existing.cliente_id,
+                cliente_id:
+                  nullIfInvalidUuid(payload.cliente_id) ||
+                  nullIfInvalidUuid(existing.cliente_id),
                 cliente_nome: payload.cliente_nome || existing.cliente_nome,
                 densidade: payload.densidade || existing.densidade,
                 lacres: d.lacres || existing.lacres || "",

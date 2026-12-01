@@ -2,6 +2,7 @@ import { entities } from "@transbordo/services/entities";
 import { loteQuantidadeEstoque, loteUnidadeEstoque } from "@transbordo/lib/conversao";
 import { allocateEntradaCodigo } from "@transbordo/lib/allocateBusinessCodes";
 import { normalizeLoteValidade } from "@transbordo/lib/entradaForm";
+import { nullIfInvalidUuid } from "@transbordo/lib/persistTransbordo";
 
 const nullIfEmpty = (v) => (v === "" || v === undefined ? null : v);
 
@@ -19,7 +20,7 @@ export async function createGranelEntrada({ data }) {
   const lotesNormalizados = (data.lotes || []).map((l) =>
     normalizeLoteValidade({
       ...l,
-      produto_id: nullIfEmpty(l.produto_id),
+      produto_id: nullIfInvalidUuid(l.produto_id),
       data_fabricacao: nullIfEmpty(l.data_fabricacao),
       data_validade: nullIfEmpty(l.data_validade),
     })
@@ -32,8 +33,8 @@ export async function createGranelEntrada({ data }) {
   const entradaPayload = {
     ...dataRest,
     data: data.data || todayISO(),
-    cliente_id: nullIfEmpty(data.cliente_id),
-    produto_id: nullIfEmpty(data.produto_id),
+    cliente_id: nullIfInvalidUuid(data.cliente_id),
+    produto_id: nullIfInvalidUuid(data.produto_id),
     data_fabricacao: nullIfEmpty(data.data_fabricacao),
     data_validade: validadeIndeterminada
       ? null
@@ -58,9 +59,9 @@ export async function createGranelEntrada({ data }) {
       entrada_id: savedEntrada.id,
       entrada_codigo: entradaCodigo,
       grupo_entrada: grupoId,
-      cliente_id: nullIfEmpty(data.cliente_id),
+      cliente_id: nullIfInvalidUuid(data.cliente_id),
       cliente_nome: data.cliente_nome || "",
-      produto_id: nullIfEmpty(lote.produto_id || data.produto_id),
+      produto_id: nullIfInvalidUuid(lote.produto_id || data.produto_id),
       produto_nome: lote.produto_nome || data.produto_nome,
       produto_codigo: lote.produto_codigo || data.produto_codigo,
       nota_fiscal: lote.nota_fiscal,

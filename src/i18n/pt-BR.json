@@ -2503,7 +2503,8 @@
           },
           "fields": {
             "qtdNota": "Qtd. nota",
-            "diferenca": "Diferença"
+            "diferenca": "Diferença",
+            "volumeTotalTransbordado": "Volume total transbordado"
           },
           "sections": {
             "geral": "1. Informações gerais",

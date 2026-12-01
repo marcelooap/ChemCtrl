@@ -15,7 +15,10 @@ import {
   getLoteQuantidadeDeclarada,
   loteToLitros,
 } from "@transbordo/lib/conversao";
-import { matchesProdutoOperacional } from "@transbordo/lib/produtoMatch";
+import {
+  matchesProdutoOperacional,
+  matchesProdutoOperacionalTanka,
+} from "@transbordo/lib/produtoMatch";
 import {
   computeEstoqueQuantidadesPorLocal,
   getEstoqueUnidadeEntrada,
@@ -153,6 +156,9 @@ export default function ValidacaoOrdemEnvaseEditor({
   vasilhames = [],
   transbordos = [],
   entradas = [],
+  recipes = [],
+  indContainers = [],
+  indStock = [],
   validacoesPendentes = [],
   externalError = "",
 }) {
@@ -389,9 +395,10 @@ export default function ValidacaoOrdemEnvaseEditor({
           produtoId: baseModel?.produtoId,
           produtoNome: baseModel?.produtoNome,
           produtoCodigo: baseModel?.produtoCodigo,
+          recipes,
         };
         return (isotanques || [])
-          .filter((i) => matchesProdutoOperacional(i, produtoCtx))
+          .filter((i) => matchesProdutoOperacionalTanka(i, produtoCtx))
           .map((i) => {
             const codigo = i.nome || i.tanka || i.codigo_itku || "";
             return {
@@ -439,6 +446,7 @@ export default function ValidacaoOrdemEnvaseEditor({
       embaladosComSaldo,
       isotanques,
       vasilhames,
+      recipes,
     ]
   );
 
@@ -684,6 +692,9 @@ export default function ValidacaoOrdemEnvaseEditor({
         produtoId={baseModel.produtoId}
         produtoNome={baseModel.produtoNome}
         produtoCodigo={baseModel.produtoCodigo}
+        recipes={recipes}
+        indContainers={indContainers}
+        indStock={indStock}
         lote={lote}
         quantidade={quantidade}
         unidade={baseModel.unidade}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { CheckCircle2, Eye, Pencil, Printer, Search, Trash2 } from "lucide-react";
+import { CheckCircle2, Eye, Printer, Search, Trash2 } from "lucide-react";
 import { Input } from "@shared/components/ui/input";
 import {
   AlertDialog,
@@ -554,24 +554,6 @@ export default function ValidacaoIndustrializacao() {
                               <Printer className="w-4 h-4" />
                             </button>
                           </Can>
-                          {isPendente && (
-                            <Can permission={`${PERM}.edit`}>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  acknowledgeNew(v.id);
-                                  if (v.status !== "pendente") return;
-                                  setEditValidacao(v);
-                                  setEditSaveError("");
-                                  setEditModalOpen(true);
-                                }}
-                                className="text-muted-foreground hover:text-foreground transition-colors"
-                                title={t("industrializacao.validacao.actions.edit")}
-                              >
-                                <Pencil className="w-4 h-4" />
-                              </button>
-                            </Can>
-                          )}
                           {isPendente && (
                             <Can permission={`${PERM}.delete`}>
                               <button

@@ -71,6 +71,15 @@ import {
 } from '@painel/lib/agendamentosCarregamento';
 import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
 import { PAINEL_RT } from '@painel/lib/realtimeSources';
+import {
+  getRecentSaidaPatches,
+  peekTransbordoWorkspaceLists,
+} from '@transbordo/services/transbordoWorkspace';
+import { useSaidaNovas } from '@transbordo/context/SaidaNovasContext';
+import {
+  SAIDA_CHANGED_EVENT,
+  applySaidaChangeToList,
+} from '@transbordo/lib/saidaSync';
 
 const WEEKDAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
@@ -95,6 +104,7 @@ export default function AgendamentosGrade({
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
   const { user } = useInternalAuth();
+  const { saidasRevision, lastSaidaChange } = useSaidaNovas();
 
   const [weekStart, setWeekStart] = useState(() => {
     const fromSaida = resolveScheduleDateFromSaida(lockedSaida);
@@ -108,7 +118,11 @@ export default function AgendamentosGrade({
   const didLoadOnceRef = useRef(false);
   const loadSeqRef = useRef(0);
   const [agendamentos, setAgendamentos] = useState([]);
-  const [saidas, setSaidas] = useState([]);
+  // Seed do workspace: após salvar em Solicitações o patch já está em memória —
+  // evita badge "Aguardando Informações" stale até o list completo terminar.
+  const [saidas, setSaidas] = useState(
+    () => peekTransbordoWorkspaceLists()?.saidas || []
+  );
   const [expedidasIds, setExpedidasIds] = useState(() => new Set());
   /** Saídas com agendamento ativo (qualquer semana) — status de listagem "Agendado". */
   const [agendadasIds, setAgendadasIds] = useState(() => new Set());
@@ -168,6 +182,50 @@ export default function AgendamentosGrade({
     [saidas, expedidasIds, agendadasIds]
   );
 
+  const applySaidaChange = useCallback((change) => {
+    if (!change) return;
+    let needsFetchId = null;
+    setSaidas((prev) => {
+      const result = applySaidaChangeToList(prev, change);
+      needsFetchId = result.needsFetchId;
+      return result.changed ? result.next : prev;
+    });
+    setViewSaida((prev) => {
+      if (!prev?.id) return prev;
+      if (change.eventType === 'DELETE') {
+        const deletedId = change.old?.id ?? change.saida?.id;
+        if (deletedId != null && String(prev.id) === String(deletedId)) return null;
+        return prev;
+      }
+      const row = change.saida || change.new;
+      if (!row?.id || String(row.id) !== String(prev.id)) return prev;
+      if (!Array.isArray(row.itens)) {
+        const { itens: _ignored, ...rest } = row;
+        return { ...prev, ...rest };
+      }
+      return { ...prev, ...row };
+    });
+    if (!needsFetchId) return;
+    entities.saidas
+      .get(needsFetchId)
+      .then((fresh) => {
+        if (!fresh?.id) return;
+        setSaidas((prev) => {
+          const idx = prev.findIndex((s) => String(s?.id) === String(fresh.id));
+          if (idx === -1) return [...prev, fresh];
+          const next = [...prev];
+          next[idx] = { ...next[idx], ...fresh };
+          return next;
+        });
+        setViewSaida((prev) =>
+          prev && String(prev.id) === String(fresh.id) ? { ...prev, ...fresh } : prev
+        );
+      })
+      .catch(() => {
+        /* refetch pontual falhou — o reload Realtime cobre depois */
+      });
+  }, []);
+
   const loadData = useCallback(
     async ({ silent } = {}) => {
       const seq = ++loadSeqRef.current;
@@ -186,12 +244,32 @@ export default function AgendamentosGrade({
             listSaidaIdsAgendadas(),
           ]);
         if (seq !== loadSeqRef.current) return;
+        const recentPatches = getRecentSaidaPatches();
+        const mergedSaidas = (saidasList || []).map((row) => {
+          if (!row?.id) return row;
+          const patch = recentPatches.get(String(row.id));
+          if (!patch || !Array.isArray(patch.itens)) return row;
+          return {
+            ...row,
+            ...patch,
+            itens: patch.itens,
+            quantidade_total:
+              patch.quantidade_total ?? row.quantidade_total,
+          };
+        });
         setAgendamentos(bookings || []);
-        setSaidas(saidasList || []);
+        setSaidas(mergedSaidas);
         setExpedidasIds(expedidas instanceof Set ? expedidas : new Set());
         setAgendadasIds(agendadas instanceof Set ? agendadas : new Set());
         setVasilhames(vascs || []);
         setEntradas(ents || []);
+        setViewSaida((prev) => {
+          if (!prev?.id) return prev;
+          const fresh = mergedSaidas.find(
+            (s) => String(s?.id) === String(prev.id)
+          );
+          return fresh || prev;
+        });
         didLoadOnceRef.current = true;
       } catch (err) {
         if (seq !== loadSeqRef.current) return;
@@ -222,6 +300,41 @@ export default function AgendamentosGrade({
     entities: PAINEL_RT.agendamentos.entities,
     onReload: loadData,
   });
+
+  // Same-tab: formulário de Solicitações emite após salvar (itens removidos etc.).
+  useEffect(() => {
+    const onSaidaChanged = (event) => {
+      const detail = event?.detail;
+      if (!detail) return;
+      applySaidaChange({
+        eventType: detail.eventType || 'UPDATE',
+        saida: detail.saida || null,
+        old: detail.old || null,
+        new: detail.saida || null,
+      });
+    };
+    window.addEventListener(SAIDA_CHANGED_EVENT, onSaidaChanged);
+    return () => window.removeEventListener(SAIDA_CHANGED_EVENT, onSaidaChanged);
+  }, [applySaidaChange]);
+
+  // Cross-tab / outros usuários: SaidaNovas já escuta t_saidas — patch seletivo
+  // sem esperar o reload completo (debounce 800ms + list de todas as saídas).
+  const saidasRevisionSeen = useRef(saidasRevision);
+  useEffect(() => {
+    if (saidasRevision === saidasRevisionSeen.current) return;
+    saidasRevisionSeen.current = saidasRevision;
+    const change = lastSaidaChange;
+    if (!change?.eventType) {
+      loadData({ silent: true });
+      return;
+    }
+    applySaidaChange({
+      eventType: change.eventType,
+      saida: change.new || null,
+      new: change.new || null,
+      old: change.old || null,
+    });
+  }, [saidasRevision, lastSaidaChange, applySaidaChange, loadData]);
 
   const lockedSaidaId = lockedSaida?.id;
   const lockedSaidaProgramada = lockedSaida?.data_programada;

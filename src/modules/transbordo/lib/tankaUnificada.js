@@ -4,7 +4,73 @@
  */
 
 import { roundMass, roundVolume } from "@transbordo/lib/format";
-import { computeTankaSaldo } from "@transbordo/lib/tankaVolume";
+import {
+  computeTankaSaldo,
+  matchesTanka,
+} from "@transbordo/lib/tankaVolume";
+
+function asPayloadObject(value) {
+  if (value == null) return null;
+  if (typeof value === "string") {
+    try {
+      const parsed = JSON.parse(value);
+      return typeof parsed === "object" && parsed != null ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  return typeof value === "object" ? value : null;
+}
+
+/**
+ * Movimento líquido (entrada − saída) ainda só em validação pendente
+ * para a tanka informada. Destinos Tankagem aumentam o ocupado;
+ * origens tipo tanka liberam espaço / reduzem saldo retirável.
+ */
+export function sumPendenciasTankaVolume({
+  isotanqueId,
+  tankaCodigo = "",
+  validacoesPendentes = [],
+  excludeValidacaoId = null,
+} = {}) {
+  let entrada = 0;
+  let saida = 0;
+
+  for (const val of validacoesPendentes || []) {
+    if (!val) continue;
+    const status = String(val.status || "").trim().toLowerCase();
+    if (status && status !== "pendente") continue;
+    if (
+      excludeValidacaoId &&
+      String(val.id) === String(excludeValidacaoId)
+    ) {
+      continue;
+    }
+
+    const payload =
+      asPayloadObject(val.transbordo_payload) ||
+      asPayloadObject(val.payload) ||
+      {};
+
+    for (const d of payload.destinos || []) {
+      if ((d?.tipo_embalagem || "") !== "Tankagem") continue;
+      if (!matchesTanka(d, isotanqueId, tankaCodigo)) continue;
+      entrada += roundVolume(d.volume_total || d.volume || 0);
+    }
+
+    for (const o of payload.origens || []) {
+      if ((o?.tipo_origem || "") !== "tanka") continue;
+      if (!matchesTanka(o, isotanqueId, tankaCodigo)) continue;
+      saida += roundVolume(o.volume_retirado || 0);
+    }
+  }
+
+  return {
+    entrada: roundVolume(entrada),
+    saida: roundVolume(saida),
+    liquido: roundVolume(entrada - saida),
+  };
+}
 
 function normName(value) {
   return String(value || "")
@@ -492,6 +558,65 @@ export function mergeTankasUnificadas({
         numeric: true,
       })
     );
+}
+
+/**
+ * Volume ocupado da tanka com a mesma precedência de `mergeTankasUnificadas`:
+ * 1) Vasilhame Tankagem Ind "No Pátio" com volume > 0
+ * 2) Saldo por OPs de Transbordo
+ * 3) Estoque MP em tanka (Industrialização)
+ *
+ * Soma ainda o líquido de validações pendentes (destinos Tankagem − origens
+ * tanka), para o "L disp." do envase não ignorar reservas ainda não efetivadas.
+ *
+ * @param {boolean} [aplicarPendenciasDestino=true] se false, só abate origens
+ *   pendentes (saldo retirável na origem), sem contar fills ainda não físicos.
+ */
+export function computeTankaVolumeOcupado({
+  isotanqueId,
+  tankaCodigo,
+  codigoItku = "",
+  transbordos = [],
+  ajustes = [],
+  indStock = [],
+  indContainers = [],
+  validacoesPendentes = [],
+  excludeValidacaoId = null,
+  aplicarPendenciasDestino = true,
+} = {}) {
+  const volumeTb = roundVolume(
+    computeTankaSaldo({
+      isotanqueId,
+      tankaCodigo,
+      transbordos,
+      ajustes,
+    })
+  );
+  const indState = computeIndTankState(
+    [tankaCodigo, codigoItku].filter(Boolean),
+    indStock,
+    indContainers
+  );
+
+  let base = 0;
+  if (indState.source === "ind_container" && indState.volume > 0) {
+    base = roundVolume(indState.volume);
+  } else if (volumeTb > 0) {
+    base = volumeTb;
+  } else if (indState.source === "ind_stock") {
+    base = roundVolume(indState.volume);
+  }
+
+  const pend = sumPendenciasTankaVolume({
+    isotanqueId,
+    tankaCodigo,
+    validacoesPendentes,
+    excludeValidacaoId,
+  });
+  const pendNet =
+    (aplicarPendenciasDestino ? pend.entrada : 0) - pend.saida;
+
+  return roundVolume(Math.max(0, base + pendNet));
 }
 
 /**

@@ -1869,7 +1869,8 @@
           },
           "fields": {
             "qtdNota": "Cant. factura",
-            "diferenca": "Diferencia"
+            "diferenca": "Diferencia",
+            "volumeTotalTransbordado": "Volumen total trasvasado"
           },
           "sections": {
             "geral": "1. Información general",

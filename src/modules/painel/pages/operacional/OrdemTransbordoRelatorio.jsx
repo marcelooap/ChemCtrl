@@ -821,15 +821,26 @@ export default function OrdemTransbordoRelatorio() {
     };
   });
 
+  const densDestinos =
+    transbordo?.densidade ||
+    granel?.densidade ||
+    granel?.lotes?.[0]?.densidade ||
+    densidade ||
+    "";
+
   const destinoGroups = groupDestinosByTipo(destinos, t, {
     origens,
-    densidade:
-      transbordo?.densidade ||
-      granel?.densidade ||
-      granel?.lotes?.[0]?.densidade ||
-      densidade ||
-      "",
+    densidade: densDestinos,
   });
+
+  // Volume real envasado = soma operacional (L) de todos os destinos.
+  const volumeTotalDestinos = roundVolume(
+    destinos.reduce(
+      (sum, item) =>
+        sum + destinoVolumeOperacionalL(item, origens, densDestinos),
+      0
+    )
+  );
 
   const operacao = resolveOperacaoRelatorio({
     destino,
@@ -947,6 +958,16 @@ export default function OrdemTransbordoRelatorio() {
                 <ReportTable columns={group.columns} rows={group.rows} />
               </div>
             ))}
+            <div className="a4-table-total">
+              <span className="a4-table-total__label">
+                {t(
+                  "painel.operacional.ordemTransbordo.relatorio.fields.volumeTotalTransbordado"
+                )}
+              </span>
+              <span className="a4-table-total__value">
+                {volumeOrDash(volumeTotalDestinos)}
+              </span>
+            </div>
           </ReportSection>
         )}
 

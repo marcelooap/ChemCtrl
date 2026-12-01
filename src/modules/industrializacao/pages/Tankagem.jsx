@@ -197,7 +197,14 @@ export default function Tankagem() {
       const tankContainers = containers.filter(c => {
         const isTank = (c.type || '').toLowerCase().includes('tank');
         const tankName = tank.name || tank.nome || '';
-        return isTank && c.container_number === tankName && c.status === 'No Pátio';
+        const left = String(c.container_number || '').trim().replace(/\s+/g, ' ').toUpperCase();
+        const right = String(tankName || '').trim().replace(/\s+/g, ' ').toUpperCase();
+        const status = String(c.status || '')
+          .trim()
+          .toUpperCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        return isTank && left && left === right && status === 'NO PATIO';
       });
 
       const tankName = tank.name || tank.nome || '';

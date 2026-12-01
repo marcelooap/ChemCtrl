@@ -335,6 +335,48 @@
   background-color: #f8f9fb !important;
 }
 
+/* Total consolidado abaixo das tabelas de destino. */
+.a4-table-total {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4mm;
+  margin-top: 3mm;
+  padding: 2.5mm 3mm;
+  border: 0.25mm solid #dce0e6;
+  border-radius: 1mm;
+  background: #f0f3f8;
+}
+
+.a4-table-total__label {
+  font-size: 7.5pt;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #828c9b;
+}
+
+.a4-table-total__value {
+  font-size: 10pt;
+  font-weight: 700;
+  color: #1c355b;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.a4-sheet .a4-table-total {
+  background-color: #f0f3f8 !important;
+  color: #1e1e1e !important;
+}
+
+.a4-sheet .a4-table-total__label {
+  color: #828c9b !important;
+}
+
+.a4-sheet .a4-table-total__value {
+  color: #1c355b !important;
+}
+
 /* ---------- Texto livre ---------- */
 
 .a4-note {

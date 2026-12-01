@@ -28,6 +28,10 @@ import {
   buildMpStockPayload,
   validateMpStockForm,
 } from '@industrializacao/lib/mpStockForm';
+import {
+  tankEntriesFromDestinos,
+  syncIndContainersFromMpTankEntries,
+} from '@industrializacao/lib/syncIndTankagemFromValidacao';
 import { fiscalQtyOf, round3 } from '@industrializacao/lib/productionViewUtils';
 import { usePermissions } from '@industrializacao/lib/rbac/PermissionProvider';
 import { useDebouncedValue } from '@industrializacao/hooks/useDebouncedValue';
@@ -200,13 +204,68 @@ export default function Estoque() {
     setCollapsedMp({});
     setShowForm(true);
   };
-  const openEdit = (item) => {
+  const openEdit = async (item) => {
+    let tankEntries =
+      parseJsonArray(item.tank_entries).length > 0
+        ? parseJsonArray(item.tank_entries)
+        : item.tank_name
+          ? [{ tank_name: item.tank_name, volume: item.tank_volume, mass: item.tank_mass }]
+          : [];
+    let tankStorage = Boolean(item.tank_storage) || tankEntries.length > 0;
+
+    // Ordens validadas antes do fix: recupera tankas/volumes do payload da validação.
+    if ((!tankStorage || tankEntries.length === 0) && item?.id) {
+      try {
+        const vals = await base44.entities.IndValidacao.list('-created_date', 500);
+        const match = (vals || []).find((v) => {
+          const ids = parseJsonArray(v.estoque_mp_ids).map(String);
+          return ids.includes(String(item.id));
+        });
+        if (match) {
+          const recovered = tankEntriesFromDestinos(
+            match.transbordo_payload,
+            item.density || match.entrada_payload?.densidade
+          );
+          if (recovered.length > 0) {
+            const beforeEntries = parseJsonArray(item.tank_entries);
+            tankEntries = recovered;
+            tankStorage = true;
+            await base44.entities.RawMaterialStock.update(item.id, {
+              tank_storage: true,
+              tank_entries: recovered,
+            }).catch(() => {});
+            const nextItems = (items || []).map((row) =>
+              row.id === item.id
+                ? { ...row, tank_storage: true, tank_entries: recovered }
+                : row
+            );
+            setItems(nextItems);
+            // Soma no Container da Tankagem (não deixa volume só no estoque MP).
+            await syncIndContainersFromMpTankEntries({
+              oldEntries: beforeEntries,
+              newEntries: recovered,
+              allStockEntries: nextItems,
+              densidade: item.density,
+              produtoNome: item.mp_name || '',
+              clienteNome: item.client || '',
+              lote: item.lot || '',
+            }).catch((err) => {
+              console.warn('[Estoque] sync tankagem on hydrate:', err);
+            });
+          }
+        }
+      } catch (err) {
+        console.warn('[Estoque] hydrate tank entries:', err);
+      }
+    }
+
     setEditing(item);
     setForms([{
       ...createEmptyMpItem(),
       ...item,
       nota_fiscal: item.nota_fiscal || '',
-      tank_entries: item.tank_entries || (item.tank_name ? [{ tank_name: item.tank_name, volume: item.tank_volume, mass: item.tank_mass }] : []),
+      tank_storage: tankStorage,
+      tank_entries: tankEntries,
     }]);
     setCollapsedMp({});
     setShowForm(true);
@@ -279,8 +338,23 @@ export default function Estoque() {
       if (editing) {
         const form = forms[0];
         const data = buildMpStockPayload(form, { isEditing: true });
+        const oldTankEntries = parseJsonArray(editing.tank_entries);
         await base44.entities.RawMaterialStock.update(editing.id, data);
         await upsertEntradaFromMp({ ...editing, ...data, id: editing.id });
+        const allStockEntries = (items || []).map((row) =>
+          row.id === editing.id
+            ? { ...row, ...data, id: editing.id, tank_storage: data.tank_storage, tank_entries: data.tank_entries }
+            : row
+        );
+        await syncIndContainersFromMpTankEntries({
+          oldEntries: oldTankEntries,
+          newEntries: data.tank_storage ? data.tank_entries || [] : [],
+          allStockEntries,
+          densidade: data.density || form.density,
+          produtoNome: data.mp_name || form.mp_name || '',
+          clienteNome: data.client || form.client || '',
+          lote: data.lot || form.lot || '',
+        });
         const newLot = (form.lot || '').trim();
         const oldLot = (editing.lot || '').trim();
         const newUnit = (form.unit || '').trim();
@@ -344,6 +418,19 @@ export default function Estoque() {
             .map((row, i) => (row?.id ? { ...rows[i], ...row, id: row.id } : null))
             .filter(Boolean);
           await createEntradaFromMpRows(synced);
+          const allStockEntries = [...(items || []), ...synced];
+          for (const row of synced) {
+            if (!row.tank_storage || !(row.tank_entries || []).length) continue;
+            await syncIndContainersFromMpTankEntries({
+              oldEntries: [],
+              newEntries: row.tank_entries || [],
+              allStockEntries,
+              densidade: row.density,
+              produtoNome: row.mp_name || '',
+              clienteNome: row.client || '',
+              lote: row.lot || '',
+            });
+          }
         } catch (syncErr) {
           for (const row of created || []) {
             if (!row?.id) continue;

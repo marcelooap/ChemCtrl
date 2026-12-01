@@ -3,6 +3,9 @@ import { entities } from '@transbordo/services/entities';
 import { hydrateEstoqueTankFields } from '@transbordo/services/estoqueProdutos';
 
 const CACHE_TTL_MS = 45_000;
+/** Patches locais recentes (save do formulário) — cobrem lag de leitura no remount. */
+const recentSaidaPatches = new Map();
+const RECENT_SAIDA_PATCH_MS = 60_000;
 
 /** @type {{ data: TransbordoWorkspaceData | null, expiresAt: number, promise: Promise<any> | null }} */
 const cache = {
@@ -150,6 +153,7 @@ export function invalidateTransbordoWorkspaceCache() {
   cache.data = null;
   cache.expiresAt = 0;
   cache.promise = null;
+  recentSaidaPatches.clear();
   queryClientInstance.invalidateQueries({
     queryKey: TRANSBORDO_WORKSPACE_QUERY_KEY,
   });
@@ -196,13 +200,15 @@ export function patchTransbordoWorkspaceSaida(saida) {
     return;
   }
   const idStr = String(saida.id);
+  let merged = saida;
   if (cache.data?.saidas) {
     const idx = cache.data.saidas.findIndex((row) => String(row?.id) === idStr);
     const nextSaidas = [...cache.data.saidas];
     if (idx === -1) {
       nextSaidas.unshift(saida);
     } else {
-      nextSaidas[idx] = { ...nextSaidas[idx], ...saida };
+      merged = { ...nextSaidas[idx], ...saida };
+      nextSaidas[idx] = merged;
     }
     cache.data = {
       ...cache.data,
@@ -211,9 +217,28 @@ export function patchTransbordoWorkspaceSaida(saida) {
     // Renova TTL para a listagem reaproveitar o patch ao remontar.
     cache.expiresAt = Date.now() + CACHE_TTL_MS;
   }
+  recentSaidaPatches.set(idStr, { saida: merged, at: Date.now() });
   queryClientInstance.invalidateQueries({
     queryKey: TRANSBORDO_WORKSPACE_QUERY_KEY,
   });
+}
+
+/**
+ * Saídas patchadas localmente nos últimos `maxAgeMs` (default 60s).
+ * Usado por Agendamentos para não sobrescrever o save com list atrasado.
+ * @returns {Map<string, object>}
+ */
+export function getRecentSaidaPatches(maxAgeMs = RECENT_SAIDA_PATCH_MS) {
+  const now = Date.now();
+  const out = new Map();
+  for (const [id, entry] of recentSaidaPatches) {
+    if (!entry?.saida || now - entry.at > maxAgeMs) {
+      recentSaidaPatches.delete(id);
+      continue;
+    }
+    out.set(id, entry.saida);
+  }
+  return out;
 }
 
 export const TRANSBORDO_WORKSPACE_QUERY_KEY = ['transbordo', 'workspace'];

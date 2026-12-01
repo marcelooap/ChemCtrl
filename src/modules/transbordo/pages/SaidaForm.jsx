@@ -38,6 +38,7 @@ import {
   patchTransbordoWorkspaceSaida,
   peekTransbordoWorkspaceLists,
 } from "@transbordo/services/transbordoWorkspace";
+import { emitSaidaChanged } from "@transbordo/lib/saidaSync";
 import { promoverProdutosPorIds } from "@transbordo/lib/cadastroProdutosCentral";
 import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
 import {
@@ -728,11 +729,13 @@ export default function SaidaForm({
         };
 
         await entities.saidas.update(editingSaida.id, data);
-        patchTransbordoWorkspaceSaida({
+        const syncedCancel = {
           ...editingSaida,
           ...data,
           id: editingSaida.id,
-        });
+        };
+        patchTransbordoWorkspaceSaida(syncedCancel);
+        emitSaidaChanged({ eventType: "UPDATE", saida: syncedCancel });
         navigate(basePath);
       } catch (err) {
         setError(
@@ -1366,11 +1369,19 @@ export default function SaidaForm({
 
       // Mantém a listagem de solicitações alinhada (Pedido Cliente etc.)
       // sem esperar TTL/realtime — crítico no Painel (modo expedição).
+      // Prefere `data.itens` do form: o RPC pode devolver a linha sem JSONB.
       const savedRow =
         createdSaida ||
         (editingSaida?.id ? { ...editingSaida, ...data, id: editingSaida.id } : null);
       if (savedRow?.id) {
-        patchTransbordoWorkspaceSaida(savedRow);
+        const synced = Array.isArray(data?.itens)
+          ? { ...savedRow, itens: data.itens, quantidade_total: data.quantidade_total }
+          : savedRow;
+        patchTransbordoWorkspaceSaida(synced);
+        emitSaidaChanged({
+          eventType: editingSaida?.id ? "UPDATE" : "INSERT",
+          saida: synced,
+        });
       }
 
       if (!editingSaida && typeof onCreateSuccess === "function" && createdSaida?.id) {

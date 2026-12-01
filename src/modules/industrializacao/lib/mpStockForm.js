@@ -62,10 +62,25 @@ function pendingTankVolume(tankName, pendingItems) {
   (pendingItems || []).forEach((s) => {
     if (!s.tank_storage) return;
     parseJsonArray(s.tank_entries).forEach((te) => {
-      if (te.tank_name === tankName && te.volume) volume += parseLocaleNumber(te.volume) || 0;
+      if (sameTankName(te.tank_name, tankName) && te.volume) {
+        volume += parseLocaleNumber(te.volume) || 0;
+      }
     });
   });
   return volume;
+}
+
+function normTankName(value) {
+  return String(value || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toUpperCase();
+}
+
+function sameTankName(a, b) {
+  const left = normTankName(a);
+  const right = normTankName(b);
+  return Boolean(left && right && left === right);
 }
 
 /** Volume atual da tanka (mesma regra da tela Tankagem), opcionalmente excluindo um registro de MP. */
@@ -75,7 +90,16 @@ export function computeTankCurrentVolume(tankName, stockEntries, containers, exc
   const extra = pendingTankVolume(tankName, pendingItems);
   const tankContainers = (containers || []).filter((c) => {
     const isTank = (c.type || '').toLowerCase().includes('tank');
-    return isTank && c.container_number === tankName && c.status === 'No Pátio';
+    const status = String(c.status || '')
+      .trim()
+      .toUpperCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    return (
+      isTank &&
+      status === 'NO PATIO' &&
+      sameTankName(c.container_number, tankName)
+    );
   });
 
   if (tankContainers.length > 0) {
@@ -89,9 +113,11 @@ export function computeTankCurrentVolume(tankName, stockEntries, containers, exc
     const entries = parseJsonArray(s.tank_entries);
     if (entries.length) {
       entries.forEach((te) => {
-        if (te.tank_name === tankName && te.volume) volume += te.volume;
+        if (sameTankName(te.tank_name, tankName) && te.volume) {
+          volume += te.volume;
+        }
       });
-    } else if (s.tank_name === tankName && s.tank_volume) {
+    } else if (sameTankName(s.tank_name, tankName) && s.tank_volume) {
       volume += s.tank_volume;
     }
   });

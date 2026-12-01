@@ -64,9 +64,13 @@ import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
 import {
   buildTankaDetalhe,
   computeTankaLotesDisponiveis,
-  computeTankaSaldo,
 } from "@transbordo/lib/tankaVolume";
-import { matchesProdutoOperacional } from "@transbordo/lib/produtoMatch";
+import { computeTankaVolumeOcupado } from "@transbordo/lib/tankaUnificada";
+import {
+  matchesProdutoOperacional,
+  matchesProdutoOperacionalTanka,
+} from "@transbordo/lib/produtoMatch";
+import { groupRecipeRows } from "@industrializacao/lib/recipeComposition";
 import {
   computeEstoqueQuantidadesPorLocal,
   getEstoqueUnidadeEntrada,
@@ -245,6 +249,8 @@ export default function OrdemTransbordo() {
   const [produtosTb, setProdutosTb] = useState([]);
   const [produtosMp, setProdutosMp] = useState([]);
   const [produtosPa, setProdutosPa] = useState([]);
+  const [recipes, setRecipes] = useState([]);
+  const [indStock, setIndStock] = useState([]);
   const [transbordos, setTransbordos] = useState([]);
   const [entradas, setEntradas] = useState([]);
   const [isotanques, setIsotanques] = useState([]);
@@ -361,8 +367,13 @@ export default function OrdemTransbordo() {
       setIsotanques(isos || []);
       setVasilhames(vascs || []);
       setContainers(conts || []);
-      setProdutosMp(buildMpProdutos(recipes || [], stocks || [], prods || []));
-      setProdutosPa(buildPaProdutos(recipes || [], prods || []));
+      setIndStock(stocks || []);
+      const recipesGrouped = groupRecipeRows(recipes || []);
+      setRecipes(recipesGrouped);
+      setProdutosMp(
+        buildMpProdutos(recipesGrouped, stocks || [], prods || [])
+      );
+      setProdutosPa(buildPaProdutos(recipesGrouped, prods || []));
       setValidacoesPendentes(
         mergeOrdemPendentes(vals || [], valsInd || [])
       );
@@ -665,15 +676,22 @@ export default function OrdemTransbordo() {
       produtoCodigo,
       clienteId,
       clienteNome,
+      recipes,
     };
     return (isotanques || [])
-      .filter((i) => matchesProdutoOperacional(i, produtoCtx))
+      .filter((i) => matchesProdutoOperacionalTanka(i, produtoCtx))
       .map((i) => {
         const codigo = i.nome || i.tanka || i.codigo_itku || "";
-        const saldo = computeTankaSaldo({
+        const saldo = computeTankaVolumeOcupado({
           isotanqueId: i.id,
           tankaCodigo: codigo,
+          codigoItku: i.codigo_itku || "",
           transbordos,
+          indStock,
+          indContainers: containers,
+          validacoesPendentes,
+          // Origem: só abate retiradas pendentes; fills pendentes ainda não são físicos.
+          aplicarPendenciasDestino: false,
         });
         const lotes = computeTankaLotesDisponiveis({
           isotanqueId: i.id,
@@ -709,8 +727,12 @@ export default function OrdemTransbordo() {
     produtoCodigo,
     clienteId,
     clienteNome,
+    recipes,
     isotanques,
     transbordos,
+    indStock,
+    containers,
+    validacoesPendentes,
   ]);
 
   const applyDensidadeFromSources = (tankaRow = null) => {
@@ -2651,6 +2673,9 @@ export default function OrdemTransbordo() {
         vasilhames={vasilhames}
         transbordos={transbordos}
         entradas={entradas}
+        recipes={recipes}
+        indContainers={containers}
+        indStock={indStock}
         validacoesPendentes={validacoesPendentes}
         externalError={editViewError}
       />
@@ -2669,6 +2694,9 @@ export default function OrdemTransbordo() {
         produtoId={produtoId}
         produtoNome={produtoNome}
         produtoCodigo={produtoCodigo}
+        recipes={recipes}
+        indContainers={containers}
+        indStock={indStock}
         observacoes={observacao}
         lote={granel.lote}
         quantidade={quantidadeEnvase}

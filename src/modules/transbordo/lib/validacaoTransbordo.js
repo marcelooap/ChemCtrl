@@ -38,6 +38,26 @@ const PLACEHOLDER_PREFIX = "__PENDING_GRANEL__";
 
 const nullIfEmpty = (v) => (v === "" || v === undefined ? null : v);
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** IDs sintéticos Ind / não-UUID → null (FK uuid). */
+function nullIfInvalidUuid(value) {
+  if (value === "" || value === undefined || value === null) return null;
+  const raw = String(value).trim();
+  if (!raw || raw.toLowerCase().startsWith("ind-")) return null;
+  return UUID_RE.test(raw) ? raw : null;
+}
+
+function sanitizeFkIdsInPayload(payload) {
+  if (!payload || typeof payload !== "object") return payload;
+  return {
+    ...payload,
+    cliente_id: nullIfInvalidUuid(payload.cliente_id),
+    produto_id: nullIfInvalidUuid(payload.produto_id),
+  };
+}
+
 /**
  * Constrói o objeto que o TransbordoModal aceita como `prefillEntrada` para
  * o fluxo GRANEL na Ordem de Transbordo — sem gravar Entrada no banco.
@@ -820,14 +840,15 @@ export async function persistOperacaoFromValidacao({
   transbordoPayload = null,
 }) {
   let entradaId = null;
-  let nextTransbordo = transbordoPayload || {};
+  let nextTransbordo = sanitizeFkIdsInPayload(transbordoPayload || {});
+  const granelSafe = sanitizeFkIdsInPayload(granelPayload);
 
   if (tipo === "granel_transbordo") {
-    if (!granelPayload) {
+    if (!granelSafe) {
       throw new Error("granel_payload ausente na validação");
     }
     const { savedEntrada, savedEstoques, entrada_codigo } =
-      await createGranelEntrada({ data: granelPayload });
+      await createGranelEntrada({ data: granelSafe });
     entradaId = savedEntrada?.id || null;
     nextTransbordo = swapGranelPlaceholders(
       nextTransbordo,
@@ -844,7 +865,7 @@ export async function persistOperacaoFromValidacao({
   ]);
 
   const savedTransbordo = await persistTransbordo({
-    data: nextTransbordo,
+    data: sanitizeFkIdsInPayload(nextTransbordo),
     editingTransbordo: null,
     transbordos,
     produtos,

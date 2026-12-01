@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import {
   CheckCircle2,
   Eye,
-  Pencil,
   Printer,
   Search,
   Trash2,
@@ -329,21 +328,6 @@ export default function Validacao() {
     navigate(buildRelatorioUrl("convencional", validacao.id, from), {
       state: { from },
     });
-  };
-
-  const handleEdit = (v) => {
-    acknowledgeNew(v?.id);
-    if (v.status !== "pendente") {
-      toast({
-        title: t("transbordo.validacao.errors.editNotAllowedTitle"),
-        description: t("transbordo.validacao.errors.editNotAllowedDescription"),
-        variant: "destructive",
-      });
-      return;
-    }
-    setEditValidacao(v);
-    setEditSaveError("");
-    setEditModalOpen(true);
   };
 
   const syncViewAfterUpdate = (updated, id) => {
@@ -735,16 +719,6 @@ export default function Validacao() {
                               <Printer />
                             </RowActionButton>
                           </Can>
-                          {isPendente && (
-                            <Can permission={`${PERM}.edit`}>
-                              <RowActionButton
-                                onClick={() => handleEdit(v)}
-                                title={t("transbordo.validacao.actions.edit")}
-                              >
-                                <Pencil />
-                              </RowActionButton>
-                            </Can>
-                          )}
                           {isPendente && (
                             <Can permission={`${PERM}.delete`}>
                               <RowActionButton

@@ -2502,7 +2502,8 @@
           },
           "fields": {
             "qtdNota": "Invoice qty",
-            "diferenca": "Difference"
+            "diferenca": "Difference",
+            "volumeTotalTransbordado": "Total transferred volume"
           },
           "sections": {
             "geral": "1. General information",

@@ -465,6 +465,33 @@ export default function Saida({
       loadData({ silent: true });
       return;
     }
+    // Realtime às vezes omite JSONB `itens` — refetch evita manter placeholder stale.
+    if (!Array.isArray(row.itens)) {
+      entities.saidas
+        .get(row.id)
+        .then((fresh) => {
+          if (!fresh?.id) {
+            loadData({ silent: true });
+            return;
+          }
+          const [visible] = applySaidaVisibility([fresh]);
+          if (!visible) {
+            setSaidas((prev) => prev.filter((s) => s.id !== fresh.id));
+            return;
+          }
+          setSaidas((prev) => {
+            const idx = prev.findIndex((s) => s.id === fresh.id);
+            if (idx === -1) {
+              return change.eventType === "INSERT" ? [visible, ...prev] : prev;
+            }
+            const next = [...prev];
+            next[idx] = { ...next[idx], ...visible };
+            return next;
+          });
+        })
+        .catch(() => loadData({ silent: true }));
+      return;
+    }
     const [visible] = applySaidaVisibility([row]);
     if (!visible) {
       setSaidas((prev) => prev.filter((s) => s.id !== row.id));

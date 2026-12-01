@@ -24,13 +24,18 @@ const parseArr = (v) => {
  * Zera entradas de tanque no estoque de matéria-prima.
  *
  * @param {string} tankaName
+ * @param {{ excludeStockIds?: Array<string|number> }} [options]
  */
-export async function zeroOutTankaStock(tankaName) {
+export async function zeroOutTankaStock(tankaName, options = {}) {
   if (!tankaName) return;
 
+  const exclude = new Set(
+    (options.excludeStockIds || []).map((id) => String(id)).filter(Boolean)
+  );
   const stockEntries = await entities.RawMaterialStock.list('-created_date', 500);
 
   for (const stock of stockEntries || []) {
+    if (stock?.id && exclude.has(String(stock.id))) continue;
     const entries = parseArr(stock.tank_entries);
     let modified = false;
 

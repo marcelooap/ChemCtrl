@@ -29,8 +29,9 @@ import {
 import { loteToLitros, loteToKg } from "@transbordo/lib/conversao";
 import { isDestinoEstoqueEmbalado } from "@transbordo/lib/tiposEmbalagem";
 import { normalizeUnidadeEntrada } from "@transbordo/lib/estoqueSaldo";
-import { computeTankaSaldo } from "@transbordo/lib/tankaVolume";
-import { matchesProdutoOperacional } from "@transbordo/lib/produtoMatch";
+import { computeTankaVolumeOcupado } from "@transbordo/lib/tankaUnificada";
+import { matchesProdutoOperacionalTanka } from "@transbordo/lib/produtoMatch";
+import { nullIfInvalidUuid } from "@transbordo/lib/persistTransbordo";
 import {
   listOperadoresAtivosNomes,
   mergeOperadoresDropdown,
@@ -216,6 +217,15 @@ export default function OrdemTransbordoEnvaseModal({
   produtoId = "",
   produtoNome = "",
   produtoCodigo = "",
+  /**
+   * Receitas Industrialização (agrupadas) — permitem tankas do PA quando
+   * a ordem é de MP (ex.: Ácido Acético → SISBRAX ACE 75).
+   */
+  recipes = [],
+  /** Containers Ind (vasilhame tankagem No Pátio) — volume ocupado real. */
+  indContainers = [],
+  /** Estoque MP Ind com tank_storage — fallback de volume ocupado. */
+  indStock = [],
   /** Observação da operação (Nova ordem) — gravada em t_transbordos.observacoes. */
   observacoes = "",
   lote = "",
@@ -454,26 +464,35 @@ export default function OrdemTransbordoEnvaseModal({
     Math.max(0, volumeRegistradoL - volumeEnvasadoL)
   );
 
-  /** Destino tankagem: só tankas cadastrados com o produto da ordem. */
+  /**
+   * Destino tankagem: tankas do produto da ordem + PAs equivalentes
+   * (MP Industrialização → tankas cadastradas no produto acabado).
+   */
   const produtoCtxTankaDestino = useMemo(
     () => ({
       produtoId,
       produtoNome,
       produtoCodigo,
+      recipes,
     }),
-    [produtoId, produtoNome, produtoCodigo]
+    [produtoId, produtoNome, produtoCodigo, recipes]
   );
 
   const filteredIsotanques = useMemo(
     () =>
       (isotanques || [])
-        .filter((i) => matchesProdutoOperacional(i, produtoCtxTankaDestino))
+        .filter((i) => matchesProdutoOperacionalTanka(i, produtoCtxTankaDestino))
         .map((i) => {
           const tankaCodigo = i.nome || i.tanka || i.codigo_itku || "";
-          const saldo = computeTankaSaldo({
+          const saldo = computeTankaVolumeOcupado({
             isotanqueId: i.id,
             tankaCodigo,
+            codigoItku: i.codigo_itku || "",
             transbordos,
+            indStock,
+            indContainers,
+            validacoesPendentes,
+            excludeValidacaoId,
           });
           const cap = roundVolume(i.capacidade || 26000);
           const volumeDisponivel = Math.max(0, cap - saldo);
@@ -485,7 +504,15 @@ export default function OrdemTransbordoEnvaseModal({
             display_label: `${tankaCodigo} · ${formatVolume(volumeDisponivel)} L disp.`,
           };
         }),
-    [isotanques, transbordos, produtoCtxTankaDestino]
+    [
+      isotanques,
+      transbordos,
+      indStock,
+      indContainers,
+      validacoesPendentes,
+      excludeValidacaoId,
+      produtoCtxTankaDestino,
+    ]
   );
 
   /** Soma dos volumes destinando ao mesmo tanka não pode exceder o espaço vago. */
@@ -501,11 +528,16 @@ export default function OrdemTransbordoEnvaseModal({
         const saldo =
           tanka.saldo_atual != null
             ? roundVolume(tanka.saldo_atual)
-            : computeTankaSaldo({
+            : computeTankaVolumeOcupado({
                 isotanqueId: tanka.id,
                 tankaCodigo:
                   tanka.nome || tanka.tanka || tanka.codigo_itku || "",
+                codigoItku: tanka.codigo_itku || "",
                 transbordos,
+                indStock,
+                indContainers,
+                validacoesPendentes,
+                excludeValidacaoId,
               });
         const disp = Math.max(0, cap - saldo);
         const totalDestinoTanka = destinos
@@ -522,7 +554,16 @@ export default function OrdemTransbordoEnvaseModal({
           );
         return roundVolume(totalDestinoTanka) > disp;
       }),
-    [destinos, filteredIsotanques, isotanques, transbordos]
+    [
+      destinos,
+      filteredIsotanques,
+      isotanques,
+      transbordos,
+      indStock,
+      indContainers,
+      validacoesPendentes,
+      excludeValidacaoId,
+    ]
   );
 
   useEffect(() => {
@@ -1036,9 +1077,11 @@ export default function OrdemTransbordoEnvaseModal({
     return {
       id: null,
       data: dataOp || granelPayload?.data || new Date().toISOString().slice(0, 10),
-      cliente_id: clienteId || granelPayload?.cliente_id || null,
+      cliente_id:
+        nullIfInvalidUuid(clienteId || granelPayload?.cliente_id) || null,
       cliente_nome: clienteNome || granelPayload?.cliente_nome || "",
-      produto_id: produtoId || granelPayload?.produto_id || null,
+      produto_id:
+        nullIfInvalidUuid(produtoId || granelPayload?.produto_id) || null,
       produto_nome: produtoNome || granelPayload?.produto_nome || "",
       produto_codigo: produtoCodigo || granelPayload?.produto_codigo || "",
       densidade: densStr,

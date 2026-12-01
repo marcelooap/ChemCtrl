@@ -14,6 +14,10 @@ import {
   linkExistingEntradaToMp,
 } from "@industrializacao/lib/syncMpEntradaTransbordo";
 import {
+  applyTankagemDestinosToIndContainers,
+  applyTankEntriesToMpRows,
+} from "@industrializacao/lib/syncIndTankagemFromValidacao";
+import {
   ORIGEM_INDUSTRIALIZACAO,
   produtoIdentityKey,
 } from "@transbordo/lib/cadastroProdutosCentral";
@@ -414,9 +418,19 @@ export async function efetivarValidacaoIndustrializacao({ id, validadoPor = null
   try {
     const transbordoInformado = asObject(locked.transbordo_payload);
     const granelOrigem = asObject(locked.entrada_payload);
-    const materiaPrima =
-      granelOrigem?.origem === "industrializacao" || !transbordoInformado;
-    if (isValidacaoIndEntrada(locked) || materiaPrima) {
+    const destinos = Array.isArray(transbordoInformado?.destinos)
+      ? transbordoInformado.destinos
+      : [];
+    const hasOperacaoDestinos = destinos.length > 0;
+    // Recebimento puro de MP (sem envase). Ordem Ind com destino Tankagem
+    // NÃO pode usar este atalho — senão a Tankagem Ind não recebe volume.
+    const somenteRecebimentoMp =
+      !hasOperacaoDestinos &&
+      (isValidacaoIndEntrada(locked) ||
+        granelOrigem?.origem === "industrializacao" ||
+        !transbordoInformado);
+
+    if (somenteRecebimentoMp) {
       if (!locked.entrada_payload) {
         throw new Error("entrada_payload ausente na validação");
       }
@@ -446,9 +460,23 @@ export async function efetivarValidacaoIndustrializacao({ id, validadoPor = null
       });
     }
 
-    const mpRows = await createMpStockRows(mpRowsFromOperacao(locked), validadoPor);
-
     const granel = asObject(locked.entrada_payload) || locked.entrada_payload;
+    const transbordoPayload =
+      asObject(locked.transbordo_payload) || locked.transbordo_payload;
+    const densMp =
+      granel?.densidade ||
+      transbordoPayload?.densidade ||
+      locked.densidade ||
+      0;
+    // Preserva tankas/volumes do envase no estoque MP (edição).
+    const mpPayloads = applyTankEntriesToMpRows(
+      mpRowsFromOperacao(locked),
+      transbordoPayload,
+      densMp
+    );
+    const mpRows = await createMpStockRows(mpPayloads, validadoPor);
+    const newMpIds = mpRows.map((r) => r.id).filter(Boolean);
+
     let persisted = null;
     try {
       persisted = await persistOperacaoFromValidacao({
@@ -456,8 +484,7 @@ export async function efetivarValidacaoIndustrializacao({ id, validadoPor = null
         granelPayload: granel
           ? { ...granel, origem: "industrializacao" }
           : null,
-        transbordoPayload:
-          asObject(locked.transbordo_payload) || locked.transbordo_payload,
+        transbordoPayload,
       });
       if (persisted?.entradaId) {
         await linkExistingEntradaToMp(persisted.entradaId, mpRows);
@@ -472,12 +499,32 @@ export async function efetivarValidacaoIndustrializacao({ id, validadoPor = null
       console.error("[validacaoIndustrializacao] espelho entrada:", syncErr);
     }
 
+    // Atualiza Containers Ind — soma ao volume já existente (nunca sobrescreve).
+    await applyTankagemDestinosToIndContainers(
+      persisted?.transbordoPayload || transbordoPayload,
+      {
+        clienteNome: locked.cliente_nome || granel?.cliente_nome || "",
+        produtoNome: locked.produto_nome || granel?.produto_nome || "",
+        densidade: densMp,
+        lote:
+          locked.lote ||
+          lotesLabelFromOrigens(
+            (persisted?.transbordoPayload || transbordoPayload)?.origens
+          ) ||
+          "",
+        operatorName: validadoPor?.nome || "",
+        excludeStockIds: newMpIds,
+      }
+    );
+
     return base44.entities.IndValidacao.update(id, {
       status: "validado",
       estoque_mp_ids: mpRows.map((r) => r.id).filter(Boolean),
-      entrada_id: persisted.entradaId ? String(persisted.entradaId) : null,
-      transbordo_id: persisted.transbordoId ? String(persisted.transbordoId) : null,
-      transbordo_payload: persisted.transbordoPayload,
+      entrada_id: persisted?.entradaId ? String(persisted.entradaId) : null,
+      transbordo_id: persisted?.transbordoId
+        ? String(persisted.transbordoId)
+        : null,
+      transbordo_payload: persisted?.transbordoPayload || transbordoPayload,
       validado_por_id: validadoPor?.id ? String(validadoPor.id) : null,
       validado_por_nome: validadoPor?.nome || null,
       validado_em: new Date().toISOString(),

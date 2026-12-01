@@ -91,6 +91,7 @@ import {
 import SaidaChecklistItemViewDialog from "@painel/components/logistica/SaidaChecklistItemViewDialog";
 import PrintContainerLabelDialog from "@industrializacao/components/vasilhames/PrintContainerLabelDialog";
 import { loadIndContainerLabelContext } from "@transbordo/lib/saidaIndEtiqueta";
+import { loadContainerLoteDatasMap } from "@industrializacao/lib/containerLoteDatas";
 import { base44 } from "@industrializacao/api/base44Client";
 
 const formatDate = (d) => {
@@ -430,7 +431,10 @@ export default function SaidaViewDialog({
 
     const ids = [
       ...new Set(
-        (saida.itens || []).map((item) => item?.container_id).filter(Boolean)
+        (saida.itens || [])
+          .map((item) => item?.container_id)
+          .filter(Boolean)
+          .map(String)
       ),
     ];
     if (ids.length === 0) {
@@ -444,17 +448,47 @@ export default function SaidaViewDialog({
         ids.map((id) => base44.entities.Container.get(id).catch(() => null))
       );
       if (cancelled) return;
+
       const next = new Map();
       rows.forEach((row) => {
         if (row?.id) next.set(String(row.id), row);
       });
-      setContainersById(next);
+
+      // Industrialização: validade/fabricação não ficam no container — mesmas
+      // regras da tela de Vasilhames / etiqueta (produção + CQ/receita).
+      if (showValidadeLacreColumns) {
+        try {
+          const loteDatas = await loadContainerLoteDatasMap(ids);
+          if (cancelled) return;
+          loteDatas.forEach((datas, id) => {
+            const row = next.get(String(id));
+            if (row) {
+              next.set(String(id), {
+                ...row,
+                data_fabricacao:
+                  datas?.data_fabricacao || row.data_fabricacao || null,
+                data_validade:
+                  datas?.data_validade || row.data_validade || null,
+              });
+              return;
+            }
+            if (datas) next.set(String(id), datas);
+          });
+        } catch (err) {
+          console.error(
+            "[SaidaViewDialog] Falha ao resolver validade dos containers:",
+            err
+          );
+        }
+      }
+
+      if (!cancelled) setContainersById(next);
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [open, saida]);
+  }, [open, saida, showValidadeLacreColumns]);
 
   // Entrada de MP: peso líquido (packaging_capacity) e tipo de embalagem.
   useEffect(() => {
