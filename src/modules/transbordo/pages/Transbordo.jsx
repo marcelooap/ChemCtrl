@@ -635,6 +635,7 @@ export default function Transbordo() {
         produtos,
         isotanques,
         vasilhames,
+        validacoesPendentes,
       });
       await loadData({ silent: true });
       setModalOpen(false);

@@ -1,0 +1,489 @@
+{
+  "generated_at": "2026-12-01T14:01:49.193Z",
+  "targets": [
+    {
+      "codigo": "T504",
+      "id": "ca424aa4-eff3-4301-bedf-e1ad5c91410f",
+      "origens": [
+        {
+          "_uid": "4aa1a1b3-418a-4f6d-8fc0-67708623cee2",
+          "lote": "OF-1504-26",
+          "embalado": false,
+          "tanka_id": "23fec488-0726-4c02-8d8f-dbb2b069c0f6",
+          "entrada_id": "23fec488-0726-4c02-8d8f-dbb2b069c0f6",
+          "tipo_origem": "tanka",
+          "tanka_codigo": "TANKA 32",
+          "entrada_codigo": "TANKA 32 — Lote OF-1504-26",
+          "massa_retirada": 21400,
+          "saldo_restante": 0,
+          "unidade_medida": "L",
+          "volume_retirado": 20000,
+          "saldo_disponivel": 20000
+        }
+      ],
+      "destinos": [
+        {
+          "lote": "OF-1504-26",
+          "tara": 2021,
+          "placa": "29246-3",
+          "barril": "",
+          "lacres": "014753 014748 014765",
+          "volume": 5000,
+          "composicao": [
+            {
+              "lote": "OF-1504-26",
+              "origem_index": 0,
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350
+            }
+          ],
+          "fracionado": false,
+          "observacao": "NORMAL",
+          "origem_uid": "4aa1a1b3-418a-4f6d-8fc0-67708623cee2",
+          "peso_bruto": 7371,
+          "peso_liquido": 5350,
+          "volume_total": 5000,
+          "tipo_embalagem": "Vasilhame",
+          "volume_por_embalagem": 0,
+          "quantidade_embalagens": 0,
+          "vasilhame_existente_id": null
+        },
+        {
+          "lote": "OF-1504-26",
+          "tara": 2033,
+          "placa": "29252-7",
+          "barril": "",
+          "lacres": "014717 014734 014742 ",
+          "volume": 5000,
+          "composicao": [
+            {
+              "lote": "OF-1504-26",
+              "origem_index": 0,
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350
+            }
+          ],
+          "fracionado": false,
+          "observacao": "NORMAL",
+          "origem_uid": "4aa1a1b3-418a-4f6d-8fc0-67708623cee2",
+          "peso_bruto": 7383,
+          "peso_liquido": 5350,
+          "volume_total": 5000,
+          "tipo_embalagem": "Vasilhame",
+          "volume_por_embalagem": 0,
+          "quantidade_embalagens": 0,
+          "vasilhame_existente_id": null
+        },
+        {
+          "lote": "OF-1504-26",
+          "tara": 2030,
+          "placa": "29272-2",
+          "barril": "",
+          "lacres": "014776 014785 014795",
+          "volume": 5000,
+          "composicao": [
+            {
+              "lote": "OF-1504-26",
+              "origem_index": 0,
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350
+            }
+          ],
+          "fracionado": false,
+          "observacao": "NORMAL",
+          "origem_uid": "4aa1a1b3-418a-4f6d-8fc0-67708623cee2",
+          "peso_bruto": 7380,
+          "peso_liquido": 5350,
+          "volume_total": 5000,
+          "tipo_embalagem": "Vasilhame",
+          "volume_por_embalagem": 0,
+          "quantidade_embalagens": 0,
+          "vasilhame_existente_id": null
+        },
+        {
+          "lote": "OF-1504-26",
+          "tara": 2027,
+          "placa": "29335-4",
+          "barril": "",
+          "lacres": "014712 014737 014791",
+          "volume": 5000,
+          "composicao": [
+            {
+              "lote": "OF-1504-26",
+              "origem_index": 0,
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350
+            }
+          ],
+          "fracionado": false,
+          "observacao": "FPANE",
+          "origem_uid": "4aa1a1b3-418a-4f6d-8fc0-67708623cee2",
+          "peso_bruto": 7377,
+          "peso_liquido": 5350,
+          "volume_total": 5000,
+          "tipo_embalagem": "Vasilhame",
+          "volume_por_embalagem": 0,
+          "quantidade_embalagens": 0,
+          "vasilhame_existente_id": null
+        }
+      ]
+    },
+    {
+      "codigo": "T524",
+      "id": "dd28e053-090f-4396-b83b-f46b8337977e",
+      "origens": [
+        {
+          "_uid": "26610d2f-4edf-4a62-a8d6-c8a952934f33",
+          "lote": "OF-1512-26",
+          "embalado": false,
+          "tanka_id": "c1c65929-c001-469f-92fa-00f94f552179",
+          "entrada_id": "c1c65929-c001-469f-92fa-00f94f552179",
+          "tipo_origem": "tanka",
+          "tanka_codigo": "TANKA 31",
+          "entrada_codigo": "TANKA 31 — Lote OF-1512-26",
+          "massa_retirada": 16050,
+          "saldo_restante": 0,
+          "unidade_medida": "L",
+          "volume_retirado": 15000,
+          "saldo_disponivel": 15000
+        }
+      ],
+      "destinos": [
+        {
+          "gps": "",
+          "lote": "OF-1512-26",
+          "tara": 2600,
+          "placa": "OEGU921180",
+          "barril": "",
+          "lacres": "014761 014799 014705 ",
+          "volume": 5000,
+          "eslinga": "",
+          "composicao": [
+            {
+              "lote": "OF-1512-26",
+              "origem_index": 0,
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350
+            }
+          ],
+          "fracionado": false,
+          "observacao": "FPANE",
+          "origem_uid": "26610d2f-4edf-4a62-a8d6-c8a952934f33",
+          "peso_bruto": 7950,
+          "menor_teste": "",
+          "peso_liquido": 5350,
+          "volume_total": 5000,
+          "tipo_embalagem": "Vasilhame",
+          "volume_por_embalagem": 0,
+          "quantidade_embalagens": 0,
+          "vasilhame_existente_id": null
+        },
+        {
+          "gps": "",
+          "lote": "OF-1512-26",
+          "tara": 2600,
+          "placa": "OEGU921159",
+          "barril": "",
+          "lacres": "014755 014759 014762 ",
+          "volume": 5000,
+          "eslinga": "",
+          "composicao": [
+            {
+              "lote": "OF-1512-26",
+              "origem_index": 0,
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350
+            }
+          ],
+          "fracionado": false,
+          "observacao": "FPANE",
+          "origem_uid": "26610d2f-4edf-4a62-a8d6-c8a952934f33",
+          "peso_bruto": 7950,
+          "menor_teste": "",
+          "peso_liquido": 5350,
+          "volume_total": 5000,
+          "tipo_embalagem": "Vasilhame",
+          "volume_por_embalagem": 0,
+          "quantidade_embalagens": 0,
+          "vasilhame_existente_id": null
+        },
+        {
+          "gps": "",
+          "lote": "OF-1512-26",
+          "tara": 2600,
+          "placa": "OEGU921176",
+          "barril": "",
+          "lacres": "014733 014784 014800 ",
+          "volume": 5000,
+          "eslinga": "",
+          "composicao": [
+            {
+              "lote": "OF-1512-26",
+              "origem_index": 0,
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350
+            }
+          ],
+          "fracionado": false,
+          "observacao": "FPANE",
+          "origem_uid": "26610d2f-4edf-4a62-a8d6-c8a952934f33",
+          "peso_bruto": 7950,
+          "menor_teste": "",
+          "peso_liquido": 5350,
+          "volume_total": 5000,
+          "tipo_embalagem": "Vasilhame",
+          "volume_por_embalagem": 0,
+          "quantidade_embalagens": 0,
+          "vasilhame_existente_id": null
+        }
+      ]
+    }
+  ],
+  "vasilhames": [
+    {
+      "id": "cc98c37d-82f9-426d-a7dd-7e4dc99929e3",
+      "placa": "29246-3",
+      "codigo_op": "T504",
+      "before": {
+        "lote": "OF-1504-26",
+        "composicao": [
+          {
+            "data": "2026-11-26",
+            "lote": "OF-1504-26",
+            "entrada_id": null,
+            "estoque_id": null,
+            "origem_index": 0,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T504"
+          }
+        ]
+      },
+      "after": {
+        "lote": "OF-1504-26",
+        "composicao": [
+          {
+            "lote": "OF-1504-26",
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T504",
+            "data": "2026-11-26"
+          }
+        ]
+      }
+    },
+    {
+      "id": "0417c52c-d434-40d9-90f9-d9e0e473e1f7",
+      "placa": "29252-7",
+      "codigo_op": "T504",
+      "before": {
+        "lote": "OF-1504-26",
+        "composicao": [
+          {
+            "data": "2026-11-26",
+            "lote": "OF-1504-26",
+            "entrada_id": null,
+            "estoque_id": null,
+            "origem_index": 0,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T504"
+          }
+        ]
+      },
+      "after": {
+        "lote": "OF-1442-26",
+        "composicao": [
+          {
+            "lote": "OF-1504-26",
+            "quantidade_l": 1094,
+            "quantidade_kg": 1170.58,
+            "transbordo_codigo": "T504",
+            "data": "2026-11-26"
+          },
+          {
+            "lote": "OF-1442-26",
+            "quantidade_l": 3906,
+            "quantidade_kg": 4179.42,
+            "transbordo_codigo": "T504",
+            "data": "2026-11-26"
+          }
+        ]
+      }
+    },
+    {
+      "id": "e3b55888-1856-4ce5-afb9-634cf2b457f5",
+      "placa": "29272-2",
+      "codigo_op": "T504",
+      "before": {
+        "lote": "OF-1504-26",
+        "composicao": [
+          {
+            "data": "2026-11-26",
+            "lote": "OF-1504-26",
+            "entrada_id": null,
+            "estoque_id": null,
+            "origem_index": 0,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T504"
+          }
+        ]
+      },
+      "after": {
+        "lote": "OF-1444-26",
+        "composicao": [
+          {
+            "lote": "OF-1442-26",
+            "quantidade_l": 850.259,
+            "quantidade_kg": 909.777,
+            "transbordo_codigo": "T504",
+            "data": "2026-11-26"
+          },
+          {
+            "lote": "OF-1444-26",
+            "quantidade_l": 4149.741,
+            "quantidade_kg": 4440.223,
+            "transbordo_codigo": "T504",
+            "data": "2026-11-26"
+          }
+        ]
+      }
+    },
+    {
+      "id": "0c4d07e1-7f65-4492-a9ce-d87f075c6eaa",
+      "placa": "29335-4",
+      "codigo_op": "T504",
+      "before": {
+        "lote": "OF-1504-26",
+        "composicao": [
+          {
+            "data": "2026-11-26",
+            "lote": "OF-1504-26",
+            "entrada_id": null,
+            "estoque_id": null,
+            "origem_index": 0,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T504"
+          }
+        ]
+      },
+      "after": {
+        "lote": "OF-1444-26",
+        "composicao": [
+          {
+            "lote": "OF-1444-26",
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T504",
+            "data": "2026-11-26"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ab3c1287-f5bc-49ee-becf-c4b431078746",
+      "placa": "OEGU921180",
+      "codigo_op": "T524",
+      "before": {
+        "lote": "OF-1512-26",
+        "composicao": [
+          {
+            "data": "2026-11-30",
+            "lote": "OF-1512-26",
+            "entrada_id": null,
+            "estoque_id": null,
+            "origem_index": 0,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T524"
+          }
+        ]
+      },
+      "after": {
+        "lote": "OF-1512-26",
+        "composicao": [
+          {
+            "lote": "OF-1512-26",
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T524",
+            "data": "2026-11-30"
+          }
+        ]
+      }
+    },
+    {
+      "id": "2572f743-65d7-4756-8c3a-c25acf2945bb",
+      "placa": "OEGU921159",
+      "codigo_op": "T524",
+      "before": {
+        "lote": "OF-1512-26",
+        "composicao": [
+          {
+            "data": "2026-11-30",
+            "lote": "OF-1512-26",
+            "entrada_id": null,
+            "estoque_id": null,
+            "origem_index": 0,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T524"
+          }
+        ]
+      },
+      "after": {
+        "lote": "OF-1444-26",
+        "composicao": [
+          {
+            "lote": "OF-1444-26",
+            "quantidade_l": 4943.925,
+            "quantidade_kg": 5290,
+            "transbordo_codigo": "T524",
+            "data": "2026-11-30"
+          },
+          {
+            "lote": "OF-1449-26",
+            "quantidade_l": 56.075,
+            "quantidade_kg": 60,
+            "transbordo_codigo": "T524",
+            "data": "2026-11-30"
+          }
+        ]
+      }
+    },
+    {
+      "id": "7041ef11-1381-434f-b69a-bc42c7a765a4",
+      "placa": "OEGU921176",
+      "codigo_op": "T524",
+      "before": {
+        "lote": "OF-1512-26",
+        "composicao": [
+          {
+            "data": "2026-11-30",
+            "lote": "OF-1512-26",
+            "entrada_id": null,
+            "estoque_id": null,
+            "origem_index": 0,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T524"
+          }
+        ]
+      },
+      "after": {
+        "lote": "OF-1449-26",
+        "composicao": [
+          {
+            "lote": "OF-1449-26",
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T524",
+            "data": "2026-11-30"
+          }
+        ]
+      }
+    }
+  ]
+}

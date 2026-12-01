@@ -876,12 +876,16 @@ export async function persistOperacaoFromValidacao({
     }
   }
 
-  const [transbordos, produtos, isotanques, vasilhames] = await Promise.all([
-    entities.transbordos.list("-created_date"),
-    entities.produtos.list(),
-    listTankas(),
-    entities.vasilhames.list(),
-  ]);
+  const [transbordos, produtos, isotanques, vasilhames, validacoesPendentes] =
+    await Promise.all([
+      entities.transbordos.list("-created_date"),
+      entities.produtos.list(),
+      listTankas(),
+      entities.vasilhames.list(),
+      entities.transbordoValidacoes
+        .list("-created_date")
+        .catch(() => []),
+    ]);
 
   const savedTransbordo = await persistTransbordo({
     data: sanitizeFkIdsInPayload(nextTransbordo),
@@ -890,6 +894,9 @@ export async function persistOperacaoFromValidacao({
     produtos,
     isotanques,
     vasilhames,
+    validacoesPendentes: (validacoesPendentes || []).filter(
+      (v) => String(v?.status || "").toLowerCase() === "pendente"
+    ),
   });
 
   return {

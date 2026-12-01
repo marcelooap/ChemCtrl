@@ -30,6 +30,10 @@ import { loteToLitros, loteToKg } from "@transbordo/lib/conversao";
 import { isDestinoEstoqueEmbalado } from "@transbordo/lib/tiposEmbalagem";
 import { normalizeUnidadeEntrada } from "@transbordo/lib/estoqueSaldo";
 import { computeTankaVolumeOcupado } from "@transbordo/lib/tankaUnificada";
+import {
+  validateTankaOrigensLoteSaldo,
+  formatTankaLoteSaldoViolations,
+} from "@transbordo/lib/tankaLoteSaldoGuard";
 import { matchesProdutoOperacionalTanka } from "@transbordo/lib/produtoMatch";
 import { nullIfInvalidUuid } from "@transbordo/lib/persistTransbordo";
 import {
@@ -515,6 +519,35 @@ export default function OrdemTransbordoEnvaseModal({
     ]
   );
 
+  /** Origem tanka: quantidade por lote não pode exceder saldo do lote. */
+  const origemLoteSaldoCheck = useMemo(() => {
+    if (tipoOrigem !== "tanka" || tankaOrigensValidas.length === 0) {
+      return { ok: true, violations: [] };
+    }
+    const origens = tankaOrigensValidas.map((item) => ({
+      tipo_origem: "tanka",
+      tanka_id: item.tankaId || null,
+      entrada_id: item.tankaId || null,
+      tanka_codigo: item.tankaCodigo || "",
+      lote: item.lote || "",
+      volume_retirado: roundVolume(item.quantidade || 0),
+    }));
+    return validateTankaOrigensLoteSaldo({
+      origens,
+      transbordos,
+      validacoesPendentes,
+      excludeValidacaoId,
+    });
+  }, [
+    tipoOrigem,
+    tankaOrigensValidas,
+    transbordos,
+    validacoesPendentes,
+    excludeValidacaoId,
+  ]);
+
+  const origemLoteExcedido = !origemLoteSaldoCheck.ok;
+
   /** Soma dos volumes destinando ao mesmo tanka não pode exceder o espaço vago. */
   const tankaExcedido = useMemo(
     () =>
@@ -678,6 +711,7 @@ export default function OrdemTransbordoEnvaseModal({
     volumesMatch &&
     !volumeExceeded &&
     !tankaExcedido &&
+    !origemLoteExcedido &&
     operadores.length > 0 &&
     !saving;
 
@@ -1124,6 +1158,16 @@ export default function OrdemTransbordoEnvaseModal({
       );
       return;
     }
+    if (origemLoteExcedido) {
+      setError(
+        formatTankaLoteSaldoViolations(origemLoteSaldoCheck.violations) ||
+          t("painel.operacional.ordemTransbordo.errors.loteSaldo", {
+            defaultValue:
+              "Volume por lote excede o saldo disponível na tanka.",
+          })
+      );
+      return;
+    }
     if (!volumesMatch) {
       setError(t("painel.operacional.ordemTransbordo.envaseModal.errors.mismatch"));
       return;
@@ -1450,6 +1494,12 @@ export default function OrdemTransbordoEnvaseModal({
                               decimals={3}
                               trimTrailingZeros
                               min={0}
+                              max={
+                                o.saldo_disponivel != null &&
+                                Number(o.saldo_disponivel) >= 0
+                                  ? roundVolume(o.saldo_disponivel)
+                                  : undefined
+                              }
                               value={
                                 o.quantidade === "" || o.quantidade == null
                                   ? ""
@@ -1673,7 +1723,7 @@ export default function OrdemTransbordoEnvaseModal({
 
           <div
             className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-3 text-sm ${
-              volumeExceeded || tankaExcedido
+              volumeExceeded || tankaExcedido || origemLoteExcedido
                 ? "border-red-200 bg-red-50 text-red-700"
                 : volumesMatch
                   ? "border-green-200 bg-green-50 text-green-800"
@@ -1710,7 +1760,18 @@ export default function OrdemTransbordoEnvaseModal({
               </span>
             </div>
             <div className="flex items-center gap-1.5 text-xs font-semibold">
-              {tankaExcedido ? (
+              {origemLoteExcedido ? (
+                <>
+                  <AlertCircle className="h-4 w-4" />
+                  {formatTankaLoteSaldoViolations(
+                    origemLoteSaldoCheck.violations
+                  ) ||
+                    t("painel.operacional.ordemTransbordo.errors.loteSaldo", {
+                      defaultValue:
+                        "Volume por lote excede o saldo disponível na tanka.",
+                    })}
+                </>
+              ) : tankaExcedido ? (
                 <>
                   <AlertCircle className="h-4 w-4" />
                   {t(

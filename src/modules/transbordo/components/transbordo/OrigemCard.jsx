@@ -133,7 +133,10 @@ export default function OrigemCard({
     selectedSource?.lotes_disponiveis ||
     origem.lotes_disponiveis ||
     [];
-  const isMultiLote = lotesDisponiveis.length > 1;
+  // Tanka: sempre rastreia por lote (mesmo com 1 lote) para bloquear overdraw.
+  const forceLotesTanka =
+    tipoOrigem === "tanka" && lotesDisponiveis.length >= 1;
+  const isMultiLote = lotesDisponiveis.length > 1 || forceLotesTanka;
 
   const lotesRetirados = isMultiLote
     ? buildLotesRetirados(lotesDisponiveis, origem.lotes_retirados, {
@@ -215,7 +218,8 @@ export default function OrigemCard({
           ? saldoKgToLitros(saldo, densEfetiva, item)
           : roundVolume(saldo);
       const lotes = item.lotes_disponiveis || [];
-      const multi = lotes.length > 1;
+      const isTanka = tipoOrigem === "tanka";
+      const multi = lotes.length > 1 || (isTanka && lotes.length >= 1);
       const lotesRet = multi ? buildLotesRetirados(lotes) : undefined;
       if (densHint > 0 && typeof onDensidadeResolved === "function") {
         onDensidadeResolved(densHint);

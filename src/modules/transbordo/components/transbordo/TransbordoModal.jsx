@@ -50,10 +50,8 @@ import {
 } from "@transbordo/lib/findLinkedTransbordo";
 import { buildEstoqueDisplayCodigoMap } from "@transbordo/lib/entradaCodigo";
 import { densFromEntradasByLote } from "@transbordo/lib/densidadeOperacional";
-import {
-  computeTankaSaldo,
-  computeTankaLotesDisponiveis,
-} from "@transbordo/lib/tankaVolume";
+import { computeTankaSaldo } from "@transbordo/lib/tankaVolume";
+import { availableTankaLotesMap } from "@transbordo/lib/tankaLoteSaldoGuard";
 import { matchesProdutoOperacional } from "@transbordo/lib/produtoMatch";
 import {
   aggregateComposicaoByLote,
@@ -743,12 +741,19 @@ export default function TransbordoModal({
 
   const tankasOperacionais = filteredIsotanques.map((i) => {
     const tankaCodigo = i.nome || i.tanka || i.codigo_itku || "";
-    const lotesDisponiveis = computeTankaLotesDisponiveis({
+    const lotesMap = availableTankaLotesMap({
       isotanqueId: i.id,
       tankaCodigo,
       transbordos,
       excludeTransbordoId: editingIdForSaldo,
+      validacoesPendentes,
     });
+    const lotesDisponiveis = [...lotesMap.entries()]
+      .map(([lote, quantidade_l]) => ({
+        lote: lote === "—" ? "" : lote,
+        quantidade_l: roundVolume(quantidade_l),
+      }))
+      .filter((l) => roundVolume(l.quantidade_l) > 0);
     const lotePrincipal = lotesDisponiveis[0]?.lote || "";
     const densTanka =
       densFromEntradasByLote(lotePrincipal, entradas) ||
@@ -1069,12 +1074,35 @@ export default function TransbordoModal({
   ];
 
   const saldoExcedido = origens.some((o) => {
-    const lotes = o.lotes_retirados || [];
-    if (lotes.length > 1) {
+    const lotes = (o.lotes_retirados || []).filter(
+      (l) => roundVolume(l.volume_retirado || 0) > 0
+    );
+    // Por lote: multi-lote OU tanka com lotes_retirados (inclusive 1 lote).
+    if (
+      lotes.length > 1 ||
+      (o.tipo_origem === "tanka" && lotes.length >= 1)
+    ) {
       return lotes.some(
         (l) =>
           roundVolume(l.volume_retirado) > roundVolume(l.saldo_disponivel)
       );
+    }
+    // Tanka single-lote sem lotes_retirados: usa lotes_disponiveis da origem/fonte.
+    if (o.tipo_origem === "tanka") {
+      const adjusted = adjustOptionsForOrigem(allOrigemOptions, o);
+      const src = adjusted.find((opt) => opt.id === o.entrada_id);
+      const lotesDisp =
+        src?.lotes_disponiveis || o.lotes_disponiveis || [];
+      const loteKey = String(o.lote || "").trim();
+      const loteRow =
+        lotesDisp.find((l) => String(l.lote || "").trim() === loteKey) ||
+        (lotesDisp.length === 1 ? lotesDisp[0] : null);
+      if (loteRow) {
+        return (
+          roundVolume(o.volume_retirado) >
+          roundVolume(loteRow.quantidade_l || loteRow.saldo_disponivel || 0)
+        );
+      }
     }
     const adjusted = adjustOptionsForOrigem(allOrigemOptions, o);
     const src = adjusted.find((opt) => opt.id === o.entrada_id);
@@ -1306,13 +1334,37 @@ export default function TransbordoModal({
           ? embaladoLitrosToMassa(qtyL, um, densidade, massaPreferida)
           : roundVolume(qtyL);
 
-      const isMulti = (o.lotes_retirados || []).length > 1;
       const lotesRet = (o.lotes_retirados || []).map((l) => ({
         lote: l.lote || "",
         saldo_disponivel: toPersist(l.saldo_disponivel || 0),
         volume_retirado: toPersist(l.volume_retirado || 0),
       }));
-      const lotesComVolume = lotesRet.filter((l) => l.volume_retirado > 0);
+      let lotesComVolume = lotesRet.filter((l) => l.volume_retirado > 0);
+      // Tanka com 1 lote: sempre persiste lotes_retirados (evita rótulo livre).
+      if (
+        o.tipo_origem === "tanka" &&
+        lotesComVolume.length === 0 &&
+        roundVolume(o.volume_retirado) > 0
+      ) {
+        const loteLabel =
+          o.lote ||
+          (o.lotes_disponiveis || [])[0]?.lote ||
+          "";
+        const saldoLote =
+          (o.lotes_disponiveis || []).find(
+            (l) => String(l.lote || "") === String(loteLabel)
+          )?.quantidade_l ?? o.saldo_disponivel;
+        lotesComVolume = [
+          {
+            lote: loteLabel,
+            saldo_disponivel: toPersist(saldoLote || 0),
+            volume_retirado: toPersist(o.volume_retirado),
+          },
+        ];
+      }
+      const persistLotes =
+        lotesComVolume.length > 1 ||
+        (o.tipo_origem === "tanka" && lotesComVolume.length >= 1);
 
       const volumeFormL =
         (o.lotes_retirados || []).filter((l) => roundVolume(l.volume_retirado || 0) > 0)
@@ -1349,7 +1401,7 @@ export default function TransbordoModal({
         saldo_restante: toPersist(
           Math.max(0, roundVolume(o.saldo_disponivel) - volumeFormL)
         ),
-        ...(isMulti && lotesComVolume.length > 0
+        ...(persistLotes
           ? {
               lotes_retirados: lotesComVolume,
               lotes_disponiveis: (o.lotes_disponiveis || []).map((l) => ({

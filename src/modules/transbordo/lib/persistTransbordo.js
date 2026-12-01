@@ -49,6 +49,10 @@ import {
   isDestinoEstoqueEmbalado,
   buildPlacaEmbalagens,
 } from '@transbordo/lib/tiposEmbalagem';
+import {
+  validateTankaOrigensLoteSaldo,
+  formatTankaLoteSaldoViolations,
+} from '@transbordo/lib/tankaLoteSaldoGuard';
 
 /** Vasilhame + embalagens unitárias (bombona/tambor/IBC) na tela de Vasilhames. */
 const TIPOS_VASILHAME = new Set(["Vasilhame", ...TIPOS_EMBALAGEM_ESTOQUE]);
@@ -574,7 +578,26 @@ export async function persistTransbordo({
   produtos = [],
   isotanques = [],
   vasilhames = [],
+  validacoesPendentes = [],
+  excludeValidacaoId = null,
+  ajustes = [],
 }) {
+      const editingIdEarly = editingTransbordo?.id || data?.id || null;
+      const loteSaldoCheck = validateTankaOrigensLoteSaldo({
+        origens: data?.origens || [],
+        transbordos,
+        excludeTransbordoId: editingIdEarly,
+        ajustes,
+        validacoesPendentes,
+        excludeValidacaoId,
+      });
+      if (!loteSaldoCheck.ok) {
+        throw new Error(
+          formatTankaLoteSaldoViolations(loteSaldoCheck.violations) ||
+            "Volume por lote excede o saldo disponível na tanka."
+        );
+      }
+
       const affectedEstoqueIds = [
         ...(editingTransbordo?.origens || []).map((o) => o.entrada_id),
         ...(data.origens || []).map((o) => o.entrada_id),

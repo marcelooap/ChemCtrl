@@ -61,11 +61,9 @@ import {
 } from "@painel/lib/recebimentoCatalog";
 import { listProdutos } from "@transbordo/lib/cadastroProdutosCentral";
 import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
-import {
-  buildTankaDetalhe,
-  computeTankaLotesDisponiveis,
-} from "@transbordo/lib/tankaVolume";
+import { buildTankaDetalhe } from "@transbordo/lib/tankaVolume";
 import { computeTankaVolumeOcupado } from "@transbordo/lib/tankaUnificada";
+import { availableTankaLotesMap } from "@transbordo/lib/tankaLoteSaldoGuard";
 import {
   matchesProdutoOperacional,
   matchesProdutoOperacionalTanka,
@@ -693,11 +691,18 @@ export default function OrdemTransbordo() {
           // Origem: só abate retiradas pendentes; fills pendentes ainda não são físicos.
           aplicarPendenciasDestino: false,
         });
-        const lotes = computeTankaLotesDisponiveis({
+        const lotesMap = availableTankaLotesMap({
           isotanqueId: i.id,
           tankaCodigo: codigo,
           transbordos,
+          validacoesPendentes,
         });
+        const lotes = [...lotesMap.entries()]
+          .map(([lote, quantidade_l]) => ({
+            lote: lote === "—" ? "" : lote,
+            quantidade_l: roundVolume(quantidade_l),
+          }))
+          .filter((l) => roundVolume(l.quantidade_l) > 0);
         const detalhe = buildTankaDetalhe({
           isotanque: i,
           transbordos,
@@ -1125,6 +1130,22 @@ export default function OrdemTransbordo() {
         }
         if (!(Number(it.quantidade) > 0)) {
           return t("painel.operacional.ordemTransbordo.errors.qty");
+        }
+        const loteOpts = lotesOptionsForItem(i);
+        const loteRow = loteOpts.find(
+          (l) => String(l.lote || "") === String(it.lote || "")
+        );
+        const disponivel = roundVolume(loteRow?.quantidade_l || 0);
+        const solicitado = roundVolume(it.quantidade);
+        if (solicitado > disponivel) {
+          return t("painel.operacional.ordemTransbordo.errors.loteSaldo", {
+            defaultValue:
+              "Lote {{lote}} na {{tanka}}: solicitado {{solicitado}} L, disponível {{disponivel}} L.",
+            lote: it.lote,
+            tanka: it.tankaCodigo || "tanka",
+            solicitado: formatVolume(solicitado),
+            disponivel: formatVolume(disponivel),
+          });
         }
       }
       if (!densidadeTabelada && !(Number(granel.densidade) > 0) && !(headerDensidade > 0)) {
@@ -1992,6 +2013,14 @@ export default function OrdemTransbordo() {
                                 decimals={3}
                                 trimTrailingZeros
                                 min={0}
+                                max={
+                                  selectedLote
+                                    ? Math.max(
+                                        0,
+                                        roundVolume(selectedLote.quantidade_l || 0)
+                                      )
+                                    : undefined
+                                }
                                 value={item.quantidade}
                                 onChange={(v) =>
                                   patchTankaItem(idx, {
@@ -2001,6 +2030,29 @@ export default function OrdemTransbordo() {
                                 placeholder="0"
                                 className={INPUT_EDITABLE}
                               />
+                              {selectedLote &&
+                              roundVolume(item.quantidade) >
+                                roundVolume(selectedLote.quantidade_l || 0) ? (
+                                <p className="text-xs text-amber-600">
+                                  {t(
+                                    "painel.operacional.ordemTransbordo.errors.loteSaldo",
+                                    {
+                                      defaultValue:
+                                        "Lote {{lote}} na {{tanka}}: solicitado {{solicitado}} L, disponível {{disponivel}} L.",
+                                      lote: item.lote,
+                                      tanka: item.tankaCodigo || "tanka",
+                                      solicitado: formatVolume(
+                                        roundVolume(item.quantidade)
+                                      ),
+                                      disponivel: formatVolume(
+                                        roundVolume(
+                                          selectedLote.quantidade_l || 0
+                                        )
+                                      ),
+                                    }
+                                  )}
+                                </p>
+                              ) : null}
                             </div>
                             <div className="space-y-1.5">
                               <Label>
@@ -2708,12 +2760,19 @@ export default function OrdemTransbordo() {
         origemTipoOperacional={origemTipoOperacional}
         tankaOrigens={
           origemTipo === "tanka"
-            ? tankaItens.map((it) => ({
-                tankaId: it.tankaId,
-                tankaCodigo: it.tankaCodigo,
-                lote: it.lote,
-                quantidade: it.quantidade,
-              }))
+            ? tankaItens.map((it, idx) => {
+                const loteOpts = lotesOptionsForItem(idx);
+                const loteRow = loteOpts.find(
+                  (l) => String(l.lote || "") === String(it.lote || "")
+                );
+                return {
+                  tankaId: it.tankaId,
+                  tankaCodigo: it.tankaCodigo,
+                  lote: it.lote,
+                  quantidade: it.quantidade,
+                  saldo_disponivel: roundVolume(loteRow?.quantidade_l || 0),
+                };
+              })
             : []
         }
         vasilhameOrigens={
