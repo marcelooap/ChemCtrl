@@ -185,6 +185,14 @@ async function addVolumeToPatioTank(
       tankaCodigo,
       produtoNome
     );
+    try {
+      await zeroOutTankaStock(tankaCodigo, { keepProduct: produtoNome });
+    } catch (err) {
+      console.warn(
+        "[syncIndTankagem] zeroOutTankaStock (addVolume):",
+        err?.message || err
+      );
+    }
   }
 
   const matches = findPatioTankContainers(workingContainers, tankaCodigo).filter(
@@ -428,6 +436,19 @@ export async function applyTankagemDestinosToIndContainers(
         tankaCodigo,
         resolvedProduct
       );
+      // Produto diferente (ex.: glacial → ACE 75): zera estoque MP residual
+      // do produto anterior para a Tankagem não voltar o saldo antigo.
+      try {
+        await zeroOutTankaStock(tankaCodigo, {
+          excludeStockIds,
+          keepProduct: resolvedProduct,
+        });
+      } catch (err) {
+        console.warn(
+          "[syncIndTankagem] zeroOutTankaStock (overwrite):",
+          err?.message || err
+        );
+      }
     }
 
     const matches = findPatioTankContainers(containers, tankaCodigo).filter(

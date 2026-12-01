@@ -8,6 +8,7 @@ import {
 } from "@industrializacao/lib/containerOrigins";
 import { getLatestRecipeForProduct } from "@industrializacao/lib/recipeRevisions";
 import { allocateTbNumber } from "@transbordo/lib/allocateBusinessCodes";
+import { normTankName, zeroOutTankaStock } from "@industrializacao/lib/tankUtils";
 
 export const emptyDest = (type = "Transbordo") => ({
   type,
@@ -107,6 +108,9 @@ export async function applyTransferEffects({
     productDensity ||
     0;
 
+  /** Tankas esvaziadas neste transfer — limpar estoque MP residual depois. */
+  const emptiedTankNames = new Set();
+
   for (const o of workingOrigins) {
     if (!o.container_id) continue;
     let c = resolveContainer?.(o.container_id) || null;
@@ -181,12 +185,49 @@ export async function applyTransferEffects({
     }
 
     await base44.entities.Container.update(o.container_id, updates);
+
+    if (
+      newVolume <= 0.001 &&
+      String(c.type || "")
+        .toLowerCase()
+        .includes("tank") &&
+      c.container_number
+    ) {
+      emptiedTankNames.add(String(c.container_number).trim());
+    }
   }
 
   const allContainersList = await base44.entities.Container.list(
     "-created_date",
     500
   );
+
+  // Tanka sem volume no pátio → zera estoque MP residual (não volta glacial etc.).
+  for (const tankName of emptiedTankNames) {
+    const tankKey = normTankName(tankName);
+    const stillOccupied = allContainersList.some(
+      (row) =>
+        String(row.status || "")
+          .trim()
+          .toUpperCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "") === "NO PATIO" &&
+        String(row.type || "")
+          .toLowerCase()
+          .includes("tank") &&
+        normTankName(row.container_number) === tankKey &&
+        (Number(row.volume) || 0) > 0.001
+    );
+    if (stillOccupied) continue;
+    try {
+      await zeroOutTankaStock(tankName);
+    } catch (stockError) {
+      console.warn(
+        "[indTransfer] zeroOutTankaStock ao esvaziar:",
+        stockError?.message || stockError
+      );
+    }
+  }
   let maxRegId = 0;
   allContainersList.forEach((c) => {
     if (c.registration_id != null && c.registration_id > maxRegId) {

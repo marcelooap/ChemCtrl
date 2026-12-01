@@ -209,7 +209,11 @@ export default function Tankagem() {
         current_volume: balance.volume,
         computed_lot: balance.lot || tank.lot || '',
         computed_products: balance.products,
-        latest_product: balance.product || tank.product || tank.produto_nome || '',
+        // Volume 0 → sem produto (não cair no cadastro e “ressuscitar” glacial).
+        latest_product:
+          balance.volume > 0.001
+            ? balance.product || tank.product || tank.produto_nome || ''
+            : balance.product || '',
         balance_source: balance.source,
         balance_origins: balance.origins,
       };
