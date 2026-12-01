@@ -2327,6 +2327,24 @@
           "missingOperator": "Identifique o operador antes de salvar a ordem."
         },
         "goToTransbordo": "Ir para transbordo",
+        "expedicao": {
+          "toggle": "Expedição",
+          "on": "Operação como Expedição",
+          "off": "Transbordo (padrão)",
+          "title": "Dados da Expedição",
+          "badge": "EXPEDIÇÃO",
+          "selectProductHint": "Selecione o produto para carregar os containers no pátio.",
+          "emptyPatio": "Não há containers no pátio para este produto.",
+          "errors": {
+            "origin": "Selecione ao menos um container de origem.",
+            "destination": "Informe o destino da Expedição.",
+            "placa": "Informe a placa do veículo.",
+            "driver": "Informe o motorista.",
+            "volume": "Informe o volume a expedir.",
+            "volumeMismatch": "O volume das origens deve coincidir com o volume da Expedição.",
+            "insufficient": "Saldo insuficiente em um ou mais containers."
+          }
+        },
         "envaseModal": {
           "title": "Registrar envase",
           "subtitle": "Confira produto, lote e quantidade e informe as embalagens de destino.",
@@ -5110,7 +5128,14 @@
       "viewTank": "Visualizar",
       "viewDialog": {
         "title": "Detalhes da Tanka",
-        "details": "Dados da Tanka"
+        "details": "Dados da Tanka",
+        "origins": "Origens do saldo",
+        "originsStock": "Origens — Estoque MP",
+        "originsProduction": "Origens — Produções",
+        "originsTotal": "Total",
+        "noOrigins": "Nenhuma origem encontrada para o saldo atual.",
+        "originStockRow": "Reg. {{id}}",
+        "originProductionRow": "{{op}}"
       },
       "overviewTitle": "Visão Geral — Silos por Cliente",
       "tankCount": "{{count}} tanka(s) · {{volume}} L",

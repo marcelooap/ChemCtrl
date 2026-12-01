@@ -7,6 +7,7 @@ import { RowActionButton } from "@shared/components/ui/RowActionButton";
 import { Card, CardContent, CardHeader, CardTitle } from "@shared/components/ui/card";
 import { Input } from "@shared/components/ui/input";
 import { Label } from "@shared/components/ui/label";
+import { Switch } from "@shared/components/ui/switch";
 import { useToast } from "@shared/components/ui/use-toast";
 import { Can } from "@industrializacao/lib/rbac/Can";
 import SearchableSelect from "@transbordo/components/cadastro/SearchableSelect";
@@ -24,7 +25,13 @@ import {
   atualizarValidacaoIndustrializacao,
   criarValidacaoIndustrializacao,
 } from "@industrializacao/lib/validacaoIndustrializacao";
+import {
+  emptyDest,
+  emptyOrigin,
+} from "@industrializacao/lib/indTransferEffects";
+import { getLatestRecipeForProduct } from "@industrializacao/lib/recipeRevisions";
 import OperadorOrdemAuthDialog from "@painel/components/operacional/OperadorOrdemAuthDialog";
+import OrdemExpedicaoFields from "@painel/components/operacional/OrdemExpedicaoFields";
 import OrdemTransbordoEnvaseModal from "@painel/components/operacional/OrdemTransbordoEnvaseModal";
 import ValidacaoOrdemEnvaseEditor from "@painel/components/operacional/ValidacaoOrdemEnvaseEditor";
 import ValidacaoViewDialog, {
@@ -204,7 +211,11 @@ function transbordoFkId(id) {
 }
 
 function isOrdemTransbordoTipo(tipo) {
-  return tipo === "transbordo" || tipo === "granel_transbordo";
+  return (
+    tipo === "transbordo" ||
+    tipo === "granel_transbordo" ||
+    tipo === "expedicao"
+  );
 }
 
 function mergeOrdemPendentes(valsTb, valsInd) {
@@ -267,6 +278,13 @@ export default function OrdemTransbordo() {
   const [observacao, setObservacao] = useState("");
   const moduloValidacaoRef = useRef("convencional");
   const [origemTipo, setOrigemTipo] = useState("");
+  const [isExpedicao, setIsExpedicao] = useState(false);
+  const [expedicaoOrigins, setExpedicaoOrigins] = useState(() => [
+    emptyOrigin(),
+  ]);
+  const [expedicaoDestinations, setExpedicaoDestinations] = useState(() => [
+    emptyDest("Expedição"),
+  ]);
   const [granel, setGranel] = useState(emptyGranel);
   const [tankaItens, setTankaItens] = useState(() => [emptyTankaItem()]);
   const [vasilhameItens, setVasilhameItens] = useState(() => [
@@ -276,6 +294,7 @@ export default function OrdemTransbordo() {
   const [embaladoItens, setEmbaladoItens] = useState(() => [emptyEmbaladoItem()]);
   const [formError, setFormError] = useState("");
   const [goingToTransbordo, setGoingToTransbordo] = useState(false);
+  const [savingExpedicao, setSavingExpedicao] = useState(false);
 
   const [envaseModalOpen, setEnvaseModalOpen] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -405,7 +424,33 @@ export default function OrdemTransbordo() {
     [t]
   );
 
+  const patioContainers = useMemo(
+    () => (containers || []).filter((c) => c.status === "No Pátio"),
+    [containers]
+  );
+
   const catalogProdutos = useMemo(() => {
+    if (origemTipo === "tanka" && isExpedicao) {
+      const byProduct = new Map();
+      for (const c of patioContainers) {
+        const name = String(c.product || "").trim();
+        if (!name) continue;
+        if (!byProduct.has(name)) {
+          byProduct.set(name, {
+            id: `ind-patio-${name}`,
+            produto: name,
+            nome: name,
+            codigo: "",
+            cliente_nome: c.client || "",
+            fonte: "ind",
+            origem: "INDUSTRIALIZACAO",
+          });
+        }
+      }
+      return Array.from(byProduct.values()).sort((a, b) =>
+        String(a.produto).localeCompare(String(b.produto))
+      );
+    }
     if (origemTipo === "granel") {
       return catalogProdutosGranel(produtosTb, produtosMp);
     }
@@ -417,17 +462,51 @@ export default function OrdemTransbordo() {
       produtosMp,
       produtosPa,
     });
-  }, [origemTipo, produtosTb, produtosMp, produtosPa]);
+  }, [
+    origemTipo,
+    isExpedicao,
+    patioContainers,
+    produtosTb,
+    produtosMp,
+    produtosPa,
+  ]);
 
   const clientes = useMemo(() => {
+    if (origemTipo === "tanka" && isExpedicao) {
+      const names = new Map();
+      for (const c of patioContainers) {
+        const nome = String(c.client || "").trim();
+        if (!nome) continue;
+        const key = nome.toLowerCase();
+        if (!names.has(key)) {
+          names.set(key, { id: `ind-client-${key}`, nome });
+        }
+      }
+      return Array.from(names.values()).sort((a, b) =>
+        a.nome.localeCompare(b.nome)
+      );
+    }
     if (origemTipo === "granel") {
       return mergeClientesByNome(clientesTb, clientsFromProdutos(produtosMp));
     }
     if (origemTipo) return uniqueClientesByNome(clientesTb);
     return [];
-  }, [origemTipo, clientesTb, produtosMp]);
+  }, [origemTipo, isExpedicao, patioContainers, clientesTb, produtosMp]);
 
   const produtosDoCliente = useMemo(() => {
+    if (origemTipo === "tanka" && isExpedicao) {
+      if (!clienteNome) return catalogProdutos;
+      return catalogProdutos.filter(
+        (p) =>
+          !p.cliente_nome ||
+          p.cliente_nome.toLowerCase() === clienteNome.toLowerCase() ||
+          patioContainers.some(
+            (c) =>
+              (c.product || "") === (p.produto || p.nome) &&
+              String(c.client || "").toLowerCase() === clienteNome.toLowerCase()
+          )
+      );
+    }
     if (!clienteNome && !clienteId) return [];
     const baseList = catalogProdutos.filter((p) => {
       if (clienteId && p.cliente_id && p.cliente_id === clienteId) return true;
@@ -458,6 +537,8 @@ export default function OrdemTransbordo() {
     clienteId,
     clienteNome,
     origemTipo,
+    isExpedicao,
+    patioContainers,
     vasilhames,
     entradas,
     isotanques,
@@ -466,8 +547,11 @@ export default function OrdemTransbordo() {
   ]);
 
   const produtoSelecionado = useMemo(
-    () => catalogProdutos.find((p) => p.id === produtoId) || null,
-    [catalogProdutos, produtoId]
+    () =>
+      catalogProdutos.find((p) => p.id === produtoId) ||
+      produtosDoCliente.find((p) => p.id === produtoId) ||
+      null,
+    [catalogProdutos, produtosDoCliente, produtoId]
   );
   const densidadeTabelada = Boolean(produtoSelecionado?.densidade_tabelada);
   const produtoIndustrializacao = isProdutoIndustrializacao({
@@ -572,22 +656,55 @@ export default function OrdemTransbordo() {
     setFormError("");
   };
 
+  const resetExpedicaoForm = () => {
+    setExpedicaoOrigins([emptyOrigin()]);
+    setExpedicaoDestinations([emptyDest("Expedição")]);
+  };
+
+  const handleExpedicaoToggle = (checked) => {
+    setIsExpedicao(Boolean(checked));
+    setProdutoId("");
+    setProdutoNome("");
+    setProdutoCodigo("");
+    setProdutoFonte("");
+    clearOperacaoOrigens();
+    setGranel(emptyGranel());
+    resetExpedicaoForm();
+    setClienteId("");
+    setClienteNome("");
+    moduloValidacaoRef.current = checked ? "industrializacao" : "convencional";
+    setFormError("");
+  };
+
   const handleProdutoChange = (_label, item) => {
     const nextId = item?.id || "";
     const nextFonte = item?.fonte || "";
     const densCadastro = item?.densidade || "";
+    const nextProductName = item?.produto || item?.nome || "";
     setProdutoId(nextId);
-    setProdutoNome(item?.produto || item?.nome || "");
+    setProdutoNome(nextProductName);
     setProdutoCodigo(item?.codigo || "");
     setProdutoFonte(nextFonte);
-    moduloValidacaoRef.current = isProdutoIndustrializacao({
-      id: nextId,
-      fonte: nextFonte,
-      origem: item?.origem,
-    })
-      ? "industrializacao"
-      : "convencional";
+    moduloValidacaoRef.current =
+      isExpedicao ||
+      isProdutoIndustrializacao({
+        id: nextId,
+        fonte: nextFonte,
+        origem: item?.origem,
+      })
+        ? "industrializacao"
+        : "convencional";
     clearOperacaoOrigens();
+    if (isExpedicao) {
+      const patioMatch = patioContainers.find(
+        (c) => (c.product || "") === nextProductName
+      );
+      if (patioMatch?.client) {
+        setClienteNome(patioMatch.client);
+        setClienteId("");
+      }
+      resetExpedicaoForm();
+    }
     setGranel((prev) => ({
       ...prev,
       // Cadastro do produto (tabelada ou não). Sem cadastro, origem preenche depois.
@@ -608,6 +725,8 @@ export default function OrdemTransbordo() {
     const crossesGranel =
       origemTipo !== next && (origemTipo === "granel" || next === "granel");
     setOrigemTipo(next);
+    setIsExpedicao(false);
+    resetExpedicaoForm();
     setProdutoId("");
     setProdutoNome("");
     setProdutoCodigo("");
@@ -1307,6 +1426,191 @@ export default function OrdemTransbordo() {
     setEnvaseModalOpen(true);
   };
 
+  const validateExpedicao = () => {
+    if (!expedicaoOrigins.some((o) => o.container_id)) {
+      return t("painel.operacional.ordemTransbordo.expedicao.errors.origin", {
+        defaultValue: "Selecione ao menos um container de origem.",
+      });
+    }
+    if (!expedicaoDestinations.length) {
+      return t(
+        "painel.operacional.ordemTransbordo.expedicao.errors.destination",
+        { defaultValue: "Informe o destino da Expedição." }
+      );
+    }
+    const dest = expedicaoDestinations[0] || {};
+    if (!String(dest.placa || "").trim()) {
+      return t("painel.operacional.ordemTransbordo.expedicao.errors.placa", {
+        defaultValue: "Informe a placa do veículo.",
+      });
+    }
+    if (!String(dest.driver || "").trim()) {
+      return t("painel.operacional.ordemTransbordo.expedicao.errors.driver", {
+        defaultValue: "Informe o motorista.",
+      });
+    }
+    const originsVolume = expedicaoOrigins.reduce(
+      (s, o) => s + (parseFloat(o.volume_used) || 0),
+      0
+    );
+    const isSingle = expedicaoDestinations.length === 1;
+    const destTotal = isSingle
+      ? originsVolume
+      : expedicaoDestinations.reduce(
+          (s, d) => s + (parseFloat(d.volume) || 0),
+          0
+        );
+    if (!(destTotal > 0.001)) {
+      return t("painel.operacional.ordemTransbordo.expedicao.errors.volume", {
+        defaultValue: "Informe o volume a expedir.",
+      });
+    }
+    if (expedicaoOrigins.length > 1) {
+      const originTotal = expedicaoOrigins.reduce(
+        (s, o) => s + (parseFloat(o.volume_used) || 0),
+        0
+      );
+      if (Math.abs(originTotal - destTotal) > 0.51) {
+        return t(
+          "painel.operacional.ordemTransbordo.expedicao.errors.volumeMismatch",
+          {
+            defaultValue:
+              "O volume das origens deve coincidir com o volume da Expedição.",
+          }
+        );
+      }
+    }
+    for (const o of expedicaoOrigins) {
+      if (!o.container_id) continue;
+      if ((parseFloat(o.remaining_stock) || 0) < -0.51) {
+        return t(
+          "painel.operacional.ordemTransbordo.expedicao.errors.insufficient",
+          {
+            defaultValue: "Saldo insuficiente em um ou mais containers.",
+          }
+        );
+      }
+    }
+    return null;
+  };
+
+  const buildExpedicaoPayload = () => {
+    const density =
+      parseFloat(getLatestRecipeForProduct(recipes, produtoNome)?.density) || 0;
+    const originsVolume = expedicaoOrigins.reduce(
+      (s, o) => s + (parseFloat(o.volume_used) || 0),
+      0
+    );
+    const isSingle = expedicaoDestinations.length === 1;
+    const workingOrigins = expedicaoOrigins
+      .filter((o) => o.container_id)
+      .map((o) => ({ ...o }));
+    const dests = expedicaoDestinations.map((d) => {
+      const vol = Math.round(
+        isSingle ? originsVolume : parseFloat(d.volume) || 0
+      );
+      const mass = Math.round(vol * density);
+      const tare = parseFloat(d.tare) || 0;
+      return {
+        ...emptyDest("Expedição"),
+        ...d,
+        type: "Expedição",
+        volume: vol,
+        mass,
+        net_weight: mass,
+        gross_weight: mass + tare,
+      };
+    });
+    if (workingOrigins.length === 1) {
+      const destTotal = dests.reduce(
+        (s, d) => s + (parseFloat(d.volume) || 0),
+        0
+      );
+      workingOrigins[0].volume_used = destTotal;
+      const c = patioContainers.find(
+        (ct) => ct.id === workingOrigins[0].container_id
+      );
+      const available = parseFloat(c?.volume) || 0;
+      workingOrigins[0].remaining_stock = Math.max(0, available - destTotal);
+    }
+    return {
+      modo: "expedicao",
+      destination_type: "Expedição",
+      date: dataOp,
+      data: dataOp,
+      product: produtoNome,
+      client: clienteNome,
+      cliente_nome: clienteNome,
+      produto_nome: produtoNome,
+      produto_codigo: produtoCodigo || "",
+      observations: observacao || "",
+      observacao: observacao || "",
+      density,
+      origins: workingOrigins,
+      destinations: dests,
+      // Compatível com resumos que leem `origens` ChemFlow-like.
+      origens: workingOrigins.map((o) => ({
+        lote: o.lot || "",
+        volume_retirado: parseFloat(o.volume_used) || 0,
+        tipo_origem: "ind_container",
+        container_id: o.container_id,
+        placa: o.container_number || "",
+        barril: o.barril_number || "",
+      })),
+      destinos: dests.map((d) => ({
+        tipo_embalagem: "Expedição",
+        placa: d.placa || "",
+        motorista: d.driver || "",
+        driver: d.driver || "",
+        volume: parseFloat(d.volume) || 0,
+        tara: parseFloat(d.tare) || 0,
+        lacres: d.seals || "",
+      })),
+      operadores: orderOperator?.nome ? [orderOperator.nome] : [],
+      operador_usuario_id: orderOperator?.id
+        ? String(orderOperator.id)
+        : null,
+      operator: orderOperator?.nome || "",
+    };
+  };
+
+  const submitExpedicaoOrdem = async () => {
+    const payload = buildExpedicaoPayload();
+    const criadoPor = orderOperator?.id
+      ? { id: orderOperator.id, nome: orderOperator.nome || null }
+      : null;
+    if (!criadoPor) {
+      throw new Error(
+        t("painel.operacional.ordemTransbordo.operatorAuth.missingOperator")
+      );
+    }
+    await criarValidacaoIndustrializacao({
+      tipo: "expedicao",
+      origemTipo: "expedicao",
+      header: {
+        data: dataOp,
+        cliente_id: "",
+        cliente_nome: clienteNome,
+        produto_id: "",
+        produto_nome: produtoNome,
+        produto_codigo: produtoCodigo || "",
+      },
+      granelPayload: null,
+      entradaPayload: null,
+      transbordoPayload: payload,
+      criadoPor,
+    });
+    await loadData({ silent: true });
+    resetForm();
+    setOrderOperator(null);
+    toast({
+      title: t("painel.operacional.ordemTransbordo.saveSuccessTitle"),
+      description: t(
+        "painel.operacional.ordemTransbordo.saveSuccessValidacaoIndDescription"
+      ),
+    });
+  };
+
   const handleIrParaTransbordo = async () => {
     if (!orderOperator?.id) {
       setAuthOpen(true);
@@ -1315,6 +1619,28 @@ export default function OrdemTransbordo() {
     const headerErr = validateHeader();
     if (headerErr) {
       setFormError(headerErr);
+      return;
+    }
+
+    if (origemTipo === "tanka" && isExpedicao) {
+      const expErr = validateExpedicao();
+      if (expErr) {
+        setFormError(expErr);
+        return;
+      }
+      setSavingExpedicao(true);
+      setFormError("");
+      try {
+        await submitExpedicaoOrdem();
+      } catch (err) {
+        console.error("[OrdemTransbordo] expedicao save:", err);
+        setFormError(
+          err?.message ||
+            t("painel.operacional.ordemTransbordo.errors.saveTransbordo")
+        );
+      } finally {
+        setSavingExpedicao(false);
+      }
       return;
     }
 
@@ -1361,6 +1687,8 @@ export default function OrdemTransbordo() {
     setGranel(emptyGranel());
     clearOperacaoOrigens();
     setOrigemTipo("");
+    setIsExpedicao(false);
+    resetExpedicaoForm();
     setDataOp(todayISO());
     setClienteId("");
     setClienteNome("");
@@ -1812,6 +2140,31 @@ export default function OrdemTransbordo() {
                   inputClassName={INPUT_EDITABLE}
                 />
               </div>
+              {origemTipo === "tanka" && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="ordem-expedicao-toggle">
+                    {t("painel.operacional.ordemTransbordo.expedicao.toggle", {
+                      defaultValue: "Expedição",
+                    })}
+                  </Label>
+                  <div className="flex h-10 items-center gap-3 rounded-md border border-input bg-card px-3">
+                    <Switch
+                      id="ordem-expedicao-toggle"
+                      checked={isExpedicao}
+                      onCheckedChange={handleExpedicaoToggle}
+                    />
+                    <span className="text-sm text-muted-foreground">
+                      {isExpedicao
+                        ? t("painel.operacional.ordemTransbordo.expedicao.on", {
+                            defaultValue: "Operação como Expedição",
+                          })
+                        : t("painel.operacional.ordemTransbordo.expedicao.off", {
+                            defaultValue: "Transbordo (padrão)",
+                          })}
+                    </span>
+                  </div>
+                </div>
+              )}
               <div className="space-y-1.5">
                 <Label>{t("painel.operacional.ordemTransbordo.fields.client")} *</Label>
                 <SearchableSelect
@@ -1857,7 +2210,10 @@ export default function OrdemTransbordo() {
               </div>
             </div>
 
-            {origemTipo && origemTipo !== "granel" && produtoId && (
+            {origemTipo &&
+              origemTipo !== "granel" &&
+              !isExpedicao &&
+              produtoId && (
               <div className="space-y-4 rounded-xl border border-border bg-muted/20 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -2460,6 +2816,25 @@ export default function OrdemTransbordo() {
               </div>
             )}
 
+            {origemTipo === "tanka" && isExpedicao && produtoId && (
+              <div className="space-y-4 rounded-xl border border-border bg-muted/20 p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  {t("painel.operacional.ordemTransbordo.expedicao.title", {
+                    defaultValue: "Dados da Expedição",
+                  })}
+                </p>
+                <OrdemExpedicaoFields
+                  productName={produtoNome}
+                  recipes={recipes}
+                  patioContainers={patioContainers}
+                  origins={expedicaoOrigins}
+                  destinations={expedicaoDestinations}
+                  onOriginsChange={setExpedicaoOrigins}
+                  onDestinationsChange={setExpedicaoDestinations}
+                />
+              </div>
+            )}
+
             {origemTipo === "granel" && produtoId && (
               <div className="space-y-4 rounded-xl border border-border bg-muted/20 p-4">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
@@ -2668,6 +3043,7 @@ export default function OrdemTransbordo() {
                 onClick={handleIrParaTransbordo}
                 disabled={
                   goingToTransbordo ||
+                  savingExpedicao ||
                   !origemTipo ||
                   !clienteNome ||
                   !produtoId ||
@@ -2675,9 +3051,13 @@ export default function OrdemTransbordo() {
                 }
                 className="bg-primary hover:bg-primary/90 gap-2"
               >
-                {goingToTransbordo
+                {goingToTransbordo || savingExpedicao
                   ? t("common.processing")
-                  : t("painel.operacional.ordemTransbordo.goToTransbordo")}
+                  : isExpedicao
+                    ? t("painel.operacional.ordemTransbordo.submitValidation", {
+                        defaultValue: "Enviar para validação",
+                      })
+                    : t("painel.operacional.ordemTransbordo.goToTransbordo")}
                 <ArrowRight className="w-4 h-4" />
               </Button>
             </div>
@@ -2709,7 +3089,11 @@ export default function OrdemTransbordo() {
         canEdit
         saving={viewSaving}
         onSaveCampos={handleSaveCamposView}
-        onEditTransbordo={handleEditTransbordoFromView}
+        onEditTransbordo={
+          viewValidacao?.tipo === "expedicao"
+            ? undefined
+            : handleEditTransbordoFromView
+        }
       />
 
       <ValidacaoOrdemEnvaseEditor
@@ -2901,6 +3285,17 @@ function PendentesCard({ validacoes, t, onView, onPrint }) {
           badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
         };
       }
+      if (key === "expedicao" || key === "ind_container") {
+        return {
+          key: "expedicao",
+          label: t
+            ? t("painel.operacional.ordemTransbordo.expedicao.badge", {
+                defaultValue: "EXPEDIÇÃO",
+              })
+            : "EXPEDIÇÃO",
+          badgeClass: "bg-blue-50 text-blue-700 border-blue-200",
+        };
+      }
       if (key === "tanka") {
         return {
           key: "tanka",
@@ -2946,6 +3341,10 @@ function PendentesCard({ validacoes, t, onView, onPrint }) {
       };
     };
 
+    if (v.tipo === "expedicao") {
+      const item = parseOrigemItem("expedicao");
+      if (item) return [item];
+    }
     if (v.origem_tipo) {
       const item = parseOrigemItem(v.origem_tipo);
       if (item) return [item];

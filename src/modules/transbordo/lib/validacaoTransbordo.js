@@ -172,9 +172,41 @@ export function resumoQuantidadeValidacao(validacao) {
   const granel = validacao?.granel_payload;
   const transbordo = validacao?.transbordo_payload;
   const isEntrada = validacao?.tipo === "entrada";
+  const isExpedicao = validacao?.tipo === "expedicao";
   const isGranel =
-    validacao?.tipo === "granel_transbordo" ||
-    validacao?.origem_tipo === "granel";
+    !isExpedicao &&
+    (validacao?.tipo === "granel_transbordo" ||
+      validacao?.origem_tipo === "granel");
+
+  if (isExpedicao && transbordo) {
+    const origins = Array.isArray(transbordo.origins) ? transbordo.origins : [];
+    const destinos = Array.isArray(transbordo.destinations)
+      ? transbordo.destinations
+      : Array.isArray(transbordo.destinos)
+        ? transbordo.destinos
+        : [];
+    const fromOrigins = origins.reduce(
+      (s, o) => s + (Number(o.volume_used) || 0),
+      0
+    );
+    const fromDests = destinos.reduce(
+      (s, d) => s + (Number(d.volume) || 0),
+      0
+    );
+    const fromOrigensChem = Array.isArray(transbordo.origens)
+      ? transbordo.origens.reduce(
+          (s, o) => s + (Number(o.volume_retirado) || 0),
+          0
+        )
+      : 0;
+    const quantidade =
+      fromOrigins > 0
+        ? fromOrigins
+        : fromDests > 0
+          ? fromDests
+          : fromOrigensChem;
+    return { quantidade, unidade_medida: "L" };
+  }
 
   if (isEntrada && granel) {
     const lotes = Array.isArray(granel.lotes) && granel.lotes.length

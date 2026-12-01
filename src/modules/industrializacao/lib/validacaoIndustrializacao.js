@@ -18,6 +18,11 @@ import {
   applyTankEntriesToMpRows,
 } from "@industrializacao/lib/syncIndTankagemFromValidacao";
 import {
+  isExpedicaoValidacao,
+  persistIndExpedicaoFromValidacao,
+  resumoQuantidadeExpedicao,
+} from "@industrializacao/lib/persistIndExpedicaoFromValidacao";
+import {
   ORIGEM_INDUSTRIALIZACAO,
   produtoIdentityKey,
 } from "@transbordo/lib/cadastroProdutosCentral";
@@ -66,6 +71,10 @@ export function belongsToValidacaoIndustrializacao(
   { produtosInd = [], produtosArmazenagemOnly = [] } = {}
 ) {
   if (!validacao) return false;
+  // Expedição da Ordem sempre fila na Validação da Industrialização.
+  if (isExpedicaoValidacao(validacao) || validacao.tipo === "expedicao") {
+    return true;
+  }
   const key = produtoIdentityKey(
     validacao.produto_codigo,
     validacao.produto_nome
@@ -127,6 +136,9 @@ export function toValidacaoViewModel(validacao) {
 export function resumoQuantidadeValidacaoInd(validacao) {
   if (isValidacaoIndEntrada(validacao)) {
     return resumoFromPayload(validacao?.entrada_payload);
+  }
+  if (isExpedicaoValidacao(validacao) || validacao?.tipo === "expedicao") {
+    return resumoQuantidadeExpedicao(validacao);
   }
   return resumoQuantidadeValidacao(toValidacaoViewModel(validacao));
 }
@@ -354,7 +366,7 @@ export async function criarValidacaoIndustrializacao({
   if ((tipo === "entrada" || tipo === "granel_transbordo") && !granel) {
     throw new Error("entradaPayload obrigatório");
   }
-  if (tipo === "transbordo" && !transbordoPayload) {
+  if ((tipo === "transbordo" || tipo === "expedicao") && !transbordoPayload) {
     throw new Error("transbordoPayload obrigatório");
   }
 
@@ -364,29 +376,53 @@ export async function criarValidacaoIndustrializacao({
     granel_payload: granel,
     transbordo_payload: transbordoPayload,
   };
-  const resumo = isValidacaoIndEntrada(view)
-    ? resumoFromPayload(granel)
-    : resumoQuantidadeValidacao(view);
+  const resumo =
+    tipo === "expedicao"
+      ? resumoQuantidadeExpedicao(view)
+      : isValidacaoIndEntrada(view)
+        ? resumoFromPayload(granel)
+        : resumoQuantidadeValidacao(view);
   const lote =
     (tipo === "entrada" || tipo === "granel_transbordo") && granel
       ? granel.lote || granel.lotes?.[0]?.lote || resumo.lote
-      : transbordoPayload?.origens?.[0]?.lote || resumo.lote || "";
+      : tipo === "expedicao"
+        ? transbordoPayload?.origins?.[0]?.lot ||
+          transbordoPayload?.origens?.[0]?.lote ||
+          resumo.lote ||
+          ""
+        : transbordoPayload?.origens?.[0]?.lote || resumo.lote || "";
 
   return base44.entities.IndValidacao.create({
     tipo,
     status: "pendente",
-    data: header?.data || granel?.data || transbordoPayload?.data || null,
+    data:
+      header?.data ||
+      granel?.data ||
+      transbordoPayload?.date ||
+      transbordoPayload?.data ||
+      null,
     cliente_nome:
-      header?.cliente_nome || granel?.cliente_nome || transbordoPayload?.cliente_nome || null,
+      header?.cliente_nome ||
+      granel?.cliente_nome ||
+      transbordoPayload?.client ||
+      transbordoPayload?.cliente_nome ||
+      null,
     produto_nome:
-      header?.produto_nome || granel?.produto_nome || transbordoPayload?.produto_nome || null,
+      header?.produto_nome ||
+      granel?.produto_nome ||
+      transbordoPayload?.product ||
+      transbordoPayload?.produto_nome ||
+      null,
     produto_codigo:
-      header?.produto_codigo || granel?.produto_codigo || transbordoPayload?.produto_codigo || null,
+      header?.produto_codigo ||
+      granel?.produto_codigo ||
+      transbordoPayload?.produto_codigo ||
+      null,
     lote: lote || null,
     quantidade: resumo.quantidade || 0,
     unidade_medida: resumo.unidade_medida || null,
     origem_tipo: origemTipo || null,
-    entrada_payload: granel,
+    entrada_payload: tipo === "expedicao" ? null : granel,
     transbordo_payload: transbordoPayload,
     criado_por_id: criadoPor?.id ? String(criadoPor.id) : null,
     criado_por_nome: criadoPor?.nome || null,
@@ -494,6 +530,35 @@ export async function efetivarValidacaoIndustrializacao({ id, validadoPor = null
   try {
     const transbordoInformado = asObject(locked.transbordo_payload);
     const granelOrigem = asObject(locked.entrada_payload);
+
+    // Expedição (Ordem Operacional): materializa Transfer Ind + baixa pátio.
+    // Não passa por ChemFlow t_transbordos nem estoque MP de recebimento.
+    if (locked.tipo === "expedicao" || isExpedicaoValidacao(locked)) {
+      if (!transbordoInformado) {
+        throw new Error("transbordo_payload ausente na validação de Expedição");
+      }
+      const persisted = await persistIndExpedicaoFromValidacao({
+        transbordoPayload: transbordoInformado,
+        validadoPor,
+      });
+      return base44.entities.IndValidacao.update(id, {
+        status: "validado",
+        transbordo_id: persisted?.transferId
+          ? String(persisted.transferId)
+          : null,
+        transbordo_payload: {
+          ...transbordoInformado,
+          origins: persisted?.origins || transbordoInformado.origins,
+          destinations:
+            persisted?.destinations || transbordoInformado.destinations,
+          transfer_number: persisted?.transferNumber || null,
+        },
+        validado_por_id: validadoPor?.id ? String(validadoPor.id) : null,
+        validado_por_nome: validadoPor?.nome || null,
+        validado_em: new Date().toISOString(),
+      });
+    }
+
     const destinos = Array.isArray(transbordoInformado?.destinos)
       ? transbordoInformado.destinos
       : [];

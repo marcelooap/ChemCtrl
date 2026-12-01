@@ -2326,6 +2326,24 @@
           "missingOperator": "Identify the operator before saving the order."
         },
         "goToTransbordo": "Go to transshipment",
+        "expedicao": {
+          "toggle": "Shipping",
+          "on": "Operation as Shipping",
+          "off": "Transshipment (default)",
+          "title": "Shipping details",
+          "badge": "SHIPPING",
+          "selectProductHint": "Select the product to load yard containers.",
+          "emptyPatio": "There are no yard containers for this product.",
+          "errors": {
+            "origin": "Select at least one origin container.",
+            "destination": "Enter the shipping destination.",
+            "placa": "Enter the vehicle plate.",
+            "driver": "Enter the driver.",
+            "volume": "Enter the volume to ship.",
+            "volumeMismatch": "Origin volume must match the shipping volume.",
+            "insufficient": "Insufficient balance in one or more containers."
+          }
+        },
         "envaseModal": {
           "title": "Register packaging",
           "subtitle": "Review product, lot and quantity and enter the destination packages.",
@@ -5186,7 +5204,14 @@
       "viewTank": "View",
       "viewDialog": {
         "title": "Tank Details",
-        "details": "Tank Data"
+        "details": "Tank Data",
+        "origins": "Balance origins",
+        "originsStock": "Origins — Raw material stock",
+        "originsProduction": "Origins — Productions",
+        "originsTotal": "Total",
+        "noOrigins": "No origins found for the current balance.",
+        "originStockRow": "Reg. {{id}}",
+        "originProductionRow": "{{op}}"
       },
       "overviewTitle": "Overview — Silos by Client",
       "tankCount": "{{count}} tank(s) · {{volume}} L",

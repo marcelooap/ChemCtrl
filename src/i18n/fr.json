@@ -4468,7 +4468,14 @@
       "viewTank": "Voir",
       "viewDialog": {
         "title": "Détails de la Cuve",
-        "details": "Données de la Cuve"
+        "details": "Données de la Cuve",
+        "origins": "Origines du solde",
+        "originsStock": "Origines — Stock MP",
+        "originsProduction": "Origines — Productions",
+        "originsTotal": "Total",
+        "noOrigins": "Aucune origine trouvée pour le solde actuel.",
+        "originStockRow": "Enr. {{id}}",
+        "originProductionRow": "{{op}}"
       },
       "overviewTitle": "Vue d'Ensemble — Silos par Client",
       "tankCount": "{{count}} cuve(s) · {{volume}} L",

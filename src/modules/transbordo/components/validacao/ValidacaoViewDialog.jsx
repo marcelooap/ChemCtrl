@@ -107,6 +107,8 @@ const ORIGEM_TIPO_LABELS = {
   tanka: "transbordo.validacao.origemTipo.tanka",
   vasilhame: "transbordo.validacao.origemTipo.vasilhame",
   embalado: "transbordo.validacao.origemTipo.embalado",
+  expedicao: "painel.operacional.ordemTransbordo.expedicao.toggle",
+  ind_container: "painel.operacional.ordemTransbordo.expedicao.toggle",
 };
 
 /**
@@ -159,12 +161,16 @@ function describeDestino(destino) {
   const tipo = destino?.tipo_embalagem || "—";
   const placa = String(destino?.placa || "").trim();
   const barril = String(destino?.barril || "").trim();
+  const motorista = String(
+    destino?.motorista || destino?.driver || ""
+  ).trim();
   const qtdEmb = Number(destino?.quantidade_embalagens) || 0;
   const parts = [tipo];
   if (placa) parts.push(placa);
   if (barril) parts.push(`/ ${barril}`);
   const primary = parts.join(" — ").replace(" — /", " /");
   const detailParts = [];
+  if (motorista) detailParts.push(motorista);
   if (qtdEmb > 0) detailParts.push(`${qtdEmb}×`);
   if (destino?.tanka_codigo) detailParts.push(destino.tanka_codigo);
   if (destino?.lote) detailParts.push(`Lote ${destino.lote}`);
@@ -174,7 +180,7 @@ function describeDestino(destino) {
 
 function destinoPodeImprimirEtiqueta(destino) {
   const tipo = String(destino?.tipo_embalagem || "").trim();
-  if (!tipo || tipo === "Tankagem") return false;
+  if (!tipo || tipo === "Tankagem" || tipo === "Expedição") return false;
   return true;
 }
 
@@ -787,6 +793,12 @@ export default function ValidacaoViewDialog({
 
   const qtdHeader = (() => {
     if (!view) return "—";
+    if (view.tipo === "expedicao" && transbordo) {
+      const { quantidade, unidade_medida } = resumoQuantidadeValidacao(view);
+      if (quantidade > 0) {
+        return `${formatNum(Number(quantidade), 2)} ${unidade_medida || "L"}`.trim();
+      }
+    }
     const qtdNota = resolveQuantidadeNota(view, granel, transbordo);
     if (qtdNota?.quantidade > 0) {
       return `${formatNum(Number(qtdNota.quantidade), 2)} ${
@@ -1205,7 +1217,11 @@ export default function ValidacaoViewDialog({
                       <InfoField
                         label={t("transbordo.validacao.fields.observacoes")}
                         value={
-                          String(transbordo?.observacoes || "").trim() || "—"
+                          String(
+                            transbordo?.observacoes ||
+                              transbordo?.observations ||
+                              ""
+                          ).trim() || "—"
                         }
                       />
                     </div>
@@ -1399,7 +1415,13 @@ export default function ValidacaoViewDialog({
             {transbordo ? (
               <SectionCard
                 icon={Warehouse}
-                title={t("transbordo.validacao.sections.transbordo")}
+                title={
+                  view?.tipo === "expedicao"
+                    ? t("painel.operacional.ordemTransbordo.expedicao.toggle", {
+                        defaultValue: "Expedição",
+                      })
+                    : t("transbordo.validacao.sections.transbordo")
+                }
                 action={
                   <>
                     {destinos.length > 0 ? (

@@ -1,4 +1,5 @@
 import { calcPackagingQty } from '@industrializacao/lib/stockUtils';
+import { normProdutoKey } from '@transbordo/lib/cadastroProdutosCentral';
 
 export const CONFERENCE_TOLERANCE = 0.01;
 
@@ -57,10 +58,13 @@ export function parseJsonArray(v) {
   return [];
 }
 
-function pendingTankVolume(tankName, pendingItems) {
+function pendingTankVolume(tankName, pendingItems, productKey = '') {
   let volume = 0;
   (pendingItems || []).forEach((s) => {
+    const balance = Number(s.current_stock);
+    if (Number.isFinite(balance) && balance <= 0.001) return;
     if (!s.tank_storage) return;
+    if (productKey && normProdutoKey(s.mp_name) !== productKey) return;
     parseJsonArray(s.tank_entries).forEach((te) => {
       if (sameTankName(te.tank_name, tankName) && te.volume) {
         volume += parseLocaleNumber(te.volume) || 0;
@@ -83,11 +87,52 @@ function sameTankName(a, b) {
   return Boolean(left && right && left === right);
 }
 
-/** Volume atual da tanka (mesma regra da tela Tankagem), opcionalmente excluindo um registro de MP. */
-export function computeTankCurrentVolume(tankName, stockEntries, containers, excludeStockId, pendingItems = []) {
+function sumStockTankVolume(tankName, stockEntries, excludeStockId, productKey = '') {
+  let volume = 0;
+  (stockEntries || []).forEach((s) => {
+    if (excludeStockId && s.id === excludeStockId) return;
+    const balance = Number(s.current_stock);
+    if (Number.isFinite(balance) && balance <= 0.001) return;
+    if (!s.tank_storage) return;
+    if (productKey && normProdutoKey(s.mp_name) !== productKey) return;
+    const entries = parseJsonArray(s.tank_entries);
+    if (entries.length) {
+      entries.forEach((te) => {
+        if (sameTankName(te.tank_name, tankName) && te.volume) {
+          volume += Number(te.volume) || 0;
+        }
+      });
+    } else if (sameTankName(s.tank_name, tankName) && s.tank_volume) {
+      volume += Number(s.tank_volume) || 0;
+    }
+  });
+  return volume;
+}
+
+/**
+ * Volume atual da tanka.
+ * Com `productName` (formulário MP): soma só o estoque do mesmo produto —
+ * não mistura PA/outro MP (ex.: ACE 75 com glacial).
+ * Sem produto: usa containers No Pátio do produto vigente (regra Tankagem).
+ */
+export function computeTankCurrentVolume(
+  tankName,
+  stockEntries,
+  containers,
+  excludeStockId,
+  pendingItems = [],
+  productName = '',
+) {
   if (!tankName) return 0;
 
-  const extra = pendingTankVolume(tankName, pendingItems);
+  const productKey = normProdutoKey(productName);
+  const extra = pendingTankVolume(tankName, pendingItems, productKey);
+
+  // Formulário de estoque MP: a fonte de verdade é o próprio estoque do produto.
+  if (productKey) {
+    return round3(sumStockTankVolume(tankName, stockEntries, excludeStockId, productKey) + extra);
+  }
+
   const tankContainers = (containers || []).filter((c) => {
     const isTank = (c.type || '').toLowerCase().includes('tank');
     const status = String(c.status || '')
@@ -103,25 +148,25 @@ export function computeTankCurrentVolume(tankName, stockEntries, containers, exc
   });
 
   if (tankContainers.length > 0) {
-    return tankContainers.reduce((sum, c) => sum + (c.volume || 0), 0) + extra;
+    let latestDate = 0;
+    let latestProduct = '';
+    tankContainers.forEach((c) => {
+      const d = new Date(c.created_date || 0).getTime();
+      if (d > latestDate) {
+        latestDate = d;
+        latestProduct = c.product || latestProduct;
+      }
+    });
+    const latestKey = normProdutoKey(latestProduct);
+    const volume = tankContainers.reduce((sum, c) => {
+      if (!(c.volume > 0)) return sum;
+      if (latestKey && normProdutoKey(c.product) !== latestKey) return sum;
+      return sum + (Number(c.volume) || 0);
+    }, 0);
+    return round3(volume + extra);
   }
 
-  let volume = 0;
-  (stockEntries || []).forEach((s) => {
-    if (excludeStockId && s.id === excludeStockId) return;
-    if (!s.tank_storage) return;
-    const entries = parseJsonArray(s.tank_entries);
-    if (entries.length) {
-      entries.forEach((te) => {
-        if (sameTankName(te.tank_name, tankName) && te.volume) {
-          volume += te.volume;
-        }
-      });
-    } else if (sameTankName(s.tank_name, tankName) && s.tank_volume) {
-      volume += s.tank_volume;
-    }
-  });
-  return volume + extra;
+  return round3(sumStockTankVolume(tankName, stockEntries, excludeStockId) + extra);
 }
 
 export function buildMpStockPayload(form, { isEditing } = {}) {

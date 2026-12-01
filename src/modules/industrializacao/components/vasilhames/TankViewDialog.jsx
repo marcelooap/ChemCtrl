@@ -25,6 +25,8 @@ export default function TankViewDialog({
   const { t, i18n } = useTranslation();
   const na = t('common.notAvailable');
   const format = fmt || ((n) => fmtNumber(n || 0, { minimumFractionDigits: 0, maximumFractionDigits: 0 }, i18n.language));
+  const formatVol = (n) =>
+    fmtNumber(n || 0, { minimumFractionDigits: 0, maximumFractionDigits: 3 }, i18n.language);
 
   const capacity = tank?.capacity || 26000;
   const volume = tank?.current_volume || 0;
@@ -33,6 +35,15 @@ export default function TankViewDialog({
   const productLabel = products.length > 0
     ? products.join(', ')
     : (tank?.latest_product || na);
+
+  const origins = Array.isArray(tank?.balance_origins) ? tank.balance_origins : [];
+  const source = tank?.balance_source;
+  const originsTitle =
+    source === 'stock'
+      ? t('containers.tankagePage.viewDialog.originsStock')
+      : source === 'production'
+        ? t('containers.tankagePage.viewDialog.originsProduction')
+        : t('containers.tankagePage.viewDialog.origins');
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -74,6 +85,55 @@ export default function TankViewDialog({
                   value={`${fillPercent.toFixed(1)}%`}
                 />
               </div>
+            </div>
+
+            <div>
+              <div className="flex items-center gap-2 mb-3">
+                <div className="w-1 h-4 rounded" style={{ background: '#2575D1' }} />
+                <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wide">
+                  {originsTitle}
+                </h4>
+              </div>
+              {origins.length === 0 ? (
+                <p className="text-sm text-muted-foreground px-1">
+                  {t('containers.tankagePage.viewDialog.noOrigins')}
+                </p>
+              ) : (
+                <div className="rounded-lg border divide-y bg-card">
+                  {origins.map((origin, idx) => (
+                    <div
+                      key={`${origin.type}-${origin.entry_id || origin.op_number || origin.label}-${idx}`}
+                      className="flex items-start justify-between gap-3 px-3 py-2.5 text-sm"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-foreground truncate">
+                          {origin.type === 'stock'
+                            ? t('containers.tankagePage.viewDialog.originStockRow', {
+                                id: origin.entry_id || origin.label || na,
+                              })
+                            : t('containers.tankagePage.viewDialog.originProductionRow', {
+                                op: origin.op_number || origin.label || na,
+                              })}
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-0.5 truncate">
+                          {[origin.product, origin.lot].filter(Boolean).join(' · ') || na}
+                        </p>
+                      </div>
+                      <span className="font-semibold tabular-nums shrink-0">
+                        {formatVol(origin.volume)} L
+                      </span>
+                    </div>
+                  ))}
+                  <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm bg-muted/40">
+                    <span className="font-medium text-muted-foreground">
+                      {t('containers.tankagePage.viewDialog.originsTotal')}
+                    </span>
+                    <span className="font-bold tabular-nums">
+                      {formatVol(origins.reduce((s, o) => s + (Number(o.volume) || 0), 0))} L
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

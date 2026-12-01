@@ -29,6 +29,7 @@ import {
   normalizeTankaRow,
 } from '@transbordo/lib/cadastroTankaCentral';
 import { tankaUsadaNaIndustrializacao } from '@industrializacao/lib/tankaIndustrializacao';
+import { buildTankBalance } from '@industrializacao/lib/tankBalance';
 
 function todayISODate() {
   const d = new Date();
@@ -47,15 +48,6 @@ const EMPTY_FORM = {
   capacidade: '26000',
   inicio_locacao: '',
   observacao: '',
-};
-
-const parseArr = (val) => {
-  if (!val) return [];
-  if (Array.isArray(val)) return val;
-  try {
-    const parsed = typeof val === 'string' ? JSON.parse(val) : val;
-    return Array.isArray(parsed) ? parsed : [];
-  } catch { return []; }
 };
 
 const CLIENT_COLORS = [
@@ -101,8 +93,15 @@ export default function Tankagem() {
     },
   );
   const { data: recipes } = useRecipes('-created_date', 500);
-  const { data: stockEntries } = useRealtimeEntity('RawMaterialStock', () => base44.entities.RawMaterialStock.list('-created_date', 500));
-  const { data: containers } = useRealtimeEntity('Container', () => base44.entities.Container.list('-created_date', 500));
+  const { data: stockEntries } = useRealtimeEntity('RawMaterialStock', () =>
+    base44.entities.RawMaterialStock.list('-created_date', 2000),
+  );
+  const { data: containers } = useRealtimeEntity('Container', () =>
+    base44.entities.Container.list('-created_date', 1000),
+  );
+  const { data: containerOrigins } = useRealtimeEntity('ContainerOrigin', () =>
+    base44.entities.ContainerOrigin.list('-created_date', 2000),
+  );
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -193,121 +192,29 @@ export default function Tankagem() {
   }, [produtos, form.client, form.produto_id, form.produto_nome]);
 
   const tanksWithData = useMemo(() => {
-    return tanks.map(tank => {
-      const tankContainers = containers.filter(c => {
-        const isTank = (c.type || '').toLowerCase().includes('tank');
-        const tankName = tank.name || tank.nome || '';
-        const left = String(c.container_number || '').trim().replace(/\s+/g, ' ').toUpperCase();
-        const right = String(tankName || '').trim().replace(/\s+/g, ' ').toUpperCase();
-        const status = String(c.status || '')
-          .trim()
-          .toUpperCase()
-          .normalize('NFD')
-          .replace(/[\u0300-\u036f]/g, '');
-        return isTank && left && left === right && status === 'NO PATIO';
-      });
-
+    return tanks.map((tank) => {
       const tankName = tank.name || tank.nome || '';
-      if (tankContainers.length > 0) {
-        let latestLot = tank.lot || '';
-        let latestDate = 0;
-        let latestProduct = tank.product || tank.produto_nome || '';
-
-        // Produto vigente = registro mais recente No Pátio.
-        tankContainers.forEach(c => {
-          const d = new Date(c.created_date || 0).getTime();
-          if (d > latestDate) {
-            latestDate = d;
-            latestLot = c.lot || latestLot;
-            latestProduct = c.product || latestProduct;
-          }
-        });
-
-        // Soma só o mesmo produto; produto diferente substitui (não acumula).
-        const latestKey = normProdutoKey(latestProduct);
-        let volume = 0;
-        const products = new Set();
-        tankContainers.forEach(c => {
-          if (!c.volume) return;
-          if (latestKey && normProdutoKey(c.product) !== latestKey) return;
-          volume += c.volume;
-          if (c.product) products.add(c.product);
-        });
-
-        return {
-          ...tank,
-          name: tankName,
-          client: tank.client || tank.cliente_nome || '',
-          capacity: tank.capacity ?? tank.capacidade ?? 26000,
-          current_volume: volume,
-          computed_lot: latestLot,
-          computed_products: Array.from(products),
-          latest_product: latestProduct,
-        };
-      }
-
-      let latestLot = tank.lot || '';
-      let latestDate = 0;
-      let latestProduct = tank.product || tank.produto_nome || '';
-
-      stockEntries.forEach(s => {
-        if (!s.tank_storage) return;
-        const entries = parseArr(s.tank_entries);
-        if (entries.length) {
-          entries.forEach(te => {
-            if (te.tank_name === tankName && te.volume) {
-              const d = new Date(s.created_date || s.entry_date || 0).getTime();
-              if (d > latestDate) {
-                latestDate = d;
-                latestLot = s.lot || latestLot;
-                latestProduct = s.mp_name || latestProduct;
-              }
-            }
-          });
-        }
-        if (!entries.length && s.tank_name === tankName && s.tank_volume) {
-          const d = new Date(s.created_date || s.entry_date || 0).getTime();
-          if (d > latestDate) {
-            latestDate = d;
-            latestLot = s.lot || latestLot;
-            latestProduct = s.mp_name || latestProduct;
-          }
-        }
-      });
-
-      const latestKey = normProdutoKey(latestProduct);
-      let volume = 0;
-      const products = new Set();
-      stockEntries.forEach(s => {
-        if (!s.tank_storage) return;
-        if (latestKey && normProdutoKey(s.mp_name) !== latestKey) return;
-        const entries = parseArr(s.tank_entries);
-        if (entries.length) {
-          entries.forEach(te => {
-            if (te.tank_name === tankName && te.volume) {
-              volume += te.volume;
-              if (s.mp_name) products.add(s.mp_name);
-            }
-          });
-        }
-        if (!entries.length && s.tank_name === tankName && s.tank_volume) {
-          volume += s.tank_volume;
-          if (s.mp_name) products.add(s.mp_name);
-        }
-      });
+      const balance = buildTankBalance(
+        tankName,
+        stockEntries,
+        containers,
+        containerOrigins,
+      );
 
       return {
         ...tank,
         name: tankName,
         client: tank.client || tank.cliente_nome || '',
         capacity: tank.capacity ?? tank.capacidade ?? 26000,
-        current_volume: volume,
-        computed_lot: latestLot,
-        computed_products: Array.from(products),
-        latest_product: latestProduct,
+        current_volume: balance.volume,
+        computed_lot: balance.lot || tank.lot || '',
+        computed_products: balance.products,
+        latest_product: balance.product || tank.product || tank.produto_nome || '',
+        balance_source: balance.source,
+        balance_origins: balance.origins,
       };
     });
-  }, [tanks, stockEntries, containers]);
+  }, [tanks, stockEntries, containers, containerOrigins]);
 
   const industrialTanks = useMemo(
     () =>

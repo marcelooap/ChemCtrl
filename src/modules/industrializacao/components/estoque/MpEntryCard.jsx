@@ -321,7 +321,14 @@ function MpEntryFormFields({
       {form.tank_storage && (
         <div className="p-3 bg-blue-50 dark:bg-blue-950/30 rounded-lg border border-blue-100 dark:border-blue-900 space-y-3">
           {(form.tank_entries || []).map((entry, idx) => {
-            const currentVolume = computeTankCurrentVolume(entry.tank_name, stockItems, containers, editingId, pendingItems);
+            const currentVolume = computeTankCurrentVolume(
+              entry.tank_name,
+              stockItems,
+              containers,
+              editingId,
+              pendingItems,
+              form.mp_name,
+            );
             const entryVolume = parseLocaleNumber(entry.volume) || 0;
             const finalVolume = currentVolume + entryVolume;
             return (

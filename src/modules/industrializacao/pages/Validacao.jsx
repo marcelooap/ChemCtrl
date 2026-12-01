@@ -263,6 +263,7 @@ export default function ValidacaoIndustrializacao() {
   const handleEditTransbordoFromView = () => {
     if (
       !viewValidacao ||
+      viewValidacao.tipo === "expedicao" ||
       (viewValidacao.status !== "pendente" &&
         viewValidacao.status !== "validado")
     ) {
@@ -619,7 +620,11 @@ export default function ValidacaoIndustrializacao() {
         allowEditValidated
         saving={viewSaving}
         onSaveCampos={handleSaveCamposView}
-        onEditTransbordo={handleEditTransbordoFromView}
+        onEditTransbordo={
+          viewValidacao?.tipo === "expedicao"
+            ? undefined
+            : handleEditTransbordoFromView
+        }
       />
 
       {isValidacaoIndEntrada(editValidacao) ? (

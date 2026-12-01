@@ -8,10 +8,20 @@ import { PACKAGING_TYPES } from '@industrializacao/lib/packagingTypes';
 import { fmtNumber } from '@/i18n/formatters';
 import { translatePackagingType } from '@/i18n/domainMaps';
 
-export default function DestinationBlock({ dest, idx, total, originsVolume, productDensity, onUpdate, onRemove }) {
+export default function DestinationBlock({
+  dest,
+  idx,
+  total,
+  originsVolume,
+  productDensity,
+  onUpdate,
+  onRemove,
+  lockedType = null,
+}) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const isSingle = total === 1;
+  const effectiveType = lockedType || dest.type;
   const effectiveVolume = isSingle ? Math.round(originsVolume) : Math.round(parseFloat(dest.volume) || 0);
   const mass = Math.round(effectiveVolume * productDensity);
   const grossWeight = mass + (parseFloat(dest.tare) || 0);
@@ -29,15 +39,27 @@ export default function DestinationBlock({ dest, idx, total, originsVolume, prod
       <div className="grid grid-cols-3 gap-3">
         <div>
           <FieldLabel>{t('transfer.destination.type')}</FieldLabel>
-          <Select value={dest.type} onValueChange={v => onUpdate(idx, 'type', v)}>
-            <SelectTrigger className="text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="Transbordo">{t('transfer.destination.transfer')}</SelectItem>
-              <SelectItem value="Expedição">{t('transfer.destination.shipping')}</SelectItem>
-            </SelectContent>
-          </Select>
+          {lockedType ? (
+            <Input
+              value={
+                lockedType === 'Expedição'
+                  ? t('transfer.destination.shipping')
+                  : t('transfer.destination.transfer')
+              }
+              readOnly
+              className="bg-muted/50 text-sm"
+            />
+          ) : (
+            <Select value={dest.type} onValueChange={v => onUpdate(idx, 'type', v)}>
+              <SelectTrigger className="text-sm"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Transbordo">{t('transfer.destination.transfer')}</SelectItem>
+                <SelectItem value="Expedição">{t('transfer.destination.shipping')}</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
         </div>
-        {dest.type === 'Transbordo' ? (
+        {effectiveType === 'Transbordo' ? (
           <>
             <div>
               <FieldLabel>{t('transfer.destination.plateNumber')}</FieldLabel>
@@ -62,7 +84,7 @@ export default function DestinationBlock({ dest, idx, total, originsVolume, prod
         )}
       </div>
 
-      <div className={`grid gap-3 mt-3 ${dest.type === 'Transbordo' ? 'grid-cols-3' : 'grid-cols-2'}`}>
+      <div className={`grid gap-3 mt-3 ${effectiveType === 'Transbordo' ? 'grid-cols-3' : 'grid-cols-2'}`}>
         <div>
           <FieldLabel>{t('production.packaging.volume')} {isSingle ? t('transfer.destination.volumeAuto') : ''}</FieldLabel>
           <Input
@@ -78,7 +100,7 @@ export default function DestinationBlock({ dest, idx, total, originsVolume, prod
           <FieldLabel>{t('common.mass')} (kg) {t('transfer.destination.massAuto')}</FieldLabel>
           <Input value={fmt0(mass)} readOnly className="bg-muted/50 text-sm" />
         </div>
-        {dest.type === 'Transbordo' && (
+        {effectiveType === 'Transbordo' && (
           <div>
             <FieldLabel>{t('transfer.destination.packagingType')}</FieldLabel>
             <Select value={dest.packaging_type} onValueChange={v => onUpdate(idx, 'packaging_type', v)}>
@@ -91,7 +113,7 @@ export default function DestinationBlock({ dest, idx, total, originsVolume, prod
         )}
       </div>
 
-      {dest.type === 'Transbordo' ? (
+      {effectiveType === 'Transbordo' ? (
         <div className="grid grid-cols-5 gap-3 mt-3">
           <div>
             <FieldLabel>{t('transfer.destination.seals')}</FieldLabel>

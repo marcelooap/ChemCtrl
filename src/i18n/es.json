@@ -4474,7 +4474,14 @@
       "viewTank": "Visualizar",
       "viewDialog": {
         "title": "Detalles del Tanque",
-        "details": "Datos del Tanque"
+        "details": "Datos del Tanque",
+        "origins": "Orígenes del saldo",
+        "originsStock": "Orígenes — Stock MP",
+        "originsProduction": "Orígenes — Producciones",
+        "originsTotal": "Total",
+        "noOrigins": "No se encontraron orígenes para el saldo actual.",
+        "originStockRow": "Reg. {{id}}",
+        "originProductionRow": "{{op}}"
       },
       "overviewTitle": "Visión General — Silos por Cliente",
       "tankCount": "{{count}} tanque(s) · {{volume}} L",

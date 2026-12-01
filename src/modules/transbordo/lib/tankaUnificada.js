@@ -158,97 +158,112 @@ export function computeIndTankState(tankName, stockEntries = [], containers = []
     return matches(c.container_number);
   });
 
-  if (tankContainers.length > 0) {
-    let latestDate = 0;
-    let produto = "";
-    let cliente = "";
-    let lote = "";
-    let densidade = 0;
-
-    // Produto vigente = container No Pátio mais recente.
-    for (const c of tankContainers) {
-      const d = new Date(c.created_date || c.created_at || 0).getTime();
-      if (d >= latestDate) {
-        latestDate = d;
-        const productName = cleanText(c.product);
-        const clientName = cleanText(c.client);
-        const lotName = cleanText(c.lot);
-        if (productName) produto = productName;
-        if (clientName) cliente = clientName;
-        if (lotName) lote = lotName;
-        const dens = containerDensity(c);
-        if (dens > 0) densidade = dens;
-      }
-    }
-
-    const produtoKey = normName(produto);
-    let volume = 0;
-    const lotes = [];
-
-    // Soma apenas o mesmo produto; produto diferente substitui (não acumula).
-    for (const c of tankContainers) {
-      const itemVolume = Number(c.volume) || 0;
-      if (!(itemVolume > 0)) continue;
-      if (produtoKey && normName(c.product) !== produtoKey) continue;
-      volume += itemVolume;
-      lotes.push({
-        lote: cleanText(c.lot) || "—",
-        volume: roundVolume(itemVolume),
-        produto: cleanText(c.product),
-        data_envase: c.created_date || c.created_at || null,
-        operadores: c.operator ? [cleanText(c.operator)] : [],
-      });
-    }
-
-    return {
-      volume: roundVolume(volume),
-      produto,
-      cliente,
-      lote,
-      densidade: densidade > 0 ? densidade : "",
-      lotes,
-      source: "ind_container",
-    };
-  }
-
-  let volume = 0;
   let latestDate = 0;
   let produto = "";
   let cliente = "";
   let lote = "";
   let densidade = 0;
 
-  for (const s of stockEntries || []) {
-    if (!s?.tank_storage) continue;
-    const entries = parseArr(s.tank_entries);
-    if (entries.length) {
-      for (const te of entries) {
-        if (!matches(te.tank_name) || !te.volume) continue;
-        volume += Number(te.volume) || 0;
+  // Produto vigente = container No Pátio mais recente.
+  for (const c of tankContainers) {
+    const d = new Date(c.created_date || c.created_at || 0).getTime();
+    if (d >= latestDate && (c.product || c.lot)) {
+      latestDate = d;
+      const productName = cleanText(c.product);
+      const clientName = cleanText(c.client);
+      const lotName = cleanText(c.lot);
+      if (productName) produto = productName;
+      if (clientName) cliente = clientName;
+      if (lotName) lote = lotName;
+      const dens = containerDensity(c);
+      if (dens > 0) densidade = dens;
+    }
+  }
+
+  // Fallback de metadados pelo estoque MP.
+  if (!produto) {
+    for (const s of stockEntries || []) {
+      if (!s?.tank_storage) continue;
+      const entries = parseArr(s.tank_entries);
+      const consider = (vol) => {
+        if (!(Number(vol) > 0)) return;
         const d = new Date(s.created_date || s.entry_date || 0).getTime();
-        if (d >= latestDate) {
-          latestDate = d;
-          if (s.mp_name) produto = s.mp_name;
-          if (s.client) cliente = s.client;
-          if (s.lot) lote = s.lot;
-          const dens = parseDensity(s.density ?? s.densidade);
-          if (dens > 0) densidade = dens;
-        }
-      }
-    } else if (matches(s.tank_name) && s.tank_volume) {
-      volume += Number(s.tank_volume) || 0;
-      const d = new Date(s.created_date || s.entry_date || 0).getTime();
-      if (d >= latestDate) {
+        if (d < latestDate) return;
         latestDate = d;
         if (s.mp_name) produto = s.mp_name;
         if (s.client) cliente = s.client;
         if (s.lot) lote = s.lot;
         const dens = parseDensity(s.density ?? s.densidade);
         if (dens > 0) densidade = dens;
+      };
+      if (entries.length) {
+        for (const te of entries) {
+          if (!matches(te.tank_name)) continue;
+          consider(te.volume);
+        }
+      } else if (matches(s.tank_name)) {
+        consider(s.tank_volume);
       }
     }
   }
 
+  const produtoKey = normName(produto);
+  let containerVolume = 0;
+  const lotes = [];
+
+  for (const c of tankContainers) {
+    const itemVolume = Number(c.volume) || 0;
+    if (!(itemVolume > 0)) continue;
+    if (produtoKey && normName(c.product) !== produtoKey) continue;
+    containerVolume += itemVolume;
+    lotes.push({
+      lote: cleanText(c.lot) || "—",
+      volume: roundVolume(itemVolume),
+      produto: cleanText(c.product),
+      data_envase: c.created_date || c.created_at || null,
+      operadores: c.operator ? [cleanText(c.operator)] : [],
+    });
+  }
+
+  // Estoque MP do mesmo produto — prioridade quando existir (corrige Container legado inflado).
+  let stockVolume = 0;
+  const stockLotes = [];
+  for (const s of stockEntries || []) {
+    const balance = Number(s.current_stock);
+    if (Number.isFinite(balance) && balance <= 0.001) continue;
+    if (!s?.tank_storage) continue;
+    if (produtoKey && normName(s.mp_name) !== produtoKey) continue;
+    const entries = parseArr(s.tank_entries);
+    if (entries.length) {
+      for (const te of entries) {
+        if (!matches(te.tank_name) || !te.volume) continue;
+        const itemVolume = Number(te.volume) || 0;
+        if (!(itemVolume > 0)) continue;
+        stockVolume += itemVolume;
+        stockLotes.push({
+          lote: cleanText(s.lot) || "—",
+          volume: roundVolume(itemVolume),
+          produto: cleanText(s.mp_name),
+          data_envase: s.created_date || s.entry_date || null,
+          operadores: [],
+        });
+      }
+    } else if (matches(s.tank_name) && s.tank_volume) {
+      const itemVolume = Number(s.tank_volume) || 0;
+      if (!(itemVolume > 0)) continue;
+      stockVolume += itemVolume;
+      stockLotes.push({
+        lote: cleanText(s.lot) || "—",
+        volume: roundVolume(itemVolume),
+        produto: cleanText(s.mp_name),
+        data_envase: s.created_date || s.entry_date || null,
+        operadores: [],
+      });
+    }
+  }
+
+  const useStock = stockVolume > 0;
+  const volume = useStock ? stockVolume : containerVolume;
   if (volume <= 0) return { ...EMPTY_IND_STATE };
 
   return {
@@ -257,16 +272,8 @@ export function computeIndTankState(tankName, stockEntries = [], containers = []
     cliente,
     lote,
     densidade: densidade > 0 ? densidade : "",
-    lotes: [
-      {
-        lote: lote || "—",
-        volume: roundVolume(volume),
-        produto,
-        data_envase: null,
-        operadores: [],
-      },
-    ],
-    source: "ind_stock",
+    lotes: useStock ? stockLotes : lotes,
+    source: useStock ? "ind_stock" : "ind_container",
   };
 }
 

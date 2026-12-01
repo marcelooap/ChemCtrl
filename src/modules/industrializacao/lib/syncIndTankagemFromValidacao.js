@@ -315,10 +315,13 @@ export async function syncIndContainersFromMpTankEntries({
     created += result.created;
   }
 
-  // Top-up: estoque MP total na tanka não pode ficar maior que o container.
+  // Top-up: estoque MP do MESMO produto não pode ficar maior que o container.
   const stockByTank = new Map();
   for (const stock of allStockEntries || []) {
+    const balance = Number(stock.current_stock);
+    if (Number.isFinite(balance) && balance <= 0.001) continue;
     if (!stock?.tank_storage) continue;
+    if (produtoNome && !sameProduct(stock.mp_name, produtoNome)) continue;
     const entries = Array.isArray(stock.tank_entries)
       ? stock.tank_entries
       : typeof stock.tank_entries === "string"
@@ -340,7 +343,6 @@ export async function syncIndContainersFromMpTankEntries({
   }
 
   for (const [tankaCodigo, stockVol] of stockByTank) {
-    // Compara só com containers do mesmo produto (quando conhecido).
     const containerVol = roundVolume(
       findPatioTankContainers(containers, tankaCodigo)
         .filter(
