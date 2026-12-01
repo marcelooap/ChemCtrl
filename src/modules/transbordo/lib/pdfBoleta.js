@@ -1,5 +1,12 @@
 import { jsPDF } from "jspdf";
-import { formatNum, formatVolume } from "@transbordo/lib/format";
+import {
+  formatNum,
+  formatVolume,
+  parseDensidade,
+  roundMass,
+  roundVolume,
+  massaKgFromLitrosOperacionais,
+} from "@transbordo/lib/format";
 
 const BLUE_DARK = [28, 53, 91];
 const BLUE_MID = [37, 99, 195];
@@ -35,6 +42,42 @@ function fmtVolume(n) {
 }
 
 /**
+ * Volume/pesos da boleta. Preferência da composição evita imprimir massa (kg)
+ * como litros quando o campo `volume` do cadastro ficou corrompido.
+ */
+function resolveBoletaMetrics(vasilhame) {
+  const composicao = Array.isArray(vasilhame?.composicao)
+    ? vasilhame.composicao
+    : [];
+  const compVol = roundVolume(
+    composicao.reduce((s, c) => s + (Number(c.quantidade_l) || 0), 0)
+  );
+  const compKg = roundMass(
+    composicao.reduce((s, c) => s + (Number(c.quantidade_kg) || 0), 0)
+  );
+  const storedVol = roundVolume(vasilhame?.volume || 0);
+  const volume =
+    compVol > 0 && (storedVol <= 0 || Math.abs(storedVol - compVol) > 0.01)
+      ? compVol
+      : storedVol;
+
+  const dens = parseDensidade(vasilhame?.densidade);
+  const massaPreferida =
+    compKg || roundMass(vasilhame?.peso_liquido || 0);
+  const pesoLiquido =
+    dens > 0 && volume > 0
+      ? massaKgFromLitrosOperacionais(volume, dens, massaPreferida)
+      : massaPreferida;
+  const tara = roundMass(vasilhame?.tara || 0);
+  const pesoBruto =
+    pesoLiquido > 0
+      ? roundMass(tara + pesoLiquido)
+      : roundMass(vasilhame?.peso_bruto || tara);
+
+  return { volume, pesoLiquido, pesoBruto, tara };
+}
+
+/**
  * Desenha uma boleta de envase (A4 paisagem, duas vias) na página atual do doc.
  * Layout idêntico ao relatório de boleta do ChemCtrl (`generateBoletaPDF`).
  */
@@ -54,10 +97,8 @@ export function drawBoletaPage(doc, vasilhame) {
   const envaseDate = fmtDate(
     vasilhame.created_at || vasilhame.created_date || vasilhame.data_saida
   );
-  const tara = vasilhame.tara;
-  const netWeight = vasilhame.peso_liquido;
-  const grossWeight = vasilhame.peso_bruto;
-  const volume = vasilhame.volume;
+  const { volume, pesoLiquido: netWeight, pesoBruto: grossWeight, tara } =
+    resolveBoletaMetrics(vasilhame);
 
   function drawSide(offsetX) {
     const bM = offsetX + 8;

@@ -53,6 +53,7 @@ import {
   repairComposicaoKgFromDensidadePatch,
   healSaidaVolumesFromVasilhames,
   resolveVasilhameOperacionalPar,
+  resolveVasilhameDisplayMetrics,
   resolveFracionadoFromTransbordos,
   resolveVasilhameLoteDatas,
   applyLoteDatasToComposicao,
@@ -207,53 +208,15 @@ function renderVolumeQuantidadeCells(
     entradas,
     transbordos,
   });
-  const operacional = resolveVasilhameOperacionalPar(vasilhame, {
+  const metrics = resolveVasilhameDisplayMetrics(vasilhame, {
     transbordos,
     densidade: densOperacional || vasilhame?.densidade,
   });
-  const dens = densOperacional || operacional.densidade || vasilhame?.densidade;
-  const densN = parseDensidade(dens);
-  const storedVol = roundVolume(vasilhame?.volume || 0);
-  let volOp = Number(operacional.volume) || 0;
-  // Prefere a soma da composição do próprio tanque. Rebuild por placa pode
-  // agregar destinos de outros registros com a mesma placa (ex.: RETORNO IND.).
-  const compSum = roundVolume(
-    (Array.isArray(vasilhame?.composicao) ? vasilhame.composicao : []).reduce(
-      (s, c) => s + (Number(c.quantidade_l) || 0),
-      0
-    )
-  );
-  const compKg = roundMass(
-    (Array.isArray(vasilhame?.composicao) ? vasilhame.composicao : []).reduce(
-      (s, c) => s + (Number(c.quantidade_kg) || 0),
-      0
-    )
-  );
-  if (compSum > 0 && (volOp <= 0 || Math.abs(volOp - compSum) > 0.01)) {
-    volOp = compSum;
-  } else if (
-    storedVol > 0 &&
-    volOp > 0 &&
-    Math.abs(volOp - storedVol) > 0.01 &&
-    Math.abs(volOp - storedVol) <= 1.001 &&
-    (compSum <= 0 || Math.abs(compSum - storedVol) <= 0.5)
-  ) {
-    volOp = storedVol;
-  }
-  const massaOp =
-    densN > 0 && volOp > 0
-      ? massaKgFromLitrosOperacionais(
-          volOp,
-          densN,
-          compKg || Number(operacional.massa) || Number(vasilhame?.peso_liquido) || 0
-        )
-      : compKg > 0
-        ? compKg
-        : Number(operacional.massa) || 0;
+  const dens = densOperacional || metrics.densidade || vasilhame?.densidade;
   const vDisplay = {
     ...vasilhame,
-    volume: volOp,
-    peso_liquido: massaOp,
+    volume: metrics.volume,
+    peso_liquido: metrics.massa,
   };
 
   // Fracionado é o destino parcial do tanque (TB), mesmo com mais de um lote na composição.

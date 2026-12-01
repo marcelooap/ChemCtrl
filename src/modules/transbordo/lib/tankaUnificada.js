@@ -159,26 +159,16 @@ export function computeIndTankState(tankName, stockEntries = [], containers = []
   });
 
   if (tankContainers.length > 0) {
-    let volume = 0;
     let latestDate = 0;
     let produto = "";
     let cliente = "";
     let lote = "";
     let densidade = 0;
-    const produtos = [];
-    const lotes = [];
 
-    const rememberProduto = (value) => {
-      const name = cleanText(value);
-      if (name && !produtos.includes(name)) produtos.push(name);
-    };
-
+    // Produto vigente = container No Pátio mais recente.
     for (const c of tankContainers) {
-      const itemVolume = Number(c.volume) || 0;
-      volume += itemVolume;
       const d = new Date(c.created_date || c.created_at || 0).getTime();
-      const isLatest = d >= latestDate;
-      if (isLatest) {
+      if (d >= latestDate) {
         latestDate = d;
         const productName = cleanText(c.product);
         const clientName = cleanText(c.client);
@@ -189,19 +179,26 @@ export function computeIndTankState(tankName, stockEntries = [], containers = []
         const dens = containerDensity(c);
         if (dens > 0) densidade = dens;
       }
-      rememberProduto(c.product);
-      if (itemVolume > 0) {
-        lotes.push({
-          lote: cleanText(c.lot) || "—",
-          volume: roundVolume(itemVolume),
-          produto: cleanText(c.product),
-          data_envase: c.created_date || c.created_at || null,
-          operadores: c.operator ? [cleanText(c.operator)] : [],
-        });
-      }
     }
 
-    if (produtos.length > 1) produto = produtos.join(", ");
+    const produtoKey = normName(produto);
+    let volume = 0;
+    const lotes = [];
+
+    // Soma apenas o mesmo produto; produto diferente substitui (não acumula).
+    for (const c of tankContainers) {
+      const itemVolume = Number(c.volume) || 0;
+      if (!(itemVolume > 0)) continue;
+      if (produtoKey && normName(c.product) !== produtoKey) continue;
+      volume += itemVolume;
+      lotes.push({
+        lote: cleanText(c.lot) || "—",
+        volume: roundVolume(itemVolume),
+        produto: cleanText(c.product),
+        data_envase: c.created_date || c.created_at || null,
+        operadores: c.operator ? [cleanText(c.operator)] : [],
+      });
+    }
 
     return {
       volume: roundVolume(volume),

@@ -34,6 +34,7 @@ import {
   finalizeProductionAfterEnvase,
 } from '@industrializacao/lib/envaseCompletion';
 import { useSubmitGuard } from '@industrializacao/hooks/useSubmitGuard';
+import { normProdutoKey } from '@transbordo/lib/cadastroProdutosCentral';
 
 const supabase = createSupabaseEntities();
 
@@ -67,10 +68,51 @@ const newContainer = (preferredType, opVolume) => {
 
 const isTankagemType = (type) => type === 'Tankagem';
 const isContentorType = (type) => type === 'Contentor';
+const isTankContainerType = (type) => String(type || '').toLowerCase().includes('tank');
+
+const normTankKey = (value) =>
+  String(value || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toUpperCase();
+
+const sameTankProduct = (a, b) => {
+  const left = normProdutoKey(a);
+  const right = normProdutoKey(b);
+  return Boolean(left && right && left === right);
+};
 
 const parsePackageQty = (value) => {
   const qty = parseInt(value, 10);
   return Number.isFinite(qty) && qty >= 1 ? qty : 0;
+};
+
+/**
+ * Ao envasar produto diferente na mesma tanka, zera o volume do produto anterior
+ * (substitui). Mantém o registro histórico com volume 0.
+ */
+const clearDifferentProductPatioVolumes = async (list, tankaName, product) => {
+  if (!tankaName || !product) return list;
+  const tankKey = normTankKey(tankaName);
+  const next = [...(list || [])];
+  for (let i = 0; i < next.length; i += 1) {
+    const c = next[i];
+    if (!isTankContainerType(c.type)) continue;
+    if (c.status !== 'No Pátio') continue;
+    if (normTankKey(c.container_number) !== tankKey) continue;
+    if (!(Number(c.volume) > 0)) continue;
+    if (sameTankProduct(c.product, product)) continue;
+    const tare = parseFloat(c.tare) || 0;
+    const updates = {
+      volume: 0,
+      net_weight: 0,
+      gross_weight: tare,
+      is_fractional: false,
+    };
+    await supabase.Container.update(c.id, updates);
+    next[i] = { ...c, ...updates };
+  }
+  return next;
 };
 
 export default function EnvaseDialog({ open, onOpenChange, production, recipe: recipeProp, onSave }) {
@@ -410,7 +452,7 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       return;
     }
 
-    const existing = await supabase.Container.list('-created_date', 500);
+    let existing = await supabase.Container.list('-created_date', 500);
     const maxRegId = existing.reduce((max, c) => Math.max(max, c.registration_id || 0), 0);
     let nextRegId = maxRegId + 1;
 
@@ -446,6 +488,15 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
         });
         nextRegId += 1;
         continue;
+      }
+
+      // Tankagem: produto diferente na mesma tanka substitui (não soma).
+      if (isTankagemType(payload.type) && payload.number) {
+        existing = await clearDifferentProductPatioVolumes(
+          existing,
+          payload.number,
+          production.product,
+        );
       }
 
       const vol = parseFloat(payload.volume) || 0;

@@ -1514,6 +1514,73 @@ export function resolveVasilhameOperacionalPar(vasilhame, opts = {}) {
   };
 }
 
+/**
+ * Volume/massa para listagem, detalhe e boleta.
+ * Preferência: composição do próprio tanque → par operacional (destinos/OP) →
+ * campo persistido. Evita imprimir massa (kg) rotulada como litros quando o
+ * cadastro ficou corrompido (ex.: volume=6125 com composição=4900 L).
+ *
+ * @param {object} vasilhame
+ * @param {{ transbordos?: array, densidade?: number|string }} [opts]
+ * @returns {{ volume: number, massa: number, densidade: number }}
+ */
+export function resolveVasilhameDisplayMetrics(vasilhame, opts = {}) {
+  if (!vasilhame) {
+    return { volume: 0, massa: 0, densidade: 0 };
+  }
+
+  const densHint = opts.densidade || vasilhame.densidade;
+  const operacional = resolveVasilhameOperacionalPar(vasilhame, {
+    transbordos: opts.transbordos || [],
+    densidade: densHint,
+  });
+  const dens =
+    parseDensidade(densHint) ||
+    parseDensidade(operacional.densidade) ||
+    parseDensidade(vasilhame.densidade);
+
+  const storedVol = roundVolume(vasilhame.volume || 0);
+  let volOp = roundVolume(operacional.volume || 0);
+  const composicao = Array.isArray(vasilhame.composicao)
+    ? vasilhame.composicao
+    : [];
+  const compSum = roundVolume(
+    composicao.reduce((s, c) => s + (Number(c.quantidade_l) || 0), 0)
+  );
+  const compKg = roundMass(
+    composicao.reduce((s, c) => s + (Number(c.quantidade_kg) || 0), 0)
+  );
+
+  // Composição do próprio registro vence divergência material do campo/OP.
+  if (compSum > 0 && (volOp <= 0 || Math.abs(volOp - compSum) > 0.01)) {
+    volOp = compSum;
+  } else if (
+    storedVol > 0 &&
+    volOp > 0 &&
+    Math.abs(volOp - storedVol) > 0.01 &&
+    Math.abs(volOp - storedVol) <= 1.001 &&
+    (compSum <= 0 || Math.abs(compSum - storedVol) <= 0.5)
+  ) {
+    // Off-by-one residual: mantém o volume declarado no cadastro.
+    volOp = storedVol;
+  }
+
+  const massaPreferida =
+    compKg ||
+    roundMass(operacional.massa || 0) ||
+    roundMass(vasilhame.peso_liquido || 0);
+  const massa =
+    dens > 0 && volOp > 0
+      ? massaKgFromLitrosOperacionais(volOp, dens, massaPreferida)
+      : massaPreferida;
+
+  return {
+    volume: volOp,
+    massa,
+    densidade: dens,
+  };
+}
+
 /** Edição do lote na tela de vasilhames. O reparo FIFO não pode desfazer esse nome. */
 export function composicaoTemLoteManual(composicao) {
   return (composicao || []).some((entry) => entry?.lote_manual);

@@ -14,7 +14,6 @@ import {
   formatMass,
   parseDensidade,
   roundMass,
-  resolveVolumeMassaOperacional,
 } from "@transbordo/lib/format";
 import { generateBoletaPDF } from "@transbordo/lib/pdfBoleta";
 import { generateRelatorioFiscalPDF } from "@transbordo/lib/pdfFiscal";
@@ -26,6 +25,7 @@ import {
   LOTE_APORTE_ANTERIOR,
   repairVolumeFromDestinosPatch,
   resolveFracionadoFromTransbordos,
+  resolveVasilhameDisplayMetrics,
 } from "@transbordo/lib/vasilhameComposicao";
 import { isDestinoEmbalagemUnitaria, isVasilhameLegadoEmbalado } from "@transbordo/lib/tiposEmbalagem";
 import { entities } from "@transbordo/services/entities";
@@ -224,34 +224,33 @@ const formatDate = (d) => {
         linkedItems: collectConvencionalItemsForVasilhame(saidas, aligned.id),
         transbordos,
       });
-      const resolved = resolveVolumeMassaOperacional({
-        volume: Number(base.volume) || 0,
-        massa: Number(base.peso_liquido) || 0,
+      // Mesma fonte da grade: composição/OP prevalecem sobre volume persistido
+      // corrompido (massa gravada como litros) — boleta e fiscal usam este payload.
+      const metrics = resolveVasilhameDisplayMetrics(base, {
+        transbordos,
         densidade: base.densidade,
       });
-      const dens = parseDensidade(base.densidade);
+      const dens = parseDensidade(metrics.densidade || base.densidade);
       const isLiquidoGranel =
         !isDestinoEmbalagemUnitaria(base.tipo || vasilhame.tipo) &&
         !isVasilhameLegadoEmbalado(base.tipo || vasilhame.tipo);
-      const pesoLiquido =
-        isLiquidoGranel && dens > 0 && resolved.volume > 0
-          ? roundMass(resolved.volume * dens)
-          : resolved.massa;
+      const pesoLiquido = metrics.massa;
       const composicao =
         isLiquidoGranel && dens > 0 && Array.isArray(base.composicao)
           ? alignComposicaoKgToDensidade(
               base.composicao,
               dens,
-              resolved.volume
+              metrics.volume
             )
           : base.composicao;
       const tara = Number(base.tara ?? vasilhame.tara) || 0;
       return {
         ...base,
-        volume: resolved.volume,
+        volume: metrics.volume,
         composicao,
         peso_liquido: pesoLiquido,
         peso_bruto: roundMass(tara + pesoLiquido),
+        fracionado: resolveFracionadoFromTransbordos(base, transbordos),
       };
     }, [vasilhame, saidas, transbordos]);
 

@@ -159,6 +159,11 @@ export default function Vasilhames() {
     const isFractionalKeyword = Boolean(qRaw && fractionalKeywords.has(qRaw));
 
     return containers.filter((c) => {
+      // Tankagem sem OP (ex.: glacial via sync/estoque) fica só na Tankagem.
+      // Envase de PA com OP (ex.: ACE 75) continua listado em Vasilhames.
+      const isTank = String(c.type || '').toLowerCase().includes('tank');
+      if (isTank && !String(c.op_number || '').trim()) return false;
+
       let matchSearch;
       if (!q) {
         matchSearch = true;

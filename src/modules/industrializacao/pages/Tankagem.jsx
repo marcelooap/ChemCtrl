@@ -209,17 +209,29 @@ export default function Tankagem() {
 
       const tankName = tank.name || tank.nome || '';
       if (tankContainers.length > 0) {
-        let volume = 0;
         let latestLot = tank.lot || '';
         let latestDate = 0;
         let latestProduct = tank.product || tank.produto_nome || '';
-        const products = new Set();
 
+        // Produto vigente = registro mais recente No Pátio.
         tankContainers.forEach(c => {
-          if (c.volume) volume += c.volume;
-          if (c.product) products.add(c.product);
           const d = new Date(c.created_date || 0).getTime();
-          if (d > latestDate) { latestDate = d; latestLot = c.lot || latestLot; latestProduct = c.product || latestProduct; }
+          if (d > latestDate) {
+            latestDate = d;
+            latestLot = c.lot || latestLot;
+            latestProduct = c.product || latestProduct;
+          }
+        });
+
+        // Soma só o mesmo produto; produto diferente substitui (não acumula).
+        const latestKey = normProdutoKey(latestProduct);
+        let volume = 0;
+        const products = new Set();
+        tankContainers.forEach(c => {
+          if (!c.volume) return;
+          if (latestKey && normProdutoKey(c.product) !== latestKey) return;
+          volume += c.volume;
+          if (c.product) products.add(c.product);
         });
 
         return {
@@ -234,10 +246,8 @@ export default function Tankagem() {
         };
       }
 
-      let volume = 0;
       let latestLot = tank.lot || '';
       let latestDate = 0;
-      const products = new Set();
       let latestProduct = tank.product || tank.produto_nome || '';
 
       stockEntries.forEach(s => {
@@ -246,18 +256,43 @@ export default function Tankagem() {
         if (entries.length) {
           entries.forEach(te => {
             if (te.tank_name === tankName && te.volume) {
+              const d = new Date(s.created_date || s.entry_date || 0).getTime();
+              if (d > latestDate) {
+                latestDate = d;
+                latestLot = s.lot || latestLot;
+                latestProduct = s.mp_name || latestProduct;
+              }
+            }
+          });
+        }
+        if (!entries.length && s.tank_name === tankName && s.tank_volume) {
+          const d = new Date(s.created_date || s.entry_date || 0).getTime();
+          if (d > latestDate) {
+            latestDate = d;
+            latestLot = s.lot || latestLot;
+            latestProduct = s.mp_name || latestProduct;
+          }
+        }
+      });
+
+      const latestKey = normProdutoKey(latestProduct);
+      let volume = 0;
+      const products = new Set();
+      stockEntries.forEach(s => {
+        if (!s.tank_storage) return;
+        if (latestKey && normProdutoKey(s.mp_name) !== latestKey) return;
+        const entries = parseArr(s.tank_entries);
+        if (entries.length) {
+          entries.forEach(te => {
+            if (te.tank_name === tankName && te.volume) {
               volume += te.volume;
               if (s.mp_name) products.add(s.mp_name);
-              const d = new Date(s.created_date || s.entry_date || 0).getTime();
-              if (d > latestDate) { latestDate = d; latestLot = s.lot || latestLot; latestProduct = s.mp_name || latestProduct; }
             }
           });
         }
         if (!entries.length && s.tank_name === tankName && s.tank_volume) {
           volume += s.tank_volume;
           if (s.mp_name) products.add(s.mp_name);
-          const d = new Date(s.created_date || s.entry_date || 0).getTime();
-          if (d > latestDate) { latestDate = d; latestLot = s.lot || latestLot; latestProduct = s.mp_name || latestProduct; }
         }
       });
 

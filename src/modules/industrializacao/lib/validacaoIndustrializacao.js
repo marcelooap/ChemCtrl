@@ -580,7 +580,7 @@ export async function efetivarValidacaoIndustrializacao({ id, validadoPor = null
         await createEntradaFromMpRows(mpRows);
       }
 
-      // Atualiza Containers Ind — soma ao volume já existente (nunca sobrescreve).
+      // Atualiza Containers Ind — soma se mesmo produto; substitui se produto diferente.
       await applyTankagemDestinosToIndContainers(
         persisted?.transbordoPayload || transbordoPayload,
         {

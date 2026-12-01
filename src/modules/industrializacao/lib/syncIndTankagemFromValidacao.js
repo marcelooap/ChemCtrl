@@ -2,8 +2,8 @@
  * Ao validar ordem Ind com destino Tankagem, atualiza os Containers
  * "No Pátio" que a tela Tankagem da Industrialização usa como fonte de volume.
  *
- * Volume anterior em estoque MP (tank_entries) é migrado/somado — nunca
- * sobrescrito pelo volume só desta ordem.
+ * Mesmo produto: soma ao volume existente.
+ * Produto diferente: substitui o volume (não acumula produto anterior).
  */
 import { base44 } from "@industrializacao/api/base44Client";
 import { computeIndTankState } from "@transbordo/lib/tankaUnificada";
@@ -14,6 +14,7 @@ import {
 } from "@transbordo/lib/format";
 import { round3 } from "@industrializacao/lib/mpStockForm";
 import { zeroOutTankaStock } from "@industrializacao/lib/tankUtils";
+import { normProdutoKey } from "@transbordo/lib/cadastroProdutosCentral";
 
 function asObject(value) {
   if (value == null) return null;
@@ -48,6 +49,13 @@ function isNoPatio(status) {
   return folded === "NO PATIO";
 }
 
+function sameProduct(a, b) {
+  const left = normProdutoKey(a);
+  const right = normProdutoKey(b);
+  if (!left || !right) return false;
+  return left === right;
+}
+
 /** Containers de tankagem No Pátio com o mesmo número/nome da tanka. */
 export function findPatioTankContainers(list, tankaCodigo) {
   const key = normKey(tankaCodigo);
@@ -58,6 +66,35 @@ export function findPatioTankContainers(list, tankaCodigo) {
       isNoPatio(c.status) &&
       normKey(c.container_number) === key
   );
+}
+
+/**
+ * Zera volume de containers No Pátio da tanka com produto diferente.
+ * Mantém o histórico, mas evita acumular produto antigo no ocupado.
+ */
+async function clearDifferentProductPatioVolumes(
+  containers,
+  tankaCodigo,
+  produtoNome
+) {
+  if (!produtoNome) return containers;
+  let next = containers;
+  for (const c of findPatioTankContainers(containers, tankaCodigo)) {
+    if (!(Number(c.volume) > 0)) continue;
+    if (sameProduct(c.product, produtoNome)) continue;
+    const tare = Number(c.tare) || 0;
+    const updates = {
+      volume: 0,
+      net_weight: 0,
+      gross_weight: tare,
+      is_fractional: false,
+    };
+    await base44.entities.Container.update(c.id, updates);
+    next = next.map((row) =>
+      row.id === c.id ? { ...row, ...updates } : row
+    );
+  }
+  return next;
 }
 
 function nextRegistrationId(containers) {
@@ -141,7 +178,18 @@ async function addVolumeToPatioTank(
     return { containers, updated: 0, created: 0, maxRegId: maxRegIdRef.value };
   }
 
-  const matches = findPatioTankContainers(containers, tankaCodigo);
+  let workingContainers = containers;
+  if (produtoNome && delta > 0) {
+    workingContainers = await clearDifferentProductPatioVolumes(
+      workingContainers,
+      tankaCodigo,
+      produtoNome
+    );
+  }
+
+  const matches = findPatioTankContainers(workingContainers, tankaCodigo).filter(
+    (c) => !produtoNome || !c.product || sameProduct(c.product, produtoNome)
+  );
   let existing = matches[0] || null;
 
   if (existing?.id) {
@@ -155,7 +203,12 @@ async function addVolumeToPatioTank(
     } catch {
       /* lista */
     }
-    const newVolume = roundVolume(Math.max(0, currentVol + delta));
+    const isSame =
+      !produtoNome || !existing.product || sameProduct(existing.product, produtoNome);
+    // Mesmo produto: soma. Produto diferente: substitui (só em acréscimo).
+    const newVolume = roundVolume(
+      Math.max(0, isSame || delta < 0 ? currentVol + delta : delta)
+    );
     const tare = Number(existing.tare) || 0;
     const netWeight =
       dens > 0
@@ -169,17 +222,17 @@ async function addVolumeToPatioTank(
       type: existing.type || "Tankagem",
     };
     if (lote) updates.lot = lote;
-    if (!existing.product && produtoNome) updates.product = produtoNome;
-    if (!existing.client && clienteNome) updates.client = clienteNome;
+    if (produtoNome) updates.product = produtoNome;
+    if (clienteNome) updates.client = clienteNome;
     await base44.entities.Container.update(existing.id, updates);
-    const nextList = containers.map((c) =>
+    const nextList = workingContainers.map((c) =>
       c.id === existing.id ? { ...c, ...updates } : c
     );
     return { containers: nextList, updated: 1, created: 0, maxRegId: maxRegIdRef.value };
   }
 
   if (!(delta > 0)) {
-    return { containers, updated: 0, created: 0, maxRegId: maxRegIdRef.value };
+    return { containers: workingContainers, updated: 0, created: 0, maxRegId: maxRegIdRef.value };
   }
 
   maxRegIdRef.value += 1;
@@ -206,7 +259,7 @@ async function addVolumeToPatioTank(
     is_fractional: false,
   });
   return {
-    containers: createdRow ? [...containers, createdRow] : containers,
+    containers: createdRow ? [...workingContainers, createdRow] : workingContainers,
     updated: 0,
     created: createdRow ? 1 : 0,
     maxRegId: maxRegIdRef.value,
@@ -287,11 +340,16 @@ export async function syncIndContainersFromMpTankEntries({
   }
 
   for (const [tankaCodigo, stockVol] of stockByTank) {
+    // Compara só com containers do mesmo produto (quando conhecido).
     const containerVol = roundVolume(
-      findPatioTankContainers(containers, tankaCodigo).reduce(
-        (sum, c) => sum + (Number(c.volume) || 0),
-        0
-      )
+      findPatioTankContainers(containers, tankaCodigo)
+        .filter(
+          (c) =>
+            !produtoNome ||
+            !c.product ||
+            sameProduct(c.product, produtoNome)
+        )
+        .reduce((sum, c) => sum + (Number(c.volume) || 0), 0)
     );
     const missing = roundVolume(stockVol - containerVol);
     if (!(missing > 0)) continue;
@@ -308,9 +366,10 @@ export async function syncIndContainersFromMpTankEntries({
 }
 
 /**
- * Soma o volume dos destinos Tankagem nos Containers Ind (cria se não houver).
+ * Aplica o volume dos destinos Tankagem nos Containers Ind (cria se não houver).
  * Match por `container_number` === tanka_codigo — mesma regra da Tankagem Ind.
- * Se a tanka só tinha volume no estoque MP, migra esse saldo antes de somar.
+ * Mesmo produto: soma. Produto diferente: substitui.
+ * Se a tanka só tinha volume no estoque MP do mesmo produto, migra esse saldo.
  *
  * @returns {{ updated: number, created: number }}
  */
@@ -335,6 +394,7 @@ export async function applyTankagemDestinosToIndContainers(
     parseDensidade(densidade) ||
     parseDensidade(payload.densidade) ||
     0;
+  const resolvedProduct = produtoNome || payload.produto_nome || "";
 
   let containers = await base44.entities.Container.list("-created_date", 1000);
   const indStock = await base44.entities.RawMaterialStock.list(
@@ -356,11 +416,25 @@ export async function applyTankagemDestinosToIndContainers(
     const destVol = roundVolume(destino.volume_total || destino.volume || 0);
     if (!tankaCodigo || !(destVol > 0)) continue;
 
-    const matches = findPatioTankContainers(containers, tankaCodigo);
-    let existing = matches[0] || null;
     const destLote = String(
       destino.lote || lote || payload.lote || ""
     ).trim();
+
+    if (resolvedProduct) {
+      containers = await clearDifferentProductPatioVolumes(
+        containers,
+        tankaCodigo,
+        resolvedProduct
+      );
+    }
+
+    const matches = findPatioTankContainers(containers, tankaCodigo).filter(
+      (c) =>
+        !resolvedProduct ||
+        !c.product ||
+        sameProduct(c.product, resolvedProduct)
+    );
+    let existing = matches[0] || null;
 
     // Volume já existente na Ind (container e/ou estoque MP).
     const indState = computeIndTankState(
@@ -382,7 +456,11 @@ export async function applyTankagemDestinosToIndContainers(
         /* mantém volume da lista */
       }
 
-      const newVolume = roundVolume(currentVol + destVol);
+      const isSame =
+        !resolvedProduct ||
+        !existing.product ||
+        sameProduct(existing.product, resolvedProduct);
+      const newVolume = roundVolume(isSame ? currentVol + destVol : destVol);
       const tare = Number(existing.tare) || 0;
       const netWeight =
         dens > 0
@@ -396,8 +474,8 @@ export async function applyTankagemDestinosToIndContainers(
         type: existing.type || "Tankagem",
       };
       if (destLote) updates.lot = destLote;
-      if (!existing.product && produtoNome) updates.product = produtoNome;
-      if (!existing.client && clienteNome) updates.client = clienteNome;
+      if (resolvedProduct) updates.product = resolvedProduct;
+      if (clienteNome) updates.client = clienteNome;
 
       await base44.entities.Container.update(existing.id, updates);
       Object.assign(existing, updates);
@@ -407,11 +485,16 @@ export async function applyTankagemDestinosToIndContainers(
       continue;
     }
 
-    // Sem container No Pátio: preserva volume que estava só no estoque MP.
-    const priorVol = roundVolume(indState.volume || 0);
+    // Sem container do mesmo produto: migra estoque MP só se for o mesmo produto.
+    const priorSameProduct =
+      indState.source === "ind_stock" &&
+      roundVolume(indState.volume || 0) > 0 &&
+      (!resolvedProduct ||
+        !indState.produto ||
+        sameProduct(indState.produto, resolvedProduct));
+    const priorVol = priorSameProduct ? roundVolume(indState.volume || 0) : 0;
     const newVolume = roundVolume(priorVol + destVol);
-    const migratedFromStock =
-      indState.source === "ind_stock" && priorVol > 0;
+    const migratedFromStock = priorSameProduct;
 
     maxRegId += 1;
     const netWeight = dens > 0 ? roundMass(newVolume * dens) : 0;
@@ -419,15 +502,11 @@ export async function applyTankagemDestinosToIndContainers(
       container_number: tankaCodigo,
       barril_number: "-",
       registration_id: maxRegId,
-      product:
-        indState.produto ||
-        produtoNome ||
-        payload.produto_nome ||
-        "",
+      product: resolvedProduct || indState.produto || "",
       client:
-        indState.cliente ||
         clienteNome ||
         payload.cliente_nome ||
+        indState.cliente ||
         "",
       lot: destLote || indState.lote || "",
       type: "Tankagem",

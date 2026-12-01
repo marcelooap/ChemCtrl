@@ -2229,7 +2229,7 @@
       "pendingVolume": "Volume en Attente (L)",
       "opVolume": "Volume de cet OP (L)",
       "density": "Densité (g/mL)",
-      "massCalculated": "Masse (kg) — calculée",
+      "massCalculated": "Masse (kg)",
       "destinationPackaging": "Emballage de Destination",
       "packagingPlaceholder": "Ex : 1513341008 - 805780-9, TANKA 01...",
       "rawMaterialAllocation": "Affectation des Matières Premières",

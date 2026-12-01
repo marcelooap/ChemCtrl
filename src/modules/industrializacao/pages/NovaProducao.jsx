@@ -406,7 +406,7 @@ export default function NovaProducao() {
     if (isComplementMode) return;
     const vol = parseFloat(rawVol) || 0;
     const density = parseFloat(form.density) || 1;
-    const mass = vol * density;
+    const mass = round3(vol * density);
     setForm(prev => ({ ...prev, volume: rawVol, mass }));
     setMpList(prev => prev.map(mp => recalculateMp(mp, mass, density)));
   };
@@ -415,8 +415,18 @@ export default function NovaProducao() {
     if (isComplementMode) return;
     const density = parseFloat(rawDensity) || 0;
     const vol = parseFloat(form.volume) || 0;
-    const mass = vol * density;
+    const mass = round3(vol * density);
     setForm(prev => ({ ...prev, density: rawDensity, mass }));
+    setMpList(prev => prev.map(mp => recalculateMp(mp, mass, density)));
+  };
+
+  // Permite arredondar/ajustar a massa total sem alterar volume nem densidade.
+  // As necessidades de MP e o balanço passam a usar este valor.
+  const handleMassChange = (rawMass) => {
+    if (isComplementMode) return;
+    const mass = round3(parseFloat(rawMass) || 0);
+    const density = parseFloat(form.density) || 1;
+    setForm(prev => ({ ...prev, mass: rawMass === '' ? 0 : mass }));
     setMpList(prev => prev.map(mp => recalculateMp(mp, mass, density)));
   };
 
@@ -976,7 +986,18 @@ export default function NovaProducao() {
         </div>
         <div className="grid grid-cols-3 gap-4 mb-6">
           <div><label className="text-xs font-medium text-muted-foreground">{t('production.newProduction.density')}</label><Input type="number" step="0.001" value={form.density} readOnly={isComplementMode} onChange={e => handleDensityChange(e.target.value)} className={isComplementMode ? 'bg-muted/50' : ''} /></div>
-          <div><label className="text-xs font-medium text-muted-foreground">{t('production.newProduction.massCalculated')}</label><Input value={fmt3(form.mass)} readOnly className="bg-muted/50" /></div>
+          <div>
+            <label className="text-xs font-medium text-muted-foreground">{t('production.newProduction.massCalculated')}</label>
+            <Input
+              type="number"
+              step="0.001"
+              min="0"
+              value={form.mass || ''}
+              readOnly={isComplementMode}
+              onChange={e => handleMassChange(e.target.value)}
+              className={isComplementMode ? 'bg-muted/50' : ''}
+            />
+          </div>
           <div>
             <div className="flex items-center justify-between gap-2 mb-1">
               <label className="text-xs font-medium text-muted-foreground">{t('production.newProduction.destinationPackaging')}</label>
