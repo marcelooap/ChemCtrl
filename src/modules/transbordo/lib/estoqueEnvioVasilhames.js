@@ -10,7 +10,11 @@ import {
   getUnitPackagingCapacity,
   isUnitPackagingLike,
 } from "@industrializacao/lib/packagingTypes";
-import { resolveProductCode } from "@industrializacao/lib/recipeRevisions";
+import { parseRecipeRawMaterials } from "@industrializacao/lib/mpControle";
+import {
+  normalizeProductMatchKey,
+  resolveProductCode,
+} from "@industrializacao/lib/recipeRevisions";
 import {
   isContainerNoPatio,
   ORIGEM_INDUSTRIALIZACAO,
@@ -28,6 +32,56 @@ function normPlacaKey(value) {
   return String(value || "")
     .trim()
     .toUpperCase();
+}
+
+function normCodigoKey(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Índice de códigos/nomes de matéria-prima (estoque_mp + MPs das receitas).
+ * No Estoque Envio, tanques/vasilhames de MP não devem aparecer no card nem
+ * alimentar a coluna Tanque — o conteúdo de pátio é do produto acabado
+ * (ex.: DOWSIL 9902 vs RO SC F656 / F611).
+ */
+export function buildMateriaPrimaIndex({ indStock = [], indRecipes = [] } = {}) {
+  const codes = new Set();
+  const names = new Set();
+
+  const addCode = (value) => {
+    const key = normCodigoKey(value);
+    if (key) codes.add(key);
+  };
+  const addName = (value) => {
+    const key = normalizeProductMatchKey(value);
+    if (key) names.add(key);
+  };
+
+  for (const mp of indStock || []) {
+    addCode(mp?.mp_code);
+    addName(mp?.mp_name);
+  }
+
+  for (const recipe of indRecipes || []) {
+    for (const rm of parseRecipeRawMaterials(recipe?.raw_materials)) {
+      addCode(rm?.mp_code);
+      addName(rm?.mp_name);
+    }
+  }
+
+  return { codes, names };
+}
+
+/** True quando o produto do vasilhame/linha é matéria-prima conhecida. */
+export function isMateriaPrimaProduto(codigo, nome, index) {
+  if (!index) return false;
+  const code = normCodigoKey(codigo === "—" ? "" : codigo);
+  if (code && index.codes?.has(code)) return true;
+  const name = normalizeProductMatchKey(nome);
+  if (name && index.names?.has(name)) return true;
+  return false;
 }
 
 /**

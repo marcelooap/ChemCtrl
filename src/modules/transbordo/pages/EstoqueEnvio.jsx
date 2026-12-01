@@ -64,9 +64,11 @@ import {
 } from "@industrializacao/lib/recipeRevisions";
 import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
 import {
+  buildMateriaPrimaIndex,
   buildPlacaCapacidadeStats,
   collectTankIdentityNames,
   isEstoqueEnvioEmbaladoUnitario,
+  isMateriaPrimaProduto,
   mapIndContainersForEstoqueEnvio,
   matchesCapacidadePadrao,
   resolveQuantidadeFisicaVasilhame,
@@ -557,6 +559,16 @@ export default function EstoqueEnvio() {
     [vasilhames, indVasilhames]
   );
 
+  /** MP conhecidas: tanques delas não entram no card nem na coluna Tanque. */
+  const materiaPrimaIndex = useMemo(
+    () =>
+      buildMateriaPrimaIndex({
+        indStock,
+        indRecipes,
+      }),
+    [indStock, indRecipes]
+  );
+
   const filteredVasilhames = useMemo(() => {
     return vasilhamesConsolidados
       .filter((v) => {
@@ -566,6 +578,17 @@ export default function EstoqueEnvio() {
         if (!fromInd && (v.tipo || "") === "Tankagem") return false;
         if ((v.status || "No Pátio") !== "No Pátio") return false;
         if (!matchesCliente(v, clienteFilter, clientes)) return false;
+        // Matéria-prima (ex.: DOWSIL 9902) não aparece em Vasilhames —
+        // os tanques do pátio são do PA (RO SC F656 / F611).
+        if (
+          isMateriaPrimaProduto(
+            v.produto_codigo,
+            v.produto_nome,
+            materiaPrimaIndex
+          )
+        ) {
+          return false;
+        }
 
         if (!q) return true;
         const hay = [
@@ -615,7 +638,14 @@ export default function EstoqueEnvio() {
               : "Reservado",
         };
       });
-  }, [vasilhamesConsolidados, clienteFilter, clientes, q, reservas]);
+  }, [
+    vasilhamesConsolidados,
+    clienteFilter,
+    clientes,
+    q,
+    reservas,
+    materiaPrimaIndex,
+  ]);
 
   /** Resumo por produto × capacidade (e fracionados) sobre o conjunto filtrado. */
   const vasilhamesResumoPorProduto = useMemo(() => {
@@ -1016,12 +1046,18 @@ export default function EstoqueEnvio() {
 
     const rows = allAgregados.map((p) => {
       const isOrphan = p.orphanPhysical === true;
+      const isMateriaPrima =
+        p.tipo_recebimento === "materia_prima" ||
+        isMateriaPrimaProduto(p.codigo, p.produto, materiaPrimaIndex);
       const clienteKey = normProdutoKey(p.cliente_nome || "");
       const codigoKey = normProdutoKey(p.codigo === "—" ? "" : p.codigo);
       const prodKey = normalizeProductMatchKey(p.produto || "");
-      const vasilhameQtd =
-        lookupPhysicalMap(vasilhameByCode, codigoKey, p.produto, clienteKey) ||
-        lookupPhysicalMap(vasilhameByNome, "", p.produto, clienteKey);
+      // MP não herda vasilhames/tanques do pátio (conteúdo é do PA envasado).
+      // Tanka (silo) pode conter MP legítima — não zerar.
+      const vasilhameQtd = isMateriaPrima
+        ? 0
+        : lookupPhysicalMap(vasilhameByCode, codigoKey, p.produto, clienteKey) ||
+          lookupPhysicalMap(vasilhameByNome, "", p.produto, clienteKey);
       const embaladoQtd =
         lookupPhysicalMap(embaladoByCode, codigoKey, p.produto, clienteKey) ||
         lookupPhysicalMap(embaladoByNome, "", p.produto, clienteKey);
@@ -1038,7 +1074,7 @@ export default function EstoqueEnvio() {
       if (p.colunasLivro && !isOrphan) {
         let saldoEmbalado = roundVolume(p.saldoEmbalado || 0);
         let saldoTanka = roundVolume(p.saldoTanka || 0);
-        let saldoTanque = roundVolume(p.saldoTanque || 0);
+        let saldoTanque = isMateriaPrima ? 0 : roundVolume(p.saldoTanque || 0);
         const saldoReservado = p.saldoReservado || 0;
         const bookSaldo = roundVolume(p.saldo || 0);
         const unidadeLivro = p.unidade || unidadeRow;
@@ -1049,7 +1085,7 @@ export default function EstoqueEnvio() {
           (isUnidadeVolumeEntrada(unidadeFisica) &&
             isUnidadeVolumeEntrada(unidadeLivro));
 
-        if (hasTanqueFisico && unitsCompatible) {
+        if (!isMateriaPrima && hasTanqueFisico && unitsCompatible) {
           // Conteúdo real do pátio manda na coluna Tanque (teto e piso).
           // Livro inflado (REPCLEAN) era tetado; livro zerado com tanques
           // No Pátio (METANOL Vibra) passa a refletir o físico.
@@ -1167,6 +1203,7 @@ export default function EstoqueEnvio() {
     estoque,
     indStock,
     indRecipes,
+    materiaPrimaIndex,
     clientes,
     reservas,
     vasilhames,
