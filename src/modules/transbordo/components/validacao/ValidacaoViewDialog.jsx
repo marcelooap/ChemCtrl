@@ -107,8 +107,9 @@ const ORIGEM_TIPO_LABELS = {
   tanka: "transbordo.validacao.origemTipo.tanka",
   vasilhame: "transbordo.validacao.origemTipo.vasilhame",
   embalado: "transbordo.validacao.origemTipo.embalado",
-  expedicao: "painel.operacional.ordemTransbordo.expedicao.toggle",
-  ind_container: "painel.operacional.ordemTransbordo.expedicao.toggle",
+  // Expedição Ind: origem é tanka (container no pátio).
+  expedicao: "transbordo.validacao.origemTipo.tanka",
+  ind_container: "transbordo.validacao.origemTipo.tanka",
 };
 
 /**

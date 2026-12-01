@@ -2517,7 +2517,8 @@
           "destinoTipos": {
             "vasilhame": "Vasilhames",
             "tankagem": "Tankagem",
-            "embalado": "Embalado"
+            "embalado": "Embalado",
+            "expedicao": "Expedição"
           },
           "fields": {
             "qtdNota": "Qtd. nota",
@@ -2542,6 +2543,7 @@
             "quantidadeEmbalagens": "Qtd. emb.",
             "pesoLiquido": "Peso líquido",
             "eslinga": "Eslinga",
+            "motorista": "Motorista",
             "lacres": "Lacres"
           },
           "signatures": {

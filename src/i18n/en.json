@@ -2516,7 +2516,8 @@
           "destinoTipos": {
             "vasilhame": "IBCs / tanks",
             "tankagem": "Storage tank",
-            "embalado": "Packaged"
+            "embalado": "Packaged",
+            "expedicao": "Dispatch"
           },
           "fields": {
             "qtdNota": "Invoice qty",
@@ -2541,6 +2542,7 @@
             "quantidadeEmbalagens": "Pkg. qty",
             "pesoLiquido": "Net weight",
             "eslinga": "Sling",
+            "motorista": "Driver",
             "lacres": "Seals"
           },
           "signatures": {

@@ -1533,6 +1533,12 @@ export default function OrdemTransbordo() {
       const available = parseFloat(c?.volume) || 0;
       workingOrigins[0].remaining_stock = Math.max(0, available - destTotal);
     }
+    const formatTankaOrigemLabel = (containerNumber) => {
+      const raw = String(containerNumber || "").trim();
+      if (!raw) return "";
+      return /^tanka\b/i.test(raw) ? raw : `Tanka ${raw}`;
+    };
+
     return {
       modo: "expedicao",
       destination_type: "Expedição",
@@ -1546,26 +1552,43 @@ export default function OrdemTransbordo() {
       observations: observacao || "",
       observacao: observacao || "",
       density,
+      // Relatório OT / ChemFlow leem `densidade` (PA da receita).
+      densidade: density > 0 ? density : "",
       origins: workingOrigins,
       destinations: dests,
       // Compatível com resumos que leem `origens` ChemFlow-like.
-      origens: workingOrigins.map((o) => ({
-        lote: o.lot || "",
-        volume_retirado: parseFloat(o.volume_used) || 0,
-        tipo_origem: "ind_container",
-        container_id: o.container_id,
-        placa: o.container_number || "",
-        barril: o.barril_number || "",
-      })),
-      destinos: dests.map((d) => ({
-        tipo_embalagem: "Expedição",
-        placa: d.placa || "",
-        motorista: d.driver || "",
-        driver: d.driver || "",
-        volume: parseFloat(d.volume) || 0,
-        tara: parseFloat(d.tare) || 0,
-        lacres: d.seals || "",
-      })),
+      origens: workingOrigins.map((o) => {
+        const codigo = String(o.container_number || "").trim();
+        const label = formatTankaOrigemLabel(codigo);
+        return {
+          lote: o.lot || "",
+          volume_retirado: parseFloat(o.volume_used) || 0,
+          tipo_origem: "tanka",
+          container_id: o.container_id,
+          tanka_id: o.container_id || null,
+          tanka_codigo: codigo || null,
+          entrada_codigo: label || null,
+          placa: codigo,
+          barril: o.barril_number || "",
+          produto_nome: produtoNome || "",
+        };
+      }),
+      destinos: dests.map((d) => {
+        const vol = parseFloat(d.volume) || 0;
+        const peso =
+          parseFloat(d.net_weight) || parseFloat(d.mass) || 0;
+        return {
+          tipo_embalagem: "Expedição",
+          placa: d.placa || "",
+          motorista: d.driver || "",
+          driver: d.driver || "",
+          volume: vol,
+          volume_total: vol,
+          peso_liquido: peso,
+          tara: parseFloat(d.tare) || 0,
+          lacres: d.seals || "",
+        };
+      }),
       operadores: orderOperator?.nome ? [orderOperator.nome] : [],
       operador_usuario_id: orderOperator?.id
         ? String(orderOperator.id)

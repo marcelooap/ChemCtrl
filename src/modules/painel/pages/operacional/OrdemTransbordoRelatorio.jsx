@@ -56,11 +56,82 @@ const ORIGEM_TIPO_LABEL_KEYS = {
   entrada: "transbordo.validacao.origemTipo.granel",
   granel: "transbordo.validacao.origemTipo.granel",
   tanka: "transbordo.validacao.origemTipo.tanka",
+  // Expedição Ind grava origem como container no pátio (= tanka).
+  ind_container: "transbordo.validacao.origemTipo.tanka",
+  expedicao: "transbordo.validacao.origemTipo.tanka",
   vasilhame: "transbordo.validacao.origemTipo.vasilhame",
   embalado: "transbordo.validacao.origemTipo.embalado",
 };
 
 const DASH = "-";
+
+function isExpedicaoTipo(value) {
+  const tipo = String(value || "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  return tipo === "expedicao";
+}
+
+function isExpedicaoRelatorio(validacao, transbordo) {
+  if (!validacao && !transbordo) return false;
+  if (validacao?.tipo === "expedicao") return true;
+  if (String(transbordo?.modo || "").toLowerCase() === "expedicao") return true;
+  if (isExpedicaoTipo(transbordo?.destination_type)) return true;
+  const destinos = Array.isArray(transbordo?.destinos) ? transbordo.destinos : [];
+  if (destinos.some((d) => isExpedicaoTipo(d?.tipo_embalagem))) return true;
+  const destinations = Array.isArray(transbordo?.destinations)
+    ? transbordo.destinations
+    : [];
+  return destinations.some((d) => isExpedicaoTipo(d?.type));
+}
+
+/** Rótulo de tanka no relatório: "Tanka 38". */
+function formatTankaIdentificacao(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  return /^tanka\b/i.test(raw) ? raw : `Tanka ${raw}`;
+}
+
+/**
+ * Densidade do payload de expedição: ChemFlow usa `densidade`;
+ * Ind historicamente gravava `density`.
+ */
+function resolveDensidadePayload(transbordo, granel) {
+  const candidates = [
+    transbordo?.densidade,
+    transbordo?.density,
+    granel?.densidade,
+    granel?.lotes?.[0]?.densidade,
+  ];
+  for (const value of candidates) {
+    const dens = parseDensidade(value);
+    if (dens > 0) return dens;
+  }
+  return 0;
+}
+
+/** Inferência dens = massa / volume quando o payload antigo omitiu densidade. */
+function densFromMassaVolume(transbordo) {
+  const pools = [
+    ...(Array.isArray(transbordo?.destinos) ? transbordo.destinos : []),
+    ...(Array.isArray(transbordo?.destinations) ? transbordo.destinations : []),
+  ];
+  for (const d of pools) {
+    const vol = Number(d?.volume_total ?? d?.volume) || 0;
+    const mass =
+      Number(d?.peso_liquido) ||
+      Number(d?.net_weight) ||
+      Number(d?.mass) ||
+      0;
+    if (vol > 0 && mass > 0) {
+      const dens = mass / vol;
+      if (dens > 0) return dens;
+    }
+  }
+  return 0;
+}
 
 function asPayloadObject(v) {
   if (v == null) return null;
@@ -173,15 +244,35 @@ const GRANEL_TIPOS = new Set(["entrada", "granel"]);
 /**
  * Identificação da origem.
  * Para granel o tipo já aparece na coluna ao lado — basta a NF-e.
+ * Expedição / tanka Ind: identifica a tanka (ex.: "Tanka 38").
  */
 function origemIdentificacao(origem, granel) {
   const codigo = String(origem?.entrada_codigo || "").trim();
+  const tipoOrigem = String(origem?.tipo_origem || "").toLowerCase();
 
-  if (GRANEL_TIPOS.has(String(origem?.tipo_origem || "").toLowerCase())) {
+  if (GRANEL_TIPOS.has(tipoOrigem)) {
     const nf =
       String(granel?.nota_fiscal || "").trim() ||
       (codigo.match(/NF-?e?\s*[:nº]*\s*([\w./-]+)/i)?.[1] ?? "");
     return nf ? `NF-e ${nf}` : DASH;
+  }
+
+  if (
+    tipoOrigem === "ind_container" ||
+    tipoOrigem === "expedicao" ||
+    tipoOrigem === "tanka"
+  ) {
+    const tankaRaw =
+      String(origem?.tanka_codigo || "").trim() ||
+      String(origem?.container_number || "").trim() ||
+      String(origem?.placa || "").trim();
+    if (tankaRaw) return orDash(formatTankaIdentificacao(tankaRaw));
+    if (codigo) {
+      const semVolume = codigo.replace(/\s*\([^)]*\)\s*$/, "").trim();
+      const sep = semVolume.indexOf(" - ");
+      const head = sep > 0 ? semVolume.slice(0, sep).trim() : semVolume;
+      return orDash(formatTankaIdentificacao(head));
+    }
   }
 
   // Rótulos de tanka/vasilhame vêm como "TANKA 34 - PRODUTO (20.805 L)";
@@ -196,6 +287,7 @@ function classifyDestinoKind(destino) {
   const tipo = String(destino?.tipo_embalagem || "");
   const tipoLower = tipo.toLowerCase();
 
+  if (isExpedicaoTipo(tipo)) return "expedicao";
   if (tipoLower === "vasilhame") return "vasilhame";
   if (tipoLower === "tankagem") return "tankagem";
   if (isDestinoEstoqueEmbalado(tipo) || isVasilhameLegadoEmbalado(tipo)) {
@@ -302,6 +394,50 @@ function colItem(t) {
 }
 
 function columnsForDestinoKind(kind, t) {
+  if (kind === "expedicao") {
+    return [
+      colItem(t),
+      {
+        key: "placaBarril",
+        label: t(
+          "painel.operacional.ordemTransbordo.relatorio.columns.placaBarril"
+        ),
+        width: "22%",
+        nowrap: true,
+      },
+      {
+        key: "volume",
+        label: t("painel.operacional.ordemTransbordo.relatorio.columns.volume"),
+        align: "right",
+        width: "16%",
+        nowrap: true,
+      },
+      {
+        key: "peso",
+        label: t(
+          "painel.operacional.ordemTransbordo.relatorio.columns.pesoLiquido"
+        ),
+        align: "right",
+        width: "14%",
+        nowrap: true,
+      },
+      {
+        key: "motorista",
+        label: t(
+          "painel.operacional.ordemTransbordo.relatorio.columns.motorista"
+        ),
+        width: "14%",
+        nowrap: true,
+      },
+      {
+        key: "lacres",
+        label: t("painel.operacional.ordemTransbordo.relatorio.columns.lacres"),
+        width: "27%",
+        nowrap: true,
+      },
+    ];
+  }
+
   if (kind === "vasilhame") {
     return [
       colItem(t),
@@ -404,10 +540,23 @@ function columnsForDestinoKind(kind, t) {
   ];
 }
 
+function destinoPesoLiquido(item, volL, dens) {
+  const informado =
+    Number(item?.peso_liquido) ||
+    Number(item?.net_weight) ||
+    Number(item?.mass) ||
+    0;
+  if (informado > 0) return informado;
+  const densN = parseDensidade(dens);
+  if (volL > 0 && densN > 0) return roundMass(volL * densN);
+  return 0;
+}
+
 function buildDestinoRow(item, index, kind, t, { origens = [], densidade } = {}) {
   const volL = destinoVolumeOperacionalL(item, origens, densidade);
   const volumeText = volumeOrDash(volL);
   const fracionado = kind === "vasilhame" && item?.fracionado === true;
+  const peso = destinoPesoLiquido(item, volL, densidade);
 
   return {
     __key: `${item?.origem_uid || "destino"}-${index}`,
@@ -428,8 +577,9 @@ function buildDestinoRow(item, index, kind, t, { origens = [], densidade } = {})
     ) : (
       volumeText
     ),
-    peso: massaOrDash(item?.peso_liquido),
+    peso: massaOrDash(peso),
     eslinga: orDash(item?.eslinga),
+    motorista: orDash(item?.motorista || item?.driver),
     lacres: formatLacres(item?.lacres),
   };
 }
@@ -619,14 +769,110 @@ export default function OrdemTransbordoRelatorio() {
     validacao?.granel_payload ||
     null;
 
-  const origens = useMemo(
-    () => (Array.isArray(transbordo?.origens) ? transbordo.origens : []),
-    [transbordo]
+  const isExpedicao = useMemo(
+    () => isExpedicaoRelatorio(validacao, transbordo),
+    [validacao, transbordo]
   );
-  const destinos = useMemo(
-    () => (Array.isArray(transbordo?.destinos) ? transbordo.destinos : []),
-    [transbordo]
-  );
+
+  const origens = useMemo(() => {
+    const list = Array.isArray(transbordo?.origens) ? transbordo.origens : [];
+    const legacy = Array.isArray(transbordo?.origins) ? transbordo.origins : [];
+
+    const enrichExpedicaoOrigem = (o, leg = null) => {
+      const tipo = String(o?.tipo_origem || "").toLowerCase();
+      const isLegacyExp = tipo === "ind_container" || tipo === "expedicao";
+      if (!isLegacyExp) return o;
+
+      const codigo =
+        String(o?.tanka_codigo || "").trim() ||
+        String(o?.container_number || "").trim() ||
+        String(leg?.container_number || "").trim() ||
+        String(o?.placa || "").trim() ||
+        String(o?.barril || "").trim() ||
+        String(leg?.barril_number || "").trim();
+      const label = formatTankaIdentificacao(codigo);
+      return {
+        ...o,
+        tipo_origem: "tanka",
+        tanka_codigo: codigo || o?.tanka_codigo || null,
+        entrada_codigo: o?.entrada_codigo || label || null,
+        container_number:
+          o?.container_number || leg?.container_number || codigo || "",
+      };
+    };
+
+    if (list.length === 0 && legacy.length > 0) {
+      return legacy.map((leg) =>
+        enrichExpedicaoOrigem(
+          {
+            lote: leg?.lot || "",
+            volume_retirado: parseFloat(leg?.volume_used) || 0,
+            tipo_origem: "ind_container",
+            container_id: leg?.container_id,
+            placa: leg?.container_number || "",
+            barril: leg?.barril_number || "",
+          },
+          leg
+        )
+      );
+    }
+
+    return list.map((o, i) => enrichExpedicaoOrigem(o, legacy[i] || null));
+  }, [transbordo]);
+
+  const destinos = useMemo(() => {
+    const list = Array.isArray(transbordo?.destinos) ? transbordo.destinos : [];
+    const legacy = Array.isArray(transbordo?.destinations)
+      ? transbordo.destinations
+      : [];
+
+    const normalizeLegacy = (d) => {
+      const vol = Number(d?.volume) || 0;
+      const peso =
+        Number(d?.peso_liquido) ||
+        Number(d?.net_weight) ||
+        Number(d?.mass) ||
+        0;
+      return {
+        tipo_embalagem: d?.type || d?.tipo_embalagem || "Expedição",
+        placa: d?.placa || "",
+        barril: d?.barril || "",
+        motorista: d?.driver || d?.motorista || "",
+        driver: d?.driver || d?.motorista || "",
+        volume: vol,
+        volume_total: vol,
+        peso_liquido: peso,
+        tara: Number(d?.tare ?? d?.tara) || 0,
+        lacres: d?.seals || d?.lacres || "",
+        eslinga: d?.sling || d?.eslinga || "",
+      };
+    };
+
+    if (list.length === 0 && legacy.length > 0) {
+      return legacy.map(normalizeLegacy);
+    }
+
+    return list.map((d, i) => {
+      const leg = legacy[i];
+      const peso =
+        Number(d?.peso_liquido) ||
+        Number(leg?.net_weight) ||
+        Number(leg?.mass) ||
+        Number(d?.net_weight) ||
+        Number(d?.mass) ||
+        0;
+      return {
+        ...d,
+        tipo_embalagem:
+          d?.tipo_embalagem ||
+          (isExpedicao ? "Expedição" : d?.tipo_embalagem),
+        peso_liquido: peso > 0 ? peso : d?.peso_liquido,
+        motorista: d?.motorista || d?.driver || leg?.driver || "",
+        driver: d?.driver || d?.motorista || leg?.driver || "",
+        lacres: d?.lacres || leg?.seals || "",
+      };
+    });
+  }, [transbordo, isExpedicao]);
 
   const resumo = useMemo(
     () => (validacao ? resumoQuantidadeValidacao(validacao) : null),
@@ -667,11 +913,15 @@ export default function OrdemTransbordoRelatorio() {
   }
 
   const documentId = buildDocumentId(validacao);
-  const densidade = transbordo?.densidade || granel?.densidade || "";
+  const densidadeNum =
+    resolveDensidadePayload(transbordo, granel) || densFromMassaVolume(transbordo);
+  const densidade = densidadeNum > 0 ? densidadeNum : "";
   const lotes = coletarLotes(validacao, origens, granel);
   const qtdNota = qtdNotaFromGranel(granel);
   const diferencaGranel = diferencaPesagemGranel(granel);
-  const observacoes = String(transbordo?.observacoes || "").trim();
+  const observacoes = String(
+    transbordo?.observacoes || transbordo?.observations || ""
+  ).trim();
 
   // Granel mantém Lote; tanka / IBC / bombona / tambor (e vasilhame) → Observação.
   const temOrigemGranel =
@@ -721,7 +971,7 @@ export default function OrdemTransbordoRelatorio() {
     },
     {
       label: t("painel.operacional.ordemTransbordo.fields.density"),
-      value: densidade ? formatDensidade(densidade) : DASH,
+      value: densidadeNum > 0 ? formatDensidade(densidadeNum) : DASH,
     },
   ];
 
@@ -821,12 +1071,7 @@ export default function OrdemTransbordoRelatorio() {
     };
   });
 
-  const densDestinos =
-    transbordo?.densidade ||
-    granel?.densidade ||
-    granel?.lotes?.[0]?.densidade ||
-    densidade ||
-    "";
+  const densDestinos = densidadeNum > 0 ? densidadeNum : "";
 
   const destinoGroups = groupDestinosByTipo(destinos, t, {
     origens,
