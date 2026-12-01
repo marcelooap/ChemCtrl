@@ -1,0 +1,375 @@
+{
+  "layers_before_T504": {
+    "OF-1504-26": 1094.409,
+    "OF-1515-26": 23905.591
+  },
+  "total": 25000,
+  "recent_steps": [
+    {
+      "op": "T328",
+      "dir": "OUT",
+      "detail": [
+        {
+          "declared": "OF-1472-26",
+          "vol": 25000,
+          "taken": [
+            {
+              "lote": "OF-1472-26",
+              "take": 25000
+            }
+          ],
+          "spilled": false,
+          "leftover": 0
+        }
+      ],
+      "layers": {},
+      "total": 0
+    },
+    {
+      "op": "T345",
+      "dir": "IN",
+      "via": "origens/lote",
+      "detail": [
+        {
+          "lote": "OF-1480-26",
+          "vol": 4794.392
+        }
+      ],
+      "layers": {
+        "OF-1480-26": 4794.392
+      },
+      "total": 4794.392
+    },
+    {
+      "op": "T347",
+      "dir": "OUT",
+      "detail": [
+        {
+          "declared": "OF-1480-26",
+          "vol": 93.375,
+          "taken": [
+            {
+              "lote": "OF-1480-26",
+              "take": 93.375
+            }
+          ],
+          "spilled": false,
+          "leftover": 0
+        }
+      ],
+      "layers": {
+        "OF-1480-26": 4701.017
+      },
+      "total": 4701.017
+    },
+    {
+      "op": "T362",
+      "dir": "IN",
+      "via": "origens/lote",
+      "detail": [
+        {
+          "lote": "OF-1481-26",
+          "vol": 4794.392
+        }
+      ],
+      "layers": {
+        "OF-1480-26": 4701.017,
+        "OF-1481-26": 4794.392
+      },
+      "total": 9495.409
+    },
+    {
+      "op": "T370",
+      "dir": "IN",
+      "via": "origens/lote",
+      "detail": [
+        {
+          "lote": "OF-1487-26",
+          "vol": 4738
+        }
+      ],
+      "layers": {
+        "OF-1480-26": 4701.017,
+        "OF-1481-26": 4794.392,
+        "OF-1487-26": 4738
+      },
+      "total": 14233.409
+    },
+    {
+      "op": "T382",
+      "dir": "IN",
+      "via": "origens/lote",
+      "detail": [
+        {
+          "lote": "OF-1493-26",
+          "vol": 4290
+        }
+      ],
+      "layers": {
+        "OF-1480-26": 4701.017,
+        "OF-1481-26": 4794.392,
+        "OF-1487-26": 4738,
+        "OF-1493-26": 4290
+      },
+      "total": 18523.409
+    },
+    {
+      "op": "T407",
+      "dir": "IN",
+      "via": "origens/lote",
+      "detail": [
+        {
+          "lote": "OF-1495-26",
+          "vol": 5108
+        }
+      ],
+      "layers": {
+        "OF-1480-26": 4701.017,
+        "OF-1481-26": 4794.392,
+        "OF-1487-26": 4738,
+        "OF-1493-26": 4290,
+        "OF-1495-26": 5108
+      },
+      "total": 23631.409
+    },
+    {
+      "op": "T414",
+      "dir": "OUT",
+      "detail": [
+        {
+          "declared": "OF-1480-26",
+          "vol": 4701.017,
+          "taken": [
+            {
+              "lote": "OF-1480-26",
+              "take": 4701.017
+            }
+          ],
+          "spilled": false,
+          "leftover": 0
+        },
+        {
+          "declared": "OF-1481-26",
+          "vol": 4794.392,
+          "taken": [
+            {
+              "lote": "OF-1481-26",
+              "take": 4794.392
+            }
+          ],
+          "spilled": false,
+          "leftover": 0
+        },
+        {
+          "declared": "OF-1487-26",
+          "vol": 504.591,
+          "taken": [
+            {
+              "lote": "OF-1487-26",
+              "take": 504.591
+            }
+          ],
+          "spilled": false,
+          "leftover": 0
+        }
+      ],
+      "layers": {
+        "OF-1487-26": 4233.409,
+        "OF-1493-26": 4290,
+        "OF-1495-26": 5108
+      },
+      "total": 13631.409
+    },
+    {
+      "op": "T422",
+      "dir": "OUT",
+      "detail": [
+        {
+          "declared": "OF-1487-26",
+          "vol": 4233.409,
+          "taken": [
+            {
+              "lote": "OF-1487-26",
+              "take": 4233.409
+            }
+          ],
+          "spilled": false,
+          "leftover": 0
+        },
+        {
+          "declared": "OF-1493-26",
+          "vol": 4290,
+          "taken": [
+            {
+              "lote": "OF-1493-26",
+              "take": 4290
+            }
+          ],
+          "spilled": false,
+          "leftover": 0
+        },
+        {
+          "declared": "OF-1495-26",
+          "vol": 1476.591,
+          "taken": [
+            {
+              "lote": "OF-1495-26",
+              "take": 1476.591
+            }
+          ],
+          "spilled": false,
+          "leftover": 0
+        }
+      ],
+      "layers": {
+        "OF-1495-26": 3631.409
+      },
+      "total": 3631.409
+    },
+    {
+      "op": "T427",
+      "dir": "OUT",
+      "detail": [
+        {
+          "declared": "OF-1495-26",
+          "vol": 3631.409,
+          "taken": [
+            {
+              "lote": "OF-1495-26",
+              "take": 3631.409
+            }
+          ],
+          "spilled": false,
+          "leftover": 0
+        }
+      ],
+      "layers": {},
+      "total": 0
+    },
+    {
+      "op": "T437",
+      "dir": "IN",
+      "via": "origens/lote",
+      "detail": [
+        {
+          "lote": "OF-1502-26",
+          "vol": 25000.409
+        }
+      ],
+      "layers": {
+        "OF-1502-26": 25000.409
+      },
+      "total": 25000.409
+    },
+    {
+      "op": "T441",
+      "dir": "OUT",
+      "detail": [
+        {
+          "declared": "OF-1502-26",
+          "vol": 10000,
+          "taken": [
+            {
+              "lote": "OF-1502-26",
+              "take": 10000
+            }
+          ],
+          "spilled": false,
+          "leftover": 0
+        }
+      ],
+      "layers": {
+        "OF-1502-26": 15000.409
+      },
+      "total": 15000.409
+    },
+    {
+      "op": "T449",
+      "dir": "IN",
+      "via": "origens/lote",
+      "detail": [
+        {
+          "lote": "OF-1504-26",
+          "vol": 6094
+        }
+      ],
+      "layers": {
+        "OF-1502-26": 15000.409,
+        "OF-1504-26": 6094
+      },
+      "total": 21094.409
+    },
+    {
+      "op": "T477",
+      "dir": "OUT",
+      "detail": [
+        {
+          "declared": "OF-1502-26",
+          "vol": 20000,
+          "taken": [
+            {
+              "lote": "OF-1502-26",
+              "take": 15000.409
+            },
+            {
+              "lote": "OF-1504-26",
+              "take": 4999.591
+            }
+          ],
+          "spilled": true,
+          "leftover": 0
+        }
+      ],
+      "layers": {
+        "OF-1504-26": 1094.409
+      },
+      "total": 1094.409
+    },
+    {
+      "op": "T498",
+      "dir": "IN",
+      "via": "composicao",
+      "detail": [
+        {
+          "lote": "OF-1515-26",
+          "vol": 23905.591
+        }
+      ],
+      "layers": {
+        "OF-1504-26": 1094.409,
+        "OF-1515-26": 23905.591
+      },
+      "total": 25000
+    }
+  ],
+  "of1504_tankagem_fills": [
+    {
+      "op": "T449",
+      "data": "2026-11-19",
+      "tanka": "TANKA 34",
+      "volume": 25000,
+      "origem_lotes": [
+        {
+          "lote": "OF-1504-26",
+          "vol": 31094,
+          "tipo": "entrada"
+        }
+      ],
+      "composicao": []
+    },
+    {
+      "op": "T449",
+      "data": "2026-11-19",
+      "tanka": "TANKA 32",
+      "volume": 6094,
+      "origem_lotes": [
+        {
+          "lote": "OF-1504-26",
+          "vol": 31094,
+          "tipo": "entrada"
+        }
+      ],
+      "composicao": []
+    }
+  ]
+}

@@ -1,0 +1,848 @@
+{
+  "item249_error": null,
+  "item249": {
+    "id": 359,
+    "legacy_estoque_id": "7b9f3dcd-4034-4df2-8ee5-21a28a88c846",
+    "codigo_estoque": 249,
+    "lote": "OF-1442-26",
+    "saldo_inicial": 30000,
+    "saldo_final": 2438.214,
+    "produto_codigo": "10029",
+    "produto_nome": "REPCLEAN",
+    "legacy_entrada_id": "0412a5af-f63f-43c8-95ab-c47344eea2de",
+    "id_entrada": "E344",
+    "densidade": 1.07,
+    "tipo_recebimento": "granel"
+  },
+  "ops_error": {
+    "code": "42703",
+    "details": null,
+    "hint": null,
+    "message": "column t_transbordos.status does not exist"
+  },
+  "ops": [],
+  "tanka32_ledger": [
+    {
+      "op": "T091",
+      "data": "2026-10-20",
+      "created_at": "2026-10-20T10:31:56.987555+00:00",
+      "dir": "IN",
+      "volume": 4755.85
+    },
+    {
+      "op": "T100",
+      "data": "2026-10-20",
+      "created_at": "2026-10-20T17:51:12.651776+00:00",
+      "dir": "OUT",
+      "volume": 4755.85,
+      "lote": "OF-1440-26"
+    },
+    {
+      "op": "T120",
+      "data": "2026-10-21",
+      "created_at": "2026-10-22T11:19:22.666286+00:00",
+      "dir": "IN",
+      "volume": 5000
+    },
+    {
+      "op": "T122",
+      "data": "2026-10-21",
+      "created_at": "2026-10-22T11:29:00.09955+00:00",
+      "dir": "OUT",
+      "volume": 5000,
+      "lote": "OF-1442-26"
+    },
+    {
+      "op": "T125",
+      "data": "2026-10-22",
+      "created_at": "2026-10-22T16:24:42.040013+00:00",
+      "dir": "IN",
+      "volume": 25000
+    },
+    {
+      "op": "T142",
+      "data": "2026-10-23",
+      "created_at": "2026-10-23T14:46:55.186598+00:00",
+      "dir": "OUT",
+      "volume": 22561.786,
+      "lote": "OF-1444-26"
+    },
+    {
+      "op": "T175",
+      "data": "2026-10-26",
+      "created_at": "2026-10-26T16:27:07.604602+00:00",
+      "dir": "IN",
+      "volume": 22561.786
+    },
+    {
+      "op": "T191",
+      "data": "2026-10-27",
+      "created_at": "2026-10-27T16:57:36.474478+00:00",
+      "dir": "OUT",
+      "volume": 25000,
+      "lote": "OF-1444-26",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1444-26",
+          "volume_retirado": 2438.214,
+          "saldo_disponivel": 2438.214
+        },
+        {
+          "lote": "OF-1449-26",
+          "volume_retirado": 22561.786,
+          "saldo_disponivel": 22561.786
+        }
+      ]
+    },
+    {
+      "op": "T198",
+      "data": "2026-10-27",
+      "created_at": "2026-10-27T20:00:33.949949+00:00",
+      "dir": "IN",
+      "volume": 6316.139
+    },
+    {
+      "op": "T209",
+      "data": "2026-10-28",
+      "created_at": "2026-10-28T16:41:52.535912+00:00",
+      "dir": "IN",
+      "volume": 4794
+    },
+    {
+      "op": "T210",
+      "data": "2026-10-28",
+      "created_at": "2026-10-28T18:31:31.664232+00:00",
+      "dir": "OUT",
+      "volume": 6316.139,
+      "lote": "OF-1450-26",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1450-26",
+          "massa_retirada": 6758.269,
+          "volume_retirado": 6316.139,
+          "saldo_disponivel": 6316.139
+        }
+      ]
+    },
+    {
+      "op": "T224",
+      "data": "2026-10-29",
+      "created_at": "2026-10-29T19:56:23.44683+00:00",
+      "dir": "IN",
+      "volume": 5000
+    },
+    {
+      "op": "T249",
+      "data": "2026-11-03",
+      "created_at": "2026-11-03T19:39:07.851869+00:00",
+      "dir": "OUT",
+      "volume": 392.467,
+      "lote": "OF-1454-26",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1454-26",
+          "massa_retirada": 419.94,
+          "volume_retirado": 392.467,
+          "saldo_disponivel": 4794
+        }
+      ]
+    },
+    {
+      "op": "T252",
+      "data": "2026-11-03",
+      "created_at": "2026-11-04T11:15:09.734309+00:00",
+      "dir": "OUT",
+      "volume": 9398.527,
+      "lote": "OF-1454-26",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1454-26",
+          "massa_retirada": 4706.424,
+          "volume_retirado": 4398.527,
+          "saldo_disponivel": 4401.533
+        },
+        {
+          "lote": "OF-1456-26",
+          "massa_retirada": 5350,
+          "volume_retirado": 5000,
+          "saldo_disponivel": 5000
+        }
+      ]
+    },
+    {
+      "op": "T253",
+      "data": "2026-11-03",
+      "created_at": "2026-11-04T11:36:25.250156+00:00",
+      "dir": "IN",
+      "volume": 5187
+    },
+    {
+      "op": "T265",
+      "data": "2026-11-04",
+      "created_at": "2026-11-04T19:53:37.53077+00:00",
+      "dir": "IN",
+      "volume": 19813
+    },
+    {
+      "op": "T314",
+      "data": "2026-11-06",
+      "created_at": "2026-11-06T10:57:43.908195+00:00",
+      "dir": "OUT",
+      "volume": 25000,
+      "lote": "OF-1466-26",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1466-26",
+          "volume_retirado": 5187,
+          "saldo_disponivel": 5187
+        },
+        {
+          "lote": "OF-1468-26",
+          "volume_retirado": 19813,
+          "saldo_disponivel": 19813
+        }
+      ]
+    },
+    {
+      "op": "T315",
+      "data": "2026-11-06",
+      "created_at": "2026-11-06T11:03:43.408821+00:00",
+      "dir": "OUT",
+      "volume": 3.006,
+      "lote": "OF-1454-26"
+    },
+    {
+      "op": "T316",
+      "data": "2026-11-06",
+      "created_at": "2026-11-06T11:07:56.652117+00:00",
+      "dir": "IN",
+      "volume": 25000
+    },
+    {
+      "op": "T328",
+      "data": "2026-11-06",
+      "created_at": "2026-11-09T10:33:36.043258+00:00",
+      "dir": "OUT",
+      "volume": 25000,
+      "lote": "OF-1472-26"
+    },
+    {
+      "op": "T345",
+      "data": "2026-11-09",
+      "created_at": "2026-11-09T19:06:55.982414+00:00",
+      "dir": "IN",
+      "volume": 4794.392
+    },
+    {
+      "op": "T347",
+      "data": "2026-11-09",
+      "created_at": "2026-11-09T19:20:34.068933+00:00",
+      "dir": "OUT",
+      "volume": 93.375,
+      "lote": "OF-1480-26"
+    },
+    {
+      "op": "T362",
+      "data": "2026-11-10",
+      "created_at": "2026-11-10T20:07:50.963433+00:00",
+      "dir": "IN",
+      "volume": 4794.392
+    },
+    {
+      "op": "T370",
+      "data": "2026-11-11",
+      "created_at": "2026-11-11T18:09:54.158748+00:00",
+      "dir": "IN",
+      "volume": 4738
+    },
+    {
+      "op": "T382",
+      "data": "2026-11-12",
+      "created_at": "2026-11-12T14:49:43.336644+00:00",
+      "dir": "IN",
+      "volume": 4290
+    },
+    {
+      "op": "T407",
+      "data": "2026-11-16",
+      "created_at": "2026-11-16T18:41:58.804058+00:00",
+      "dir": "IN",
+      "volume": 5108
+    },
+    {
+      "op": "T414",
+      "data": "2026-11-17",
+      "created_at": "2026-11-17T12:18:21.302555+00:00",
+      "dir": "OUT",
+      "volume": 10000,
+      "lote": "OF-1480-26",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1480-26",
+          "volume_retirado": 4701.017,
+          "saldo_disponivel": 4701.017
+        },
+        {
+          "lote": "OF-1481-26",
+          "volume_retirado": 4794.392,
+          "saldo_disponivel": 4794.392
+        },
+        {
+          "lote": "OF-1487-26",
+          "volume_retirado": 504.591,
+          "saldo_disponivel": 4738
+        }
+      ]
+    },
+    {
+      "op": "T422",
+      "data": "2026-11-17",
+      "created_at": "2026-11-17T18:50:05.01926+00:00",
+      "dir": "OUT",
+      "volume": 10000,
+      "lote": "OF-1487-26",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1487-26",
+          "volume_retirado": 4233.409,
+          "saldo_disponivel": 4233.409
+        },
+        {
+          "lote": "OF-1493-26",
+          "volume_retirado": 4290,
+          "saldo_disponivel": 4290
+        },
+        {
+          "lote": "OF-1495-26",
+          "volume_retirado": 1476.591,
+          "saldo_disponivel": 5108
+        }
+      ]
+    },
+    {
+      "op": "T427",
+      "data": "2026-11-18",
+      "created_at": "2026-11-18T12:51:56.819349+00:00",
+      "dir": "OUT",
+      "volume": 3631.409,
+      "lote": "OF-1495-26"
+    },
+    {
+      "op": "T437",
+      "data": "2026-11-18",
+      "created_at": "2026-11-19T10:31:19.082259+00:00",
+      "dir": "IN",
+      "volume": 25000.409
+    },
+    {
+      "op": "T441",
+      "data": "2026-11-19",
+      "created_at": "2026-11-19T13:56:38.101545+00:00",
+      "dir": "OUT",
+      "volume": 10000,
+      "lote": "OF-1502-26"
+    },
+    {
+      "op": "T449",
+      "data": "2026-11-19",
+      "created_at": "2026-11-19T18:29:24.542635+00:00",
+      "dir": "IN",
+      "volume": 6094
+    },
+    {
+      "op": "T477",
+      "data": "2026-11-24",
+      "created_at": "2026-11-24T19:35:10.598862+00:00",
+      "dir": "OUT",
+      "volume": 20000,
+      "lote": "OF-1502-26"
+    },
+    {
+      "op": "T498",
+      "data": "2026-11-26",
+      "created_at": "2026-11-26T11:16:42.262802+00:00",
+      "dir": "IN",
+      "volume": 23905.591,
+      "lote": "OF-1515-26",
+      "composicao": [
+        {
+          "lote": "OF-1515-26",
+          "origem_index": 0,
+          "quantidade_l": 23905.591,
+          "quantidade_kg": 25578.982
+        }
+      ]
+    },
+    {
+      "op": "T504",
+      "data": "2026-11-26",
+      "created_at": "2026-11-26T17:35:37.526572+00:00",
+      "dir": "OUT",
+      "volume": 20000,
+      "lote": "OF-1504-26",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1504-26",
+          "volume_retirado": 6094,
+          "saldo_disponivel": 6094
+        },
+        {
+          "lote": "OF-1442-26",
+          "volume_retirado": 4756.259,
+          "saldo_disponivel": 4756.259
+        },
+        {
+          "lote": "OF-1444-26",
+          "volume_retirado": 9149.741,
+          "saldo_disponivel": 25000
+        }
+      ]
+    },
+    {
+      "op": "T510",
+      "data": "2026-11-27",
+      "created_at": "2026-11-27T10:41:06.031744+00:00",
+      "dir": "IN",
+      "volume": 20000
+    },
+    {
+      "op": "T525",
+      "data": "2026-11-30",
+      "created_at": "2026-11-30T16:32:13.541274+00:00",
+      "dir": "OUT",
+      "volume": 25000,
+      "lote": "OF-1515-26"
+    }
+  ],
+  "tanka32_running": [
+    {
+      "op": "T091",
+      "data": "2026-10-20",
+      "created_at": "2026-10-20T10:31:56.987555+00:00",
+      "dir": "IN",
+      "volume": 4755.85,
+      "balance_after": 4755.85
+    },
+    {
+      "op": "T100",
+      "data": "2026-10-20",
+      "created_at": "2026-10-20T17:51:12.651776+00:00",
+      "dir": "OUT",
+      "volume": 4755.85,
+      "lote": "OF-1440-26",
+      "balance_after": 0
+    },
+    {
+      "op": "T120",
+      "data": "2026-10-21",
+      "created_at": "2026-10-22T11:19:22.666286+00:00",
+      "dir": "IN",
+      "volume": 5000,
+      "balance_after": 5000
+    },
+    {
+      "op": "T122",
+      "data": "2026-10-21",
+      "created_at": "2026-10-22T11:29:00.09955+00:00",
+      "dir": "OUT",
+      "volume": 5000,
+      "lote": "OF-1442-26",
+      "balance_after": 0
+    },
+    {
+      "op": "T125",
+      "data": "2026-10-22",
+      "created_at": "2026-10-22T16:24:42.040013+00:00",
+      "dir": "IN",
+      "volume": 25000,
+      "balance_after": 25000
+    },
+    {
+      "op": "T142",
+      "data": "2026-10-23",
+      "created_at": "2026-10-23T14:46:55.186598+00:00",
+      "dir": "OUT",
+      "volume": 22561.786,
+      "lote": "OF-1444-26",
+      "balance_after": 2438.214
+    },
+    {
+      "op": "T175",
+      "data": "2026-10-26",
+      "created_at": "2026-10-26T16:27:07.604602+00:00",
+      "dir": "IN",
+      "volume": 22561.786,
+      "balance_after": 25000
+    },
+    {
+      "op": "T191",
+      "data": "2026-10-27",
+      "created_at": "2026-10-27T16:57:36.474478+00:00",
+      "dir": "OUT",
+      "volume": 25000,
+      "lote": "OF-1444-26",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1444-26",
+          "volume_retirado": 2438.214,
+          "saldo_disponivel": 2438.214
+        },
+        {
+          "lote": "OF-1449-26",
+          "volume_retirado": 22561.786,
+          "saldo_disponivel": 22561.786
+        }
+      ],
+      "balance_after": 0
+    },
+    {
+      "op": "T198",
+      "data": "2026-10-27",
+      "created_at": "2026-10-27T20:00:33.949949+00:00",
+      "dir": "IN",
+      "volume": 6316.139,
+      "balance_after": 6316.139
+    },
+    {
+      "op": "T209",
+      "data": "2026-10-28",
+      "created_at": "2026-10-28T16:41:52.535912+00:00",
+      "dir": "IN",
+      "volume": 4794,
+      "balance_after": 11110.139
+    },
+    {
+      "op": "T210",
+      "data": "2026-10-28",
+      "created_at": "2026-10-28T18:31:31.664232+00:00",
+      "dir": "OUT",
+      "volume": 6316.139,
+      "lote": "OF-1450-26",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1450-26",
+          "massa_retirada": 6758.269,
+          "volume_retirado": 6316.139,
+          "saldo_disponivel": 6316.139
+        }
+      ],
+      "balance_after": 4794
+    },
+    {
+      "op": "T224",
+      "data": "2026-10-29",
+      "created_at": "2026-10-29T19:56:23.44683+00:00",
+      "dir": "IN",
+      "volume": 5000,
+      "balance_after": 9794
+    },
+    {
+      "op": "T249",
+      "data": "2026-11-03",
+      "created_at": "2026-11-03T19:39:07.851869+00:00",
+      "dir": "OUT",
+      "volume": 392.467,
+      "lote": "OF-1454-26",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1454-26",
+          "massa_retirada": 419.94,
+          "volume_retirado": 392.467,
+          "saldo_disponivel": 4794
+        }
+      ],
+      "balance_after": 9401.533
+    },
+    {
+      "op": "T252",
+      "data": "2026-11-03",
+      "created_at": "2026-11-04T11:15:09.734309+00:00",
+      "dir": "OUT",
+      "volume": 9398.527,
+      "lote": "OF-1454-26",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1454-26",
+          "massa_retirada": 4706.424,
+          "volume_retirado": 4398.527,
+          "saldo_disponivel": 4401.533
+        },
+        {
+          "lote": "OF-1456-26",
+          "massa_retirada": 5350,
+          "volume_retirado": 5000,
+          "saldo_disponivel": 5000
+        }
+      ],
+      "balance_after": 3.006
+    },
+    {
+      "op": "T253",
+      "data": "2026-11-03",
+      "created_at": "2026-11-04T11:36:25.250156+00:00",
+      "dir": "IN",
+      "volume": 5187,
+      "balance_after": 5190.006
+    },
+    {
+      "op": "T265",
+      "data": "2026-11-04",
+      "created_at": "2026-11-04T19:53:37.53077+00:00",
+      "dir": "IN",
+      "volume": 19813,
+      "balance_after": 25003.006
+    },
+    {
+      "op": "T314",
+      "data": "2026-11-06",
+      "created_at": "2026-11-06T10:57:43.908195+00:00",
+      "dir": "OUT",
+      "volume": 25000,
+      "lote": "OF-1466-26",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1466-26",
+          "volume_retirado": 5187,
+          "saldo_disponivel": 5187
+        },
+        {
+          "lote": "OF-1468-26",
+          "volume_retirado": 19813,
+          "saldo_disponivel": 19813
+        }
+      ],
+      "balance_after": 3.006
+    },
+    {
+      "op": "T315",
+      "data": "2026-11-06",
+      "created_at": "2026-11-06T11:03:43.408821+00:00",
+      "dir": "OUT",
+      "volume": 3.006,
+      "lote": "OF-1454-26",
+      "balance_after": 0
+    },
+    {
+      "op": "T316",
+      "data": "2026-11-06",
+      "created_at": "2026-11-06T11:07:56.652117+00:00",
+      "dir": "IN",
+      "volume": 25000,
+      "balance_after": 25000
+    },
+    {
+      "op": "T328",
+      "data": "2026-11-06",
+      "created_at": "2026-11-09T10:33:36.043258+00:00",
+      "dir": "OUT",
+      "volume": 25000,
+      "lote": "OF-1472-26",
+      "balance_after": 0
+    },
+    {
+      "op": "T345",
+      "data": "2026-11-09",
+      "created_at": "2026-11-09T19:06:55.982414+00:00",
+      "dir": "IN",
+      "volume": 4794.392,
+      "balance_after": 4794.392
+    },
+    {
+      "op": "T347",
+      "data": "2026-11-09",
+      "created_at": "2026-11-09T19:20:34.068933+00:00",
+      "dir": "OUT",
+      "volume": 93.375,
+      "lote": "OF-1480-26",
+      "balance_after": 4701.017
+    },
+    {
+      "op": "T362",
+      "data": "2026-11-10",
+      "created_at": "2026-11-10T20:07:50.963433+00:00",
+      "dir": "IN",
+      "volume": 4794.392,
+      "balance_after": 9495.409
+    },
+    {
+      "op": "T370",
+      "data": "2026-11-11",
+      "created_at": "2026-11-11T18:09:54.158748+00:00",
+      "dir": "IN",
+      "volume": 4738,
+      "balance_after": 14233.409
+    },
+    {
+      "op": "T382",
+      "data": "2026-11-12",
+      "created_at": "2026-11-12T14:49:43.336644+00:00",
+      "dir": "IN",
+      "volume": 4290,
+      "balance_after": 18523.409
+    },
+    {
+      "op": "T407",
+      "data": "2026-11-16",
+      "created_at": "2026-11-16T18:41:58.804058+00:00",
+      "dir": "IN",
+      "volume": 5108,
+      "balance_after": 23631.409
+    },
+    {
+      "op": "T414",
+      "data": "2026-11-17",
+      "created_at": "2026-11-17T12:18:21.302555+00:00",
+      "dir": "OUT",
+      "volume": 10000,
+      "lote": "OF-1480-26",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1480-26",
+          "volume_retirado": 4701.017,
+          "saldo_disponivel": 4701.017
+        },
+        {
+          "lote": "OF-1481-26",
+          "volume_retirado": 4794.392,
+          "saldo_disponivel": 4794.392
+        },
+        {
+          "lote": "OF-1487-26",
+          "volume_retirado": 504.591,
+          "saldo_disponivel": 4738
+        }
+      ],
+      "balance_after": 13631.409
+    },
+    {
+      "op": "T422",
+      "data": "2026-11-17",
+      "created_at": "2026-11-17T18:50:05.01926+00:00",
+      "dir": "OUT",
+      "volume": 10000,
+      "lote": "OF-1487-26",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1487-26",
+          "volume_retirado": 4233.409,
+          "saldo_disponivel": 4233.409
+        },
+        {
+          "lote": "OF-1493-26",
+          "volume_retirado": 4290,
+          "saldo_disponivel": 4290
+        },
+        {
+          "lote": "OF-1495-26",
+          "volume_retirado": 1476.591,
+          "saldo_disponivel": 5108
+        }
+      ],
+      "balance_after": 3631.409
+    },
+    {
+      "op": "T427",
+      "data": "2026-11-18",
+      "created_at": "2026-11-18T12:51:56.819349+00:00",
+      "dir": "OUT",
+      "volume": 3631.409,
+      "lote": "OF-1495-26",
+      "balance_after": 0
+    },
+    {
+      "op": "T437",
+      "data": "2026-11-18",
+      "created_at": "2026-11-19T10:31:19.082259+00:00",
+      "dir": "IN",
+      "volume": 25000.409,
+      "balance_after": 25000.409
+    },
+    {
+      "op": "T441",
+      "data": "2026-11-19",
+      "created_at": "2026-11-19T13:56:38.101545+00:00",
+      "dir": "OUT",
+      "volume": 10000,
+      "lote": "OF-1502-26",
+      "balance_after": 15000.409
+    },
+    {
+      "op": "T449",
+      "data": "2026-11-19",
+      "created_at": "2026-11-19T18:29:24.542635+00:00",
+      "dir": "IN",
+      "volume": 6094,
+      "balance_after": 21094.409
+    },
+    {
+      "op": "T477",
+      "data": "2026-11-24",
+      "created_at": "2026-11-24T19:35:10.598862+00:00",
+      "dir": "OUT",
+      "volume": 20000,
+      "lote": "OF-1502-26",
+      "balance_after": 1094.409
+    },
+    {
+      "op": "T498",
+      "data": "2026-11-26",
+      "created_at": "2026-11-26T11:16:42.262802+00:00",
+      "dir": "IN",
+      "volume": 23905.591,
+      "lote": "OF-1515-26",
+      "composicao": [
+        {
+          "lote": "OF-1515-26",
+          "origem_index": 0,
+          "quantidade_l": 23905.591,
+          "quantidade_kg": 25578.982
+        }
+      ],
+      "balance_after": 25000
+    },
+    {
+      "op": "T504",
+      "data": "2026-11-26",
+      "created_at": "2026-11-26T17:35:37.526572+00:00",
+      "dir": "OUT",
+      "volume": 20000,
+      "lote": "OF-1504-26",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1504-26",
+          "volume_retirado": 6094,
+          "saldo_disponivel": 6094
+        },
+        {
+          "lote": "OF-1442-26",
+          "volume_retirado": 4756.259,
+          "saldo_disponivel": 4756.259
+        },
+        {
+          "lote": "OF-1444-26",
+          "volume_retirado": 9149.741,
+          "saldo_disponivel": 25000
+        }
+      ],
+      "balance_after": 5000
+    },
+    {
+      "op": "T510",
+      "data": "2026-11-27",
+      "created_at": "2026-11-27T10:41:06.031744+00:00",
+      "dir": "IN",
+      "volume": 20000,
+      "balance_after": 25000
+    },
+    {
+      "op": "T525",
+      "data": "2026-11-30",
+      "created_at": "2026-11-30T16:32:13.541274+00:00",
+      "dir": "OUT",
+      "volume": 25000,
+      "lote": "OF-1515-26",
+      "balance_after": 0
+    }
+  ],
+  "vasilhames_lote": []
+}

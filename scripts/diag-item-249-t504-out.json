@@ -1,0 +1,337 @@
+{
+  "T120": {
+    "id": "c772aad5-c57a-4d28-a752-15540a53e857",
+    "data": "2026-10-21",
+    "created_at": "2026-10-22T11:19:22.666286+00:00",
+    "produto_nome": "REPCLEAN",
+    "densidade": "1.07",
+    "origens": [
+      {
+        "_uid": "abf90a48-4e58-4b99-904a-b7ca1397bae1",
+        "lote": "OF-1442-26",
+        "embalado": false,
+        "entrada_id": "7b9f3dcd-4034-4df2-8ee5-21a28a88c846",
+        "tipo_origem": "entrada",
+        "entrada_codigo": "E344 - REPCLEAN — Lote OF-1442-26",
+        "massa_retirada": 32100,
+        "saldo_restante": 0,
+        "unidade_medida": "L",
+        "volume_retirado": 30000,
+        "saldo_disponivel": 30000
+      }
+    ],
+    "destinos": [
+      {
+        "tipo_embalagem": "Tankagem",
+        "tanka_codigo": "TANKA 34",
+        "volume": 25000
+      },
+      {
+        "tipo_embalagem": "Tankagem",
+        "tanka_codigo": "TANKA 32",
+        "volume": 5000
+      }
+    ]
+  },
+  "T121": {
+    "id": "5504144c-db8b-49eb-b6c2-055d157a5169",
+    "data": "2026-10-21",
+    "created_at": "2026-10-22T11:26:58.173616+00:00",
+    "produto_nome": "REPCLEAN",
+    "densidade": "1.07",
+    "origens": [
+      {
+        "_uid": "2a4fedca-beb6-467a-a123-0159e28e3729",
+        "lote": "OF-1442-26",
+        "embalado": false,
+        "entrada_id": "f4663c05-19c8-47da-8099-544fcc35b6b7",
+        "tipo_origem": "tanka",
+        "entrada_codigo": "TANKA 34 - REPCLEAN (25.000 L)",
+        "massa_retirada": 26750,
+        "saldo_restante": 0,
+        "unidade_medida": "L",
+        "volume_retirado": 25000,
+        "saldo_disponivel": 25000
+      }
+    ],
+    "destinos": [
+      {
+        "tipo_embalagem": "Vasilhame",
+        "placa": "29439-0",
+        "volume": 5000
+      },
+      {
+        "tipo_embalagem": "Vasilhame",
+        "placa": "30120-0",
+        "volume": 5000
+      },
+      {
+        "tipo_embalagem": "Vasilhame",
+        "placa": "29958-3",
+        "volume": 5000
+      },
+      {
+        "tipo_embalagem": "Vasilhame",
+        "placa": "29515-2",
+        "volume": 5000
+      },
+      {
+        "tipo_embalagem": "Vasilhame",
+        "placa": "29437-5",
+        "volume": 5000
+      }
+    ]
+  },
+  "T122": {
+    "id": "e21b26cb-39d1-4085-a030-83ebb71eb696",
+    "data": "2026-10-21",
+    "created_at": "2026-10-22T11:29:00.09955+00:00",
+    "produto_nome": "REPCLEAN",
+    "densidade": "1.07",
+    "origens": [
+      {
+        "_uid": "db82a9f0-c512-4800-bf54-4661a50a6c08",
+        "lote": "OF-1442-26",
+        "embalado": false,
+        "entrada_id": "23fec488-0726-4c02-8d8f-dbb2b069c0f6",
+        "tipo_origem": "tanka",
+        "entrada_codigo": "TANKA 32 - REPCLEAN (5.000 L)",
+        "massa_retirada": 5350,
+        "saldo_restante": 0,
+        "unidade_medida": "L",
+        "volume_retirado": 5000,
+        "saldo_disponivel": 5000
+      }
+    ],
+    "destinos": [
+      {
+        "tipo_embalagem": "Vasilhame",
+        "placa": "29099-8",
+        "volume": 2561.786
+      },
+      {
+        "tipo_embalagem": "Vasilhame",
+        "placa": "29265-8",
+        "volume": 2438.214
+      }
+    ]
+  },
+  "T504": {
+    "id": "ca424aa4-eff3-4301-bedf-e1ad5c91410f",
+    "data": "2026-11-26",
+    "created_at": "2026-11-26T17:35:37.526572+00:00",
+    "produto_nome": "REPCLEAN",
+    "densidade": "1.07",
+    "origens": [
+      {
+        "_uid": "4aa1a1b3-418a-4f6d-8fc0-67708623cee2",
+        "lote": "OF-1504-26",
+        "embalado": false,
+        "tanka_id": "23fec488-0726-4c02-8d8f-dbb2b069c0f6",
+        "entrada_id": "23fec488-0726-4c02-8d8f-dbb2b069c0f6",
+        "tipo_origem": "tanka",
+        "tanka_codigo": "TANKA 32",
+        "entrada_codigo": "TANKA 32 — Lote OF-1504-26",
+        "massa_retirada": 21400,
+        "saldo_restante": 0,
+        "unidade_medida": "L",
+        "lotes_retirados": [
+          {
+            "lote": "OF-1504-26",
+            "volume_retirado": 6094,
+            "saldo_disponivel": 6094
+          },
+          {
+            "lote": "OF-1442-26",
+            "volume_retirado": 4756.259,
+            "saldo_disponivel": 4756.259
+          },
+          {
+            "lote": "OF-1444-26",
+            "volume_retirado": 9149.741,
+            "saldo_disponivel": 25000
+          }
+        ],
+        "volume_retirado": 20000,
+        "saldo_disponivel": 20000,
+        "lotes_disponiveis": [
+          {
+            "lote": "OF-1504-26",
+            "quantidade_l": 6094,
+            "saldo_disponivel": 6094
+          },
+          {
+            "lote": "OF-1442-26",
+            "quantidade_l": 4756.259,
+            "saldo_disponivel": 4756.259
+          },
+          {
+            "lote": "OF-1444-26",
+            "quantidade_l": 25000,
+            "saldo_disponivel": 25000
+          }
+        ]
+      }
+    ],
+    "destinos": [
+      {
+        "tipo_embalagem": "Vasilhame",
+        "placa": "29246-3",
+        "lote": "OF-1504-26",
+        "volume": 5000,
+        "composicao": [
+          {
+            "data": "2026-11-26",
+            "lote": "OF-1504-26",
+            "origem_index": 0,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T504"
+          }
+        ]
+      },
+      {
+        "tipo_embalagem": "Vasilhame",
+        "placa": "29252-7",
+        "lote": "OF-1442-26",
+        "volume": 5000,
+        "composicao": [
+          {
+            "data": "2026-11-26",
+            "lote": "OF-1504-26",
+            "origem_index": 0,
+            "quantidade_l": 1094,
+            "quantidade_kg": 1170.58,
+            "transbordo_codigo": "T504"
+          },
+          {
+            "data": "2026-11-26",
+            "lote": "OF-1442-26",
+            "origem_index": 1,
+            "quantidade_l": 3906,
+            "quantidade_kg": 4179.42,
+            "transbordo_codigo": "T504"
+          }
+        ]
+      },
+      {
+        "tipo_embalagem": "Vasilhame",
+        "placa": "29272-2",
+        "lote": "OF-1444-26",
+        "volume": 5000,
+        "composicao": [
+          {
+            "data": "2026-11-26",
+            "lote": "OF-1442-26",
+            "origem_index": 1,
+            "quantidade_l": 850.259,
+            "quantidade_kg": 909.777,
+            "transbordo_codigo": "T504"
+          },
+          {
+            "data": "2026-11-26",
+            "lote": "OF-1444-26",
+            "origem_index": 2,
+            "quantidade_l": 4149.741,
+            "quantidade_kg": 4440.223,
+            "transbordo_codigo": "T504"
+          }
+        ]
+      },
+      {
+        "tipo_embalagem": "Vasilhame",
+        "placa": "29335-4",
+        "lote": "OF-1444-26",
+        "volume": 5000,
+        "composicao": [
+          {
+            "data": "2026-11-26",
+            "lote": "OF-1444-26",
+            "origem_index": 2,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T504"
+          }
+        ]
+      }
+    ]
+  },
+  "layers_before_T504": [
+    {
+      "lote": "—",
+      "volume": 1094.409
+    },
+    {
+      "lote": "OF-1515-26",
+      "volume": 23905.591
+    }
+  ],
+  "layers_before_T504_total": 25000,
+  "replay_notes": [],
+  "of1442_before_T504": 0,
+  "T504_origens_tanka32": [
+    {
+      "_uid": "4aa1a1b3-418a-4f6d-8fc0-67708623cee2",
+      "lote": "OF-1504-26",
+      "embalado": false,
+      "tanka_id": "23fec488-0726-4c02-8d8f-dbb2b069c0f6",
+      "entrada_id": "23fec488-0726-4c02-8d8f-dbb2b069c0f6",
+      "tipo_origem": "tanka",
+      "tanka_codigo": "TANKA 32",
+      "entrada_codigo": "TANKA 32 — Lote OF-1504-26",
+      "massa_retirada": 21400,
+      "saldo_restante": 0,
+      "unidade_medida": "L",
+      "lotes_retirados": [
+        {
+          "lote": "OF-1504-26",
+          "volume_retirado": 6094,
+          "saldo_disponivel": 6094
+        },
+        {
+          "lote": "OF-1442-26",
+          "volume_retirado": 4756.259,
+          "saldo_disponivel": 4756.259
+        },
+        {
+          "lote": "OF-1444-26",
+          "volume_retirado": 9149.741,
+          "saldo_disponivel": 25000
+        }
+      ],
+      "volume_retirado": 20000,
+      "saldo_disponivel": 20000,
+      "lotes_disponiveis": [
+        {
+          "lote": "OF-1504-26",
+          "quantidade_l": 6094,
+          "saldo_disponivel": 6094
+        },
+        {
+          "lote": "OF-1442-26",
+          "quantidade_l": 4756.259,
+          "saldo_disponivel": 4756.259
+        },
+        {
+          "lote": "OF-1444-26",
+          "quantidade_l": 25000,
+          "saldo_disponivel": 25000
+        }
+      ]
+    }
+  ],
+  "T504_destinos_with_1442": [
+    {
+      "placa": "29252-7",
+      "quantidade_l": 3906,
+      "origem_index": 1
+    },
+    {
+      "placa": "29272-2",
+      "quantidade_l": 850.259,
+      "origem_index": 1
+    }
+  ],
+  "T504_total_1442": 4756.259,
+  "vasilhames_T504": []
+}
