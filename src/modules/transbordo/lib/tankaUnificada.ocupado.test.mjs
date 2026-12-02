@@ -165,18 +165,18 @@ describe("computeTankaVolumeOcupado", () => {
     assert.equal(ocupado, 0);
   });
 
-  it("Ordem/Validação: residual TB sem Ind NÃO ocupa (alinha Tankagem vazia)", () => {
+  it("sem footprint Ind: usa saldo TB (tankas só-TB / REPCLEAN)", () => {
     const ocupado = computeTankaVolumeOcupado({
-      isotanqueId: "tanka-36",
-      tankaCodigo: "TANKA 36",
+      isotanqueId: "tanka-repclean",
+      tankaCodigo: "TANKA 32",
       transbordos: [
         {
           id: "op-tb",
           destinos: [
             {
               tipo_embalagem: "Tankagem",
-              tanka_id: "tanka-36",
-              tanka_codigo: "TANKA 36",
+              tanka_id: "tanka-repclean",
+              tanka_codigo: "TANKA 32",
               volume_total: 19422,
             },
           ],
@@ -185,16 +185,16 @@ describe("computeTankaVolumeOcupado", () => {
       indContainers: [],
       indStock: [],
     });
-    assert.equal(ocupado, 0);
+    assert.equal(ocupado, 19422);
   });
 
-  it("Ordem/Validação: sem footprint Ind e sem volume Ind → 0 (não usa OPs)", () => {
+  it("sem footprint Ind: saldo TB líquido (entrada − saída)", () => {
     const ocupado = computeTankaVolumeOcupado({
       isotanqueId: "tanka-99",
       tankaCodigo: "TANKA 99",
       transbordos: [
         {
-          id: "op-tb",
+          id: "op-in",
           destinos: [
             {
               tipo_embalagem: "Tankagem",
@@ -204,11 +204,22 @@ describe("computeTankaVolumeOcupado", () => {
             },
           ],
         },
+        {
+          id: "op-out",
+          origens: [
+            {
+              tipo_origem: "tanka",
+              tanka_id: "tanka-99",
+              tanka_codigo: "TANKA 99",
+              volume_retirado: 1200,
+            },
+          ],
+        },
       ],
       indContainers: [],
       indStock: [],
     });
-    assert.equal(ocupado, 0);
+    assert.equal(ocupado, 3800);
   });
 
   it("abate volume de destino Tankagem em validação pendente", () => {

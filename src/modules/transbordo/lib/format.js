@@ -104,10 +104,15 @@ export const TOLERANCIA_ALINHAMENTO_MASSA_KG = 1;
 
 /**
  * Ajusta `massa` dos itens para somar exatamente `quantidadeKg`.
- * Só age quando a diferença é residual de arredondamento (vol × dens).
+ * Por padrão só age quando a diferença é residual de arredondamento (vol × dens).
+ * Com `force: true` (ex.: modal/PDF de comunicação) reconcilia sempre.
  * O último item com massa absorve o residual (preserva as demais linhas).
  */
-export function alignDestinosMassaToQuantidade(destinos = [], quantidadeKg) {
+export function alignDestinosMassaToQuantidade(
+  destinos = [],
+  quantidadeKg,
+  { force = false } = {}
+) {
   const target = roundMass(quantidadeKg);
   if (!(target > 0) || !Array.isArray(destinos) || destinos.length === 0) {
     return destinos;
@@ -119,7 +124,10 @@ export function alignDestinosMassaToQuantidade(destinos = [], quantidadeKg) {
   if (!(sum > 0)) return destinos;
 
   const delta = roundMass(sum - target);
-  if (Math.abs(delta) > TOLERANCIA_ALINHAMENTO_MASSA_KG + 1e-9) {
+  if (
+    !force &&
+    Math.abs(delta) > TOLERANCIA_ALINHAMENTO_MASSA_KG + 1e-9
+  ) {
     return destinos;
   }
   if (Math.abs(delta) <= 1e-9) return destinos;

@@ -6,7 +6,6 @@ import {
   formatQuantidade,
   roundMass,
   alignDestinosMassaToQuantidade,
-  TOLERANCIA_ALINHAMENTO_MASSA_KG,
 } from "@transbordo/lib/format";
 import { origemPertenceAEntrada } from "@transbordo/lib/entradaCodigo";
 import { isDestinoEstoqueEmbalado } from "@transbordo/lib/tiposEmbalagem";
@@ -351,6 +350,8 @@ export function buildEntradaRecebimentoViewModel({
       ? roundMass(pesoLiquido)
       : quantidadeInformadaKg;
 
+  // Comunicação: massa dos destinos deve reconciliar com a quantidade recebida
+  // (tabela/estoque), não com NF stale nem residual de densidade antiga.
   const destinosList = alignDestinosMassaToQuantidade(
     buildDestinosList({
       entrada,
@@ -359,7 +360,8 @@ export function buildEntradaRecebimentoViewModel({
       origemIds,
       destinosInformados,
     }),
-    quantidadeAlvoKg
+    quantidadeAlvoKg,
+    { force: true }
   );
 
   const transbordoTotais = destinosList.reduce(
@@ -369,13 +371,8 @@ export function buildEntradaRecebimentoViewModel({
     }),
     { volume: 0, massa: 0 }
   );
-  // Garante total de massa idêntico à quantidade operacional quando houve alinhamento.
-  if (
-    quantidadeAlvoKg > 0 &&
-    destinosList.length > 0 &&
-    Math.abs(transbordoTotais.massa - quantidadeAlvoKg) <=
-      TOLERANCIA_ALINHAMENTO_MASSA_KG + 1e-9
-  ) {
+  // Garante total de massa idêntico à quantidade operacional.
+  if (quantidadeAlvoKg > 0 && destinosList.length > 0) {
     transbordoTotais.massa = quantidadeAlvoKg;
   }
 

@@ -431,9 +431,14 @@ async function resolveControleLotes(entrada) {
 /**
  * Restaura quantidade_nf / quantidade_declarada a partir do payload da validação
  * quando a entrada granel fora da margem ficou só com a qty operacional.
+ * Não roda dentro da margem — evita gravar NF stale (ex.: soma de destinos)
+ * por cima da quantidade correta da tabela/estoque.
  */
 function enrichLotesNfFromValidacao(entrada, row) {
   const payload = asPayload(row?.entrada_payload);
+  const margem = entrada?.granel_margem ?? payload?.granel_margem;
+  if (margem !== "fora") return entrada;
+
   const srcLotes = Array.isArray(payload?.lotes) ? payload.lotes : [];
   const entradaLotes = Array.isArray(entrada?.lotes) ? entrada.lotes : [];
   if (!srcLotes.length || !entradaLotes.length) return entrada;

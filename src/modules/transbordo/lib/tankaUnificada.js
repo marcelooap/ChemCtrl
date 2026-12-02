@@ -179,8 +179,8 @@ function hasIndEmptyFootprint(tankName, stockEntries = [], containers = []) {
  * Precedência compartilhada entre merge e ocupado:
  * 1) Ind container/estoque com volume > 0
  * 2) Ind vazio com footprint (No Pátio vol 0, Expedido, tank_entries zerados)
- * 3) Saldo por OPs de Transbordo — só se `allowTransbordoFallback` (visão TB);
- *    Ordem/Validação desliga o fallback para espelhar a Tankagem Ind.
+ * 3) Saldo por OPs de Transbordo — se `allowTransbordoFallback` (tankas só-TB,
+ *    ex. REPCLEAN na Ordem sem Expedição)
  */
 function resolveTankaVolumeAuthority(
   indState,
@@ -647,9 +647,12 @@ export function mergeTankasUnificadas({
 /**
  * Volume ocupado da tanka para Ordem de Transbordo / Validação.
  *
- * Alinha à Tankagem Industrialização (`buildTankBalance`): só Ind conta.
- * Residual de OPs TB NÃO ocupa espaço — o consumo Ind não gera origem tanka
- * e deixava "L disp." falso (ex.: TANKA 36 vazia com 6.578 L disp.).
+ * Precedência (via resolveTankaVolumeAuthority):
+ * 1) Industrialização com volume > 0 (container / estoque MP)
+ * 2) Ind vazia com footprint (Expedido / No Pátio 0 / tank_entries) → 0
+ *    — ignora residual fantasma de OPs TB (ex.: TANKA 36)
+ * 3) Saldo do ledger de Transbordo — tankas só-TB (ex.: REPCLEAN) precisam
+ *    aparecer como origem e ocupar capacidade no destino
  *
  * Soma o líquido de validações pendentes (destinos Tankagem − origens tanka).
  *
@@ -668,19 +671,21 @@ export function computeTankaVolumeOcupado({
   excludeValidacaoId = null,
   aplicarPendenciasDestino = true,
 } = {}) {
-  // volumeTb / transbordos / ajustes: mantidos na assinatura por compat,
-  // mas o ocupado operacional da Ordem NÃO usa o ledger TB.
-  void transbordos;
-  void ajustes;
-
   const indState = computeIndTankState(
     [tankaCodigo, codigoItku].filter(Boolean),
     indStock,
     indContainers
   );
 
-  const base = resolveTankaVolumeAuthority(indState, 0, {
-    allowTransbordoFallback: false,
+  const volumeTb = computeTankaSaldo({
+    isotanqueId,
+    tankaCodigo,
+    transbordos,
+    ajustes,
+  });
+
+  const base = resolveTankaVolumeAuthority(indState, volumeTb, {
+    allowTransbordoFallback: true,
   }).volume;
 
   const pend = sumPendenciasTankaVolume({

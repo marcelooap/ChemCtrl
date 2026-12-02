@@ -1,0 +1,944 @@
+{
+  "cliente_esperado": {
+    "OF-1515-26_restante": 1244.409,
+    "OF-1502-26_disponivel": 5000,
+    "OF-1513-26": "disponivel_sem_tanque",
+    "29246-3": "questiona FPAN ou NORMAL"
+  },
+  "estoques": [
+    {
+      "codigo_estoque": 578,
+      "lote": "OF-1502-26",
+      "saldo_inicial": 31369,
+      "saldo_final": 31369,
+      "id_entrada": "E656",
+      "legacy_estoque_id": "e2ab057f-1e55-4a62-b883-675a7837e168",
+      "produto_nome": "REPCLEAN"
+    },
+    {
+      "codigo_estoque": 625,
+      "lote": "OF-1504-26",
+      "saldo_inicial": 31094,
+      "saldo_final": 31094,
+      "id_entrada": "E669",
+      "legacy_estoque_id": "2ee7ca48-a5b7-456b-ba9f-ecef893c8e69",
+      "produto_nome": "REPCLEAN"
+    },
+    {
+      "codigo_estoque": 667,
+      "lote": "OF-1513-26",
+      "saldo_inicial": 29276,
+      "saldo_final": 29276,
+      "id_entrada": "E711",
+      "legacy_estoque_id": "8e13b3f4-be96-4f14-a2f6-fadb4e4e10c4",
+      "produto_nome": "REPCLEAN"
+    },
+    {
+      "codigo_estoque": 660,
+      "lote": "OF-1515-26",
+      "saldo_inicial": 30150,
+      "saldo_final": 30150,
+      "id_entrada": "E703",
+      "legacy_estoque_id": "a67a59df-2490-405f-be53-744e2ad225a5",
+      "produto_nome": "REPCLEAN"
+    }
+  ],
+  "placa_29246_3": [
+    {
+      "id": "cc98c37d-82f9-426d-a7dd-7e4dc99929e3",
+      "placa": "29246-3",
+      "tipo": "Vasilhame",
+      "status": "Expedido",
+      "volume": 5000,
+      "lote": "OS-2024-26",
+      "composicao": [
+        {
+          "data": "2026-11-26",
+          "lote": "OS-2024-26",
+          "lote_manual": true,
+          "quantidade_l": 1094.409,
+          "data_validade": "2028-11-01",
+          "quantidade_kg": 1171,
+          "data_fabricacao": "2026-12-01",
+          "transbordo_codigo": "T504"
+        },
+        {
+          "data": "2026-11-26",
+          "lote": "OS-2024-26",
+          "lote_manual": true,
+          "quantidade_l": 3905.591,
+          "data_validade": "2028-11-01",
+          "quantidade_kg": 4179,
+          "data_fabricacao": "2026-12-01",
+          "transbordo_codigo": "T504"
+        }
+      ],
+      "observacao": null,
+      "codigo": "T504",
+      "data_saida": "2026-12-01",
+      "produto_nome": "REPCLEAN"
+    }
+  ],
+  "T504_destino_29246": {
+    "tipo": "Vasilhame",
+    "placa": "29246-3",
+    "lote": "OF-1515-26",
+    "vol": 5000,
+    "obs": "NORMAL",
+    "composicao": [
+      {
+        "data": "2026-11-26",
+        "lote": "OF-1504-26",
+        "origem_index": 0,
+        "quantidade_l": 1094.409,
+        "quantidade_kg": 1171.018,
+        "transbordo_codigo": "T504"
+      },
+      {
+        "data": "2026-11-26",
+        "lote": "OF-1515-26",
+        "origem_index": 1,
+        "quantidade_l": 3905.591,
+        "quantidade_kg": 4178.982,
+        "transbordo_codigo": "T504"
+      }
+    ]
+  },
+  "patioByLote": {
+    "OF-1515-26": {
+      "total": 21244.409,
+      "count": 5,
+      "rows": [
+        {
+          "placa": "OEGU921159",
+          "vol": 5000,
+          "lote_campo": "OF-1515-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T524",
+          "composicao": [
+            {
+              "data": "2026-11-30",
+              "lote": "OF-1515-26",
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T524"
+            }
+          ]
+        },
+        {
+          "placa": "29108-6",
+          "vol": 5000,
+          "lote_campo": "OF-1515-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T525",
+          "composicao": [
+            {
+              "data": "2026-11-30",
+              "lote": "OF-1515-26",
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T525"
+            }
+          ]
+        },
+        {
+          "placa": "29272-2",
+          "vol": 5000,
+          "lote_campo": "OF-1515-26",
+          "status": "No Pátio",
+          "obs": null,
+          "op": "T504",
+          "composicao": [
+            {
+              "data": "2026-11-26",
+              "lote": "OF-1515-26",
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T504"
+            }
+          ]
+        },
+        {
+          "placa": "29335-4",
+          "vol": 5000,
+          "lote_campo": "OF-1515-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T504",
+          "composicao": [
+            {
+              "data": "2026-11-26",
+              "lote": "OF-1515-26",
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T504"
+            }
+          ]
+        },
+        {
+          "placa": "OEGU921176",
+          "vol": 1244.409,
+          "lote_campo": "OF-1513-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T524",
+          "composicao": [
+            {
+              "data": "2026-11-30",
+              "lote": "OF-1515-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 1,
+              "quantidade_l": 1244.409,
+              "destino_index": 2,
+              "quantidade_kg": 1332,
+              "transbordo_codigo": "T524"
+            },
+            {
+              "data": "2026-11-30",
+              "lote": "OF-1513-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 2,
+              "quantidade_l": 3755.591,
+              "destino_index": 2,
+              "quantidade_kg": 4018,
+              "transbordo_codigo": "T524"
+            }
+          ]
+        }
+      ]
+    },
+    "OF-1502-26": {
+      "total": 31369,
+      "count": 8,
+      "rows": [
+        {
+          "placa": "29259-2",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "status": "No Pátio",
+          "obs": null,
+          "op": "T441",
+          "composicao": [
+            {
+              "data": "2026-11-19",
+              "lote": "OF-1502-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 0,
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T441"
+            }
+          ]
+        },
+        {
+          "placa": "30125-9",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "status": "No Pátio",
+          "obs": null,
+          "op": "T441",
+          "composicao": [
+            {
+              "data": "2026-11-19",
+              "lote": "OF-1502-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 0,
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T441"
+            }
+          ]
+        },
+        {
+          "placa": "OEGU921158",
+          "vol": 1368.591,
+          "lote_campo": "OF-1495-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T442",
+          "composicao": [
+            {
+              "data": "2026-11-19",
+              "lote": "OF-1495-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 0,
+              "quantidade_l": 3631.409,
+              "destino_index": 3,
+              "quantidade_kg": 3886,
+              "transbordo_codigo": "T442"
+            },
+            {
+              "data": "2026-11-19",
+              "lote": "OF-1502-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 1,
+              "quantidade_l": 1368.591,
+              "destino_index": 3,
+              "quantidade_kg": 1464,
+              "transbordo_codigo": "T442"
+            }
+          ]
+        },
+        {
+          "placa": "29066-5",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T477",
+          "composicao": [
+            {
+              "data": "2026-11-24",
+              "lote": "OF-1502-26",
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T477"
+            }
+          ]
+        },
+        {
+          "placa": "OEGU921157",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T442",
+          "composicao": [
+            {
+              "data": "2026-11-19",
+              "lote": "OF-1502-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 1,
+              "quantidade_l": 5000,
+              "destino_index": 4,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T442"
+            }
+          ]
+        },
+        {
+          "placa": "29266-6",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T477",
+          "composicao": [
+            {
+              "data": "2026-11-24",
+              "lote": "OF-1502-26",
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T477"
+            }
+          ]
+        },
+        {
+          "placa": "29299-9",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T477",
+          "composicao": [
+            {
+              "data": "2026-11-24",
+              "lote": "OF-1502-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 0,
+              "quantidade_l": 5000,
+              "destino_index": 1,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T477"
+            }
+          ]
+        },
+        {
+          "placa": "29074-6",
+          "vol": 0.409,
+          "lote_campo": "OF-1504-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T477",
+          "composicao": [
+            {
+              "data": "2026-11-24",
+              "lote": "OF-1502-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 0,
+              "quantidade_l": 0.409,
+              "destino_index": 3,
+              "quantidade_kg": 0,
+              "transbordo_codigo": "T477"
+            },
+            {
+              "data": "2026-11-24",
+              "lote": "OF-1504-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 1,
+              "quantidade_l": 4999.591,
+              "destino_index": 3,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T477"
+            }
+          ]
+        }
+      ]
+    },
+    "OF-1513-26": {
+      "total": 23755.591,
+      "count": 5,
+      "rows": [
+        {
+          "placa": "29093-1",
+          "vol": 5000,
+          "lote_campo": "OF-1513-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T525",
+          "composicao": [
+            {
+              "data": "2026-11-30",
+              "lote": "OF-1513-26",
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T525"
+            }
+          ]
+        },
+        {
+          "placa": "29333-7",
+          "vol": 5000,
+          "lote_campo": "OF-1513-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T525",
+          "composicao": [
+            {
+              "data": "2026-11-30",
+              "lote": "OF-1513-26",
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T525"
+            }
+          ]
+        },
+        {
+          "placa": "29363-8",
+          "vol": 5000,
+          "lote_campo": "OF-1513-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T525",
+          "composicao": [
+            {
+              "data": "2026-11-30",
+              "lote": "OF-1513-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 1,
+              "quantidade_l": 5000,
+              "destino_index": 2,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T525"
+            }
+          ]
+        },
+        {
+          "placa": "29446-4",
+          "vol": 5000,
+          "lote_campo": "OF-1513-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T525",
+          "composicao": [
+            {
+              "data": "2026-11-30",
+              "lote": "OF-1513-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 1,
+              "quantidade_l": 5000,
+              "destino_index": 1,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T525"
+            }
+          ]
+        },
+        {
+          "placa": "OEGU921176",
+          "vol": 3755.591,
+          "lote_campo": "OF-1513-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T524",
+          "composicao": [
+            {
+              "data": "2026-11-30",
+              "lote": "OF-1515-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 1,
+              "quantidade_l": 1244.409,
+              "destino_index": 2,
+              "quantidade_kg": 1332,
+              "transbordo_codigo": "T524"
+            },
+            {
+              "data": "2026-11-30",
+              "lote": "OF-1513-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 2,
+              "quantidade_l": 3755.591,
+              "destino_index": 2,
+              "quantidade_kg": 4018,
+              "transbordo_codigo": "T524"
+            }
+          ]
+        }
+      ]
+    },
+    "OF-1504-26": {
+      "total": 19999.591,
+      "count": 4,
+      "rows": [
+        {
+          "placa": "29965-7",
+          "vol": 5000,
+          "lote_campo": "OF-1504-26",
+          "status": "No Pátio",
+          "obs": "NORMAL.",
+          "op": "T518",
+          "composicao": [
+            {
+              "data": "2026-11-27",
+              "lote": "OF-1504-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 0,
+              "quantidade_l": 5000,
+              "destino_index": 1,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T518"
+            }
+          ]
+        },
+        {
+          "placa": "30077-3",
+          "vol": 5000,
+          "lote_campo": "OF-1504-26",
+          "status": "No Pátio",
+          "obs": "NORMAL.",
+          "op": "T518",
+          "composicao": [
+            {
+              "data": "2026-11-27",
+              "lote": "OF-1504-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 0,
+              "quantidade_l": 5000,
+              "destino_index": 0,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T518"
+            }
+          ]
+        },
+        {
+          "placa": "30135-5",
+          "vol": 5000,
+          "lote_campo": "OF-1504-26",
+          "status": "No Pátio",
+          "obs": "NORMAL.",
+          "op": "T518",
+          "composicao": [
+            {
+              "data": "2026-11-27",
+              "lote": "OF-1504-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 0,
+              "quantidade_l": 5000,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T518"
+            }
+          ]
+        },
+        {
+          "placa": "29074-6",
+          "vol": 4999.591,
+          "lote_campo": "OF-1504-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T477",
+          "composicao": [
+            {
+              "data": "2026-11-24",
+              "lote": "OF-1502-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 0,
+              "quantidade_l": 0.409,
+              "destino_index": 3,
+              "quantidade_kg": 0,
+              "transbordo_codigo": "T477"
+            },
+            {
+              "data": "2026-11-24",
+              "lote": "OF-1504-26",
+              "entrada_id": null,
+              "estoque_id": null,
+              "origem_index": 1,
+              "quantidade_l": 4999.591,
+              "destino_index": 3,
+              "quantidade_kg": 5350,
+              "transbordo_codigo": "T477"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "allByLote": {
+    "OF-1515-26": {
+      "total": 21244.409,
+      "rows": [
+        {
+          "placa": "OEGU921159",
+          "vol": 5000,
+          "lote_campo": "OF-1515-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T524",
+          "data_saida": null
+        },
+        {
+          "placa": "29108-6",
+          "vol": 5000,
+          "lote_campo": "OF-1515-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T525",
+          "data_saida": null
+        },
+        {
+          "placa": "29272-2",
+          "vol": 5000,
+          "lote_campo": "OF-1515-26",
+          "status": "No Pátio",
+          "obs": null,
+          "op": "T504",
+          "data_saida": null
+        },
+        {
+          "placa": "29335-4",
+          "vol": 5000,
+          "lote_campo": "OF-1515-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T504",
+          "data_saida": null
+        },
+        {
+          "placa": "OEGU921176",
+          "vol": 1244.409,
+          "lote_campo": "OF-1513-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T524",
+          "data_saida": null
+        }
+      ]
+    },
+    "OF-1502-26": {
+      "total": 31369,
+      "rows": [
+        {
+          "placa": "29259-2",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "status": "No Pátio",
+          "obs": null,
+          "op": "T441",
+          "data_saida": null
+        },
+        {
+          "placa": "30125-9",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "status": "No Pátio",
+          "obs": null,
+          "op": "T441",
+          "data_saida": null
+        },
+        {
+          "placa": "OEGU921158",
+          "vol": 1368.591,
+          "lote_campo": "OF-1495-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T442",
+          "data_saida": null
+        },
+        {
+          "placa": "29066-5",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T477",
+          "data_saida": null
+        },
+        {
+          "placa": "OEGU921157",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T442",
+          "data_saida": null
+        },
+        {
+          "placa": "29266-6",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T477",
+          "data_saida": null
+        },
+        {
+          "placa": "29299-9",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T477",
+          "data_saida": null
+        },
+        {
+          "placa": "29074-6",
+          "vol": 0.409,
+          "lote_campo": "OF-1504-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T477",
+          "data_saida": null
+        }
+      ]
+    },
+    "OF-1513-26": {
+      "total": 23755.591,
+      "rows": [
+        {
+          "placa": "29093-1",
+          "vol": 5000,
+          "lote_campo": "OF-1513-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T525",
+          "data_saida": null
+        },
+        {
+          "placa": "29333-7",
+          "vol": 5000,
+          "lote_campo": "OF-1513-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T525",
+          "data_saida": null
+        },
+        {
+          "placa": "29363-8",
+          "vol": 5000,
+          "lote_campo": "OF-1513-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T525",
+          "data_saida": null
+        },
+        {
+          "placa": "29446-4",
+          "vol": 5000,
+          "lote_campo": "OF-1513-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T525",
+          "data_saida": null
+        },
+        {
+          "placa": "OEGU921176",
+          "vol": 3755.591,
+          "lote_campo": "OF-1513-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T524",
+          "data_saida": null
+        }
+      ]
+    },
+    "OF-1504-26": {
+      "total": 19999.591,
+      "rows": [
+        {
+          "placa": "29965-7",
+          "vol": 5000,
+          "lote_campo": "OF-1504-26",
+          "status": "No Pátio",
+          "obs": "NORMAL.",
+          "op": "T518",
+          "data_saida": null
+        },
+        {
+          "placa": "30077-3",
+          "vol": 5000,
+          "lote_campo": "OF-1504-26",
+          "status": "No Pátio",
+          "obs": "NORMAL.",
+          "op": "T518",
+          "data_saida": null
+        },
+        {
+          "placa": "30135-5",
+          "vol": 5000,
+          "lote_campo": "OF-1504-26",
+          "status": "No Pátio",
+          "obs": "NORMAL.",
+          "op": "T518",
+          "data_saida": null
+        },
+        {
+          "placa": "29074-6",
+          "vol": 4999.591,
+          "lote_campo": "OF-1504-26",
+          "status": "No Pátio",
+          "obs": "FPANE",
+          "op": "T477",
+          "data_saida": null
+        }
+      ]
+    }
+  },
+  "T504_slices": [
+    {
+      "tipo": "tanka",
+      "tanka": "TANKA 32",
+      "lote": "OF-1504-26",
+      "vol": 20000,
+      "slices": [
+        {
+          "lote": "OF-1504-26",
+          "volume_retirado": 1094.409,
+          "saldo_disponivel": 1094.409
+        },
+        {
+          "lote": "OF-1515-26",
+          "volume_retirado": 18905.591,
+          "saldo_disponivel": 23905.591
+        }
+      ]
+    }
+  ],
+  "T525_slices": [
+    {
+      "tipo": "tanka",
+      "tanka": "TANKA 32",
+      "lote": "OF-1515-26",
+      "vol": 25000,
+      "slices": [
+        {
+          "lote": "OF-1515-26",
+          "volume_retirado": 5000,
+          "saldo_disponivel": 5000
+        },
+        {
+          "lote": "OF-1513-26",
+          "volume_retirado": 20000,
+          "saldo_disponivel": 20000
+        }
+      ]
+    }
+  ],
+  "T477_slices": [
+    {
+      "tipo": "tanka",
+      "tanka": "TANKA 32",
+      "lote": "OF-1502-26",
+      "vol": 20000,
+      "slices": [
+        {
+          "lote": "OF-1502-26",
+          "volume_retirado": 15000.409,
+          "saldo_disponivel": 15000.409
+        },
+        {
+          "lote": "OF-1504-26",
+          "volume_retirado": 4999.591,
+          "saldo_disponivel": 6094
+        }
+      ]
+    }
+  ],
+  "T524_slices": [
+    {
+      "tipo": "tanka",
+      "tanka": "TANKA 31",
+      "lote": "OF-1512-26",
+      "vol": 15000,
+      "slices": [
+        {
+          "lote": "OF-1512-26",
+          "volume_retirado": 5000,
+          "saldo_disponivel": 5000
+        },
+        {
+          "lote": "OF-1515-26",
+          "volume_retirado": 6244.409,
+          "saldo_disponivel": 6244.409
+        },
+        {
+          "lote": "OF-1513-26",
+          "volume_retirado": 3755.591,
+          "saldo_disponivel": 9276
+        }
+      ]
+    }
+  ],
+  "T510": {
+    "id": "120994e0-c925-4fee-8407-4ba4f46d42d3",
+    "created_at": "2026-11-27T10:41:06.031744+00:00",
+    "origens": [
+      {
+        "tipo": "entrada",
+        "tanka": "E711 - REPCLEAN — Lote OF-1513-26",
+        "lote": "OF-1513-26",
+        "vol": 29276
+      }
+    ],
+    "destinos": [
+      {
+        "tipo": "Tankagem",
+        "placa": "TANKA 32",
+        "vol": 20000
+      },
+      {
+        "tipo": "Tankagem",
+        "placa": "TANKA 31",
+        "vol": 9276
+      }
+    ]
+  }
+}

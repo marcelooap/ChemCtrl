@@ -52,19 +52,19 @@ const cases = [
     },
   },
   {
-    name: "residual TB sem Ind NÃO ocupa",
-    expected: 0,
+    name: "sem footprint Ind: usa saldo TB (REPCLEAN)",
+    expected: 19422,
     input: {
-      isotanqueId: "tanka-36",
-      tankaCodigo: "TANKA 36",
+      isotanqueId: "tanka-repclean",
+      tankaCodigo: "TANKA 32",
       transbordos: [
         {
           id: "op-tb",
           destinos: [
             {
               tipo_embalagem: "Tankagem",
-              tanka_id: "tanka-36",
-              tanka_codigo: "TANKA 36",
+              tanka_id: "tanka-repclean",
+              tanka_codigo: "TANKA 32",
               volume_total: 19422,
             },
           ],

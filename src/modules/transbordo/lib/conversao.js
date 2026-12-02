@@ -192,7 +192,8 @@ function toFiniteNumber(value) {
 
 /**
  * Quantidade da nota fiscal para exibição (comunicação / modal).
- * Se a pesagem fora da margem gravou o peso líquido em `quantidade`,
+ * Dentro da margem: usa `quantidade` (mesma base da tabela/estoque).
+ * Fora da margem: se a pesagem gravou o peso líquido em `quantidade`,
  * recupera a NF de `quantidade_declarada` / `quantidade_nf` ou da janela
  * de margem (kg e volume L/gal).
  */
@@ -201,12 +202,22 @@ export function getQuantidadeNotaFiscal(lote, entrada, { lotesCount = 1 } = {}) 
   const candidates = [lote?.quantidade_declarada, lote?.quantidade_nf]
     .map(toFiniteNumber)
     .filter((n) => n != null);
+  const margem = entrada?.granel_margem;
+  const dentroMargem = margem === "dentro";
+  const foraMargem = margem === "fora";
+
+  // Dentro da margem a qty operacional é a da NF — não preferir
+  // quantidade_declarada stale (ex.: soma de destinos / densidade antiga).
+  if (dentroMargem && operacional != null) {
+    return operacional;
+  }
+
   const declaredDistinct = candidates.find(
     (n) => operacional == null || Math.abs(n - operacional) > 0.5
   );
   if (declaredDistinct != null) return declaredDistinct;
 
-  if (entrada?.granel_margem === "fora" && lotesCount <= 1) {
+  if (foraMargem && lotesCount <= 1) {
     const um = String(lote?.unidade_medida || entrada?.unidade_medida || "kg")
       .trim()
       .toLowerCase();
