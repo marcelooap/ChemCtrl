@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   validateTankaOrigensLoteSaldo,
+  reconcileTankaOrigensLotesFifo,
   expandOrigemLoteVolumes,
   sumPendenciasTankaLotes,
 } from "./tankaLoteSaldoGuard.js";
@@ -300,5 +301,72 @@ describe("sumPendenciasTankaLotes", () => {
     const byLote = map.get(`id:${TANKA_ID}`);
     assert.ok(byLote);
     assert.equal(byLote.get(LOTE), 1000);
+  });
+});
+
+describe("reconcileTankaOrigensLotesFifo", () => {
+  it("expande lote declarado quando falta saldo mas a tanka tem mistura", () => {
+    const transbordos = [
+      {
+        id: "in-a",
+        codigo_transbordo: "T1",
+        created_at: "2026-11-01T10:00:00Z",
+        origens: [{ tipo_origem: "entrada", lote: "OF-A", volume_retirado: 5000 }],
+        destinos: [
+          {
+            tipo_embalagem: "Tankagem",
+            tanka_id: TANKA_ID,
+            tanka_codigo: TANKA,
+            volume_total: 5000,
+            composicao: [{ lote: "OF-A", quantidade_l: 5000 }],
+          },
+        ],
+      },
+      {
+        id: "in-b",
+        codigo_transbordo: "T2",
+        created_at: "2026-11-01T11:00:00Z",
+        origens: [{ tipo_origem: "entrada", lote: "OF-B", volume_retirado: 20000 }],
+        destinos: [
+          {
+            tipo_embalagem: "Tankagem",
+            tanka_id: TANKA_ID,
+            tanka_codigo: TANKA,
+            volume_total: 20000,
+            composicao: [{ lote: "OF-B", quantidade_l: 20000 }],
+          },
+        ],
+      },
+    ];
+
+    const { origens, adjusted, adjustments } = reconcileTankaOrigensLotesFifo({
+      origens: [
+        {
+          tipo_origem: "tanka",
+          tanka_id: TANKA_ID,
+          tanka_codigo: TANKA,
+          lote: "OF-A",
+          volume_retirado: 25000,
+        },
+      ],
+      transbordos,
+    });
+
+    assert.equal(adjusted, true);
+    assert.equal(adjustments.length, 1);
+    const slices = origens[0].lotes_retirados;
+    assert.deepEqual(
+      slices.map((s) => ({ lote: s.lote, volume_retirado: s.volume_retirado })),
+      [
+        { lote: "OF-A", volume_retirado: 5000 },
+        { lote: "OF-B", volume_retirado: 20000 },
+      ]
+    );
+
+    const validated = validateTankaOrigensLoteSaldo({
+      origens,
+      transbordos,
+    });
+    assert.equal(validated.ok, true);
   });
 });

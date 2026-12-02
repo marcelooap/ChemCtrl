@@ -203,6 +203,167 @@ export function availableTankaLotesMap({
 }
 
 /**
+ * Se o lote declarado (ou fatias) excede o saldo daquele lote na tanka, mas o
+ * volume total cabe no saldo da tanka, expande `lotes_retirados` em FIFO
+ * (declarado primeiro, depois demais lotes na ordem do ledger).
+ *
+ * Evita gravar rótulo único sobre volume misturado (caso T525/T504/T477).
+ * Se o volume total não cabe, devolve a origem inalterada (a validação estrita falha depois).
+ *
+ * @returns {{ origens: object[], adjusted: boolean, adjustments: Array<{ tanka: string, from: string, slices: object[] }> }}
+ */
+export function reconcileTankaOrigensLotesFifo({
+  origens = [],
+  transbordos = [],
+  excludeTransbordoId = null,
+  ajustes = [],
+  validacoesPendentes = [],
+  excludeValidacaoId = null,
+} = {}) {
+  const adjustments = [];
+  /** @type {Map<string, Map<string, number>>} */
+  const availableByTanka = new Map();
+
+  const cacheKey = (isotanqueId, tankaCodigo) => {
+    if (isotanqueId) return `id:${isotanqueId}`;
+    const c = String(tankaCodigo || "")
+      .trim()
+      .toUpperCase();
+    return c ? `codigo:${c}` : "";
+  };
+
+  const getAvailable = (isotanqueId, tankaCodigo) => {
+    const key = cacheKey(isotanqueId, tankaCodigo);
+    if (!key) return null;
+    if (availableByTanka.has(key)) return availableByTanka.get(key);
+    const map = availableTankaLotesMap({
+      isotanqueId,
+      tankaCodigo,
+      transbordos,
+      excludeTransbordoId,
+      ajustes,
+      validacoesPendentes,
+      excludeValidacaoId,
+    });
+    // Cópia mutável por payload
+    const copy = new Map(map);
+    availableByTanka.set(key, copy);
+    if (isotanqueId && tankaCodigo) {
+      const codeKey = cacheKey(null, tankaCodigo);
+      if (codeKey && !availableByTanka.has(codeKey)) {
+        availableByTanka.set(codeKey, copy);
+      }
+    }
+    return copy;
+  };
+
+  const nextOrigens = (origens || []).map((origem) => {
+    if ((origem?.tipo_origem || "") !== "tanka") return origem;
+
+    const { isotanqueId, tankaCodigo } = tankaRefFromOrigem(origem);
+    const available = getAvailable(isotanqueId, tankaCodigo);
+    if (!available) return origem;
+
+    const slicesIn = expandOrigemLoteVolumes(origem);
+    const totalSolicitado = roundVolume(
+      slicesIn.reduce((s, x) => s + x.volume, 0)
+    );
+    if (!(totalSolicitado > 0)) return origem;
+
+    const totalDisp = roundVolume(
+      [...available.values()].reduce((s, v) => s + Math.max(0, v), 0)
+    );
+    if (totalSolicitado > totalDisp) {
+      // Sem saldo total — deixa a validação estrita rejeitar.
+      return origem;
+    }
+
+    let needsExpand = false;
+    for (const slice of slicesIn) {
+      const key = slice.lote || "—";
+      const disp = Math.max(0, roundVolume(available.get(key) || 0));
+      if (slice.volume > disp) {
+        needsExpand = true;
+        break;
+      }
+    }
+    if (!needsExpand) {
+      // Consome do cache na ordem declarada
+      for (const slice of slicesIn) {
+        const key = slice.lote || "—";
+        const disp = Math.max(0, roundVolume(available.get(key) || 0));
+        available.set(key, Math.max(0, roundVolume(disp - slice.volume)));
+      }
+      return origem;
+    }
+
+    // FIFO: declarado primeiro (primeiro slice / origem.lote), depois demais.
+    const declaredKey = slicesIn[0]?.lote || normLote(origem.lote) || "—";
+    const working = new Map(available);
+    const slicesOut = [];
+    let remaining = totalSolicitado;
+
+    const takeFrom = (key) => {
+      if (remaining <= 0) return;
+      const disp = Math.max(0, roundVolume(working.get(key) || 0));
+      if (!(disp > 0)) return;
+      const take = Math.min(disp, remaining);
+      slicesOut.push({
+        lote: key === "—" ? "" : key,
+        volume_retirado: take,
+        saldo_disponivel: disp,
+      });
+      working.set(key, roundVolume(disp - take));
+      remaining = roundVolume(remaining - take);
+    };
+
+    takeFrom(declaredKey);
+    for (const [key] of working) {
+      if (remaining <= 0) break;
+      if (key === declaredKey) continue;
+      takeFrom(key);
+    }
+
+    if (remaining > 0 || slicesOut.length === 0) {
+      return origem;
+    }
+
+    // Atualiza cache global com o que foi consumido
+    for (const [key, qty] of working) {
+      available.set(key, qty);
+    }
+
+    const label =
+      String(tankaCodigo || "").trim() ||
+      String(isotanqueId || "").trim() ||
+      "tanka";
+    adjustments.push({
+      tanka: label,
+      from: declaredKey,
+      slices: slicesOut,
+    });
+
+    return {
+      ...origem,
+      lote: slicesOut[0]?.lote || origem.lote || "",
+      volume_retirado: totalSolicitado,
+      lotes_retirados: slicesOut,
+      lotes_disponiveis: slicesOut.map((s) => ({
+        lote: s.lote,
+        quantidade_l: s.saldo_disponivel,
+        saldo_disponivel: s.saldo_disponivel,
+      })),
+    };
+  });
+
+  return {
+    origens: nextOrigens,
+    adjusted: adjustments.length > 0,
+    adjustments,
+  };
+}
+
+/**
  * Valida que cada retirada por lote de origens tanka cabe no saldo do lote.
  *
  * @returns {{ ok: boolean, violations: Array<{ tanka: string, lote: string, disponivel: number, solicitado: number, message: string }> }}

@@ -137,8 +137,67 @@ function isNoPatio(status) {
   return folded === "NO PATIO";
 }
 
+function isExpedido(status) {
+  const folded = normName(status)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  return folded === "EXPEDIDO";
+}
+
 function cleanText(value) {
   return String(value || "").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Ind já gerenciou esta tanka e hoje não há volume positivo no pátio/estoque.
+ * Cobre esvaziamento real (container → Expedido + stock zerado) sem deixar o
+ * ledger residual de OPs de Transbordo "ressuscitar" ocupação fantasma.
+ */
+function hasIndEmptyFootprint(tankName, stockEntries = [], containers = []) {
+  const names = nameSet(tankName);
+  if (names.size === 0) return false;
+  const matches = (value) => names.has(normName(value));
+
+  for (const c of containers || []) {
+    if (!isTankContainer(c) || !matches(c.container_number)) continue;
+    if (isNoPatio(c.status) || isExpedido(c.status)) return true;
+  }
+
+  for (const s of stockEntries || []) {
+    const entries = parseArr(s.tank_entries);
+    if (entries.length) {
+      if (entries.some((te) => matches(te.tank_name))) return true;
+    } else if (matches(s.tank_name) && s.tank_storage) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Precedência compartilhada entre merge e ocupado (Ordem / visão unificada):
+ * 1) Ind container/estoque com volume > 0
+ * 2) Ind vazio com footprint (No Pátio vol 0, Expedido, tank_entries zerados)
+ * 3) Saldo por OPs de Transbordo (só tanks sem rastreio Ind)
+ */
+function resolveTankaVolumeAuthority(indState, volumeTb) {
+  if (
+    (indState?.source === "ind_container" || indState?.source === "ind_stock") &&
+    Number(indState.volume) > 0
+  ) {
+    return {
+      volume: roundVolume(indState.volume),
+      source: indState.source,
+    };
+  }
+  if (indState?.source === "ind_empty") {
+    return { volume: 0, source: "ind_empty" };
+  }
+  if (volumeTb > 0) {
+    return { volume: roundVolume(volumeTb), source: "transbordo" };
+  }
+  return { volume: 0, source: "none" };
 }
 
 /**
@@ -146,6 +205,9 @@ function cleanText(value) {
  * Vasilhame tipo Tankagem "No Pátio" (container_number = nome da tanka)
  * tem prioridade sobre o estoque de MP armazenado em tanka.
  * `tankName` pode ser string ou lista (tanka e código ITKU).
+ *
+ * Quando o volume Ind é 0 mas há footprint (No Pátio/Expedido/tank_entries),
+ * retorna `source: "ind_empty"` para não cair no ledger residual de Transbordo.
  */
 export function computeIndTankState(tankName, stockEntries = [], containers = []) {
   const names = nameSet(tankName);
@@ -264,17 +326,32 @@ export function computeIndTankState(tankName, stockEntries = [], containers = []
 
   const useStock = stockVolume > 0;
   const volume = useStock ? stockVolume : containerVolume;
-  if (volume <= 0) return { ...EMPTY_IND_STATE };
+  if (volume > 0) {
+    return {
+      volume: roundVolume(volume),
+      produto,
+      cliente,
+      lote,
+      densidade: densidade > 0 ? densidade : "",
+      lotes: useStock ? stockLotes : lotes,
+      source: useStock ? "ind_stock" : "ind_container",
+    };
+  }
 
-  return {
-    volume: roundVolume(volume),
-    produto,
-    cliente,
-    lote,
-    densidade: densidade > 0 ? densidade : "",
-    lotes: useStock ? stockLotes : lotes,
-    source: useStock ? "ind_stock" : "ind_container",
-  };
+  // Volume 0 com footprint Ind → autoridade vazia (não usar residual TB).
+  if (hasIndEmptyFootprint(tankName, stockEntries, containers)) {
+    return {
+      volume: 0,
+      produto: "",
+      cliente: "",
+      lote: "",
+      densidade: "",
+      lotes: [],
+      source: "ind_empty",
+    };
+  }
+
+  return { ...EMPTY_IND_STATE };
 }
 
 function resolveTransbordoProduto(iso, tankaCodigo, transbordos) {
@@ -370,9 +447,9 @@ function collectOrphanOperacionalNames(masterKeys, indContainers, indStock) {
  * Visão unificada a partir do mestre `cadastro_tanka` (+ volume operacional TB/Ind).
  *
  * Precedência do estado real:
- * 1) Vasilhame Tankagem "No Pátio" da Industrialização com volume > 0
- * 2) Saldo por OPs de Transbordo (quando > 0)
- * 3) Fallback de estoque MP em tanka (Industrialização)
+ * 1) Vasilhame Tankagem "No Pátio" / estoque MP da Industrialização com volume > 0
+ * 2) Ind vazia com footprint (No Pátio vol 0, Expedido, tank_entries zerados)
+ * 3) Saldo por OPs de Transbordo (quando > 0 e sem footprint Ind)
  * 4) Metadados de cadastro (volume 0)
  *
  * Órfãos operacionais (container/estoque sem mestre) entram com `orfaoOperacional: true`.
@@ -489,35 +566,33 @@ export function mergeTankasUnificadas({
       const indCadastroCliente = row.cadastroCliente || row.indTank?.client || "";
       const indCadastroLote = row.cadastroLote || row.indTank?.lot || "";
 
-      let volumeAtual = 0;
+      const authority = resolveTankaVolumeAuthority(indState, row.volumeTb);
+      let volumeAtual = authority.volume;
+      let volumeSource = authority.source;
       let produto = "";
       let cliente_nome = "";
       let lote = "";
-      let volumeSource = "none";
       let densidade = row.densidade || "";
 
-      if (indState.source === "ind_container" && indState.volume > 0) {
-        volumeAtual = indState.volume;
+      if (
+        volumeSource === "ind_container" ||
+        volumeSource === "ind_stock"
+      ) {
         produto = indState.produto || indCadastroProduto || row.produtoTb || "";
         cliente_nome =
           indState.cliente || indCadastroCliente || row.clienteTb || "";
         lote = indState.lote || indCadastroLote || "";
         if (indState.densidade) densidade = indState.densidade;
-        volumeSource = "ind_container";
-      } else if (row.volumeTb > 0) {
-        volumeAtual = row.volumeTb;
+      } else if (volumeSource === "transbordo") {
         produto = row.produtoTb || indState.produto || indCadastroProduto || "";
         cliente_nome =
           row.clienteTb || indState.cliente || indCadastroCliente || "";
-        volumeSource = "transbordo";
-      } else if (indState.source === "ind_stock") {
-        volumeAtual = indState.volume;
-        produto = indState.produto || indCadastroProduto || row.produtoTb || "";
+      } else if (volumeSource === "ind_empty") {
+        volumeAtual = 0;
+        produto = "";
         cliente_nome =
-          indState.cliente || indCadastroCliente || row.clienteTb || "";
-        lote = indState.lote || indCadastroLote || "";
-        if (indState.densidade) densidade = indState.densidade;
-        volumeSource = "ind_stock";
+          indCadastroCliente || row.clienteTb || indState.cliente || "";
+        lote = "";
       } else {
         volumeAtual = 0;
         produto = row.produtoTb || indCadastroProduto || indState.produto || "";
@@ -566,9 +641,9 @@ export function mergeTankasUnificadas({
 
 /**
  * Volume ocupado da tanka com a mesma precedência de `mergeTankasUnificadas`:
- * 1) Vasilhame Tankagem Ind "No Pátio" com volume > 0
- * 2) Saldo por OPs de Transbordo
- * 3) Estoque MP em tanka (Industrialização)
+ * 1) Vasilhame / estoque MP Ind com volume > 0
+ * 2) Ind vazia com footprint (ignora residual de OPs TB — alinha Tankagem Ind)
+ * 3) Saldo por OPs de Transbordo (tanks só TB)
  *
  * Soma ainda o líquido de validações pendentes (destinos Tankagem − origens
  * tanka), para o "L disp." do envase não ignorar reservas ainda não efetivadas.
@@ -602,14 +677,7 @@ export function computeTankaVolumeOcupado({
     indContainers
   );
 
-  let base = 0;
-  if (indState.source === "ind_container" && indState.volume > 0) {
-    base = roundVolume(indState.volume);
-  } else if (volumeTb > 0) {
-    base = volumeTb;
-  } else if (indState.source === "ind_stock") {
-    base = roundVolume(indState.volume);
-  }
+  const base = resolveTankaVolumeAuthority(indState, volumeTb).volume;
 
   const pend = sumPendenciasTankaVolume({
     isotanqueId,
@@ -670,9 +738,11 @@ export function buildIndTankaDetalhe(tank) {
       ? "Industrialização — vasilhame"
       : tank.volumeSource === "ind_stock"
         ? "Industrialização — estoque"
-        : tank.volumeSource === "ind_cadastro"
-          ? "Industrialização — cadastro"
-          : "";
+        : tank.volumeSource === "ind_empty"
+          ? "Industrialização — vazia"
+          : tank.volumeSource === "ind_cadastro"
+            ? "Industrialização — cadastro"
+            : "";
 
   return {
     id: tank.id,

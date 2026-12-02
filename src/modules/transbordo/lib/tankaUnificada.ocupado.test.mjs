@@ -1,6 +1,6 @@
 /**
  * Volume ocupado no envase deve refletir containers Ind (não só OPs TB).
- * Executar: npx vite-node src/modules/transbordo/lib/tankaUnificada.ocupado.test.mjs
+ * Executar: npx vite-node@3.2.4 --test src/modules/transbordo/lib/tankaUnificada.ocupado.test.mjs
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -71,6 +71,120 @@ describe("computeTankaVolumeOcupado", () => {
       ],
     });
     assert.equal(ocupado, 4200);
+  });
+
+  it("estoque MP prevalece sobre residual TB (não sombra Ind)", () => {
+    const ocupado = computeTankaVolumeOcupado({
+      isotanqueId: "tanka-35",
+      tankaCodigo: "TANKA 35",
+      transbordos: [
+        {
+          id: "op-old",
+          destinos: [
+            {
+              tipo_embalagem: "Tankagem",
+              tanka_id: "tanka-35",
+              tanka_codigo: "TANKA 35",
+              volume_total: 19422,
+            },
+          ],
+        },
+      ],
+      indContainers: [],
+      indStock: [
+        {
+          tank_storage: true,
+          tank_name: "TANKA 35",
+          tank_volume: 1611,
+          current_stock: 1611,
+          mp_name: "ÁCIDO ACÉTICO GLACIAL",
+        },
+      ],
+    });
+    assert.equal(ocupado, 1611);
+  });
+
+  it("Ind vazia após Expedido ignora residual TB (TANKA 36)", () => {
+    const ocupado = computeTankaVolumeOcupado({
+      isotanqueId: "tanka-36",
+      tankaCodigo: "TANKA 36",
+      transbordos: [
+        {
+          id: "op-residual",
+          destinos: [
+            {
+              tipo_embalagem: "Tankagem",
+              tanka_id: "tanka-36",
+              tanka_codigo: "TANKA 36",
+              volume_total: 19422,
+            },
+          ],
+        },
+      ],
+      indContainers: [
+        {
+          type: "Tankagem",
+          status: "Expedido",
+          container_number: "TANKA 36",
+          volume: 0,
+          product: "SISBRAX ACE 75",
+        },
+      ],
+      indStock: [],
+    });
+    assert.equal(ocupado, 0);
+  });
+
+  it("No Pátio com volume 0 também ignora residual TB", () => {
+    const ocupado = computeTankaVolumeOcupado({
+      isotanqueId: "tanka-36",
+      tankaCodigo: "TANKA 36",
+      transbordos: [
+        {
+          id: "op-residual",
+          destinos: [
+            {
+              tipo_embalagem: "Tankagem",
+              tanka_id: "tanka-36",
+              tanka_codigo: "TANKA 36",
+              volume_total: 8000,
+            },
+          ],
+        },
+      ],
+      indContainers: [
+        {
+          type: "Tankagem",
+          status: "No Pátio",
+          container_number: "TANKA 36",
+          volume: 0,
+        },
+      ],
+    });
+    assert.equal(ocupado, 0);
+  });
+
+  it("tanka só TB (sem footprint Ind) ainda usa saldo de OPs", () => {
+    const ocupado = computeTankaVolumeOcupado({
+      isotanqueId: "tanka-99",
+      tankaCodigo: "TANKA 99",
+      transbordos: [
+        {
+          id: "op-tb",
+          destinos: [
+            {
+              tipo_embalagem: "Tankagem",
+              tanka_id: "tanka-99",
+              tanka_codigo: "TANKA 99",
+              volume_total: 5000,
+            },
+          ],
+        },
+      ],
+      indContainers: [],
+      indStock: [],
+    });
+    assert.equal(ocupado, 5000);
   });
 
   it("abate volume de destino Tankagem em validação pendente", () => {

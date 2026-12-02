@@ -57,7 +57,10 @@ function sortedChronoReadOnly(transbordos) {
   return sorted;
 }
 
-/** True se destino/origem se refere à tanka (por id ou código). */
+/**
+ * True se destino/origem se refere à tanka (por id ou código).
+ * Aceita entrada_codigo no formato "TANKA 32 — Lote OF-xxxx" (prefixo + separador).
+ */
 export function matchesTanka(ref, isotanqueId, tankaCodigo) {
   if (!ref) return false;
   if (isotanqueId && (ref.tanka_id === isotanqueId || ref.entrada_id === isotanqueId)) {
@@ -65,9 +68,16 @@ export function matchesTanka(ref, isotanqueId, tankaCodigo) {
   }
   const codigo = normPlaca(tankaCodigo);
   if (!codigo) return false;
+  if (normPlaca(ref.tanka_codigo) === codigo) return true;
+  if (normPlaca(ref.placa) === codigo) return true;
+  const entrada = normPlaca(ref.entrada_codigo);
+  if (!entrada) return false;
+  if (entrada === codigo) return true;
+  // Labels legados: "TANKA 32 — Lote …" / "TANKA 32 - REPCLEAN (5.000 L)"
   return (
-    normPlaca(ref.tanka_codigo) === codigo ||
-    normPlaca(ref.entrada_codigo) === codigo
+    entrada.startsWith(`${codigo} `) ||
+    entrada.startsWith(`${codigo}—`) ||
+    entrada.startsWith(`${codigo}-`)
   );
 }
 

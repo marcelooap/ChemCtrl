@@ -1,0 +1,1160 @@
+{
+  "generated_at": "2026-12-02T10:47:05.002Z",
+  "total_estoques": 34,
+  "problems_count": 4,
+  "focus": [
+    {
+      "codigo_estoque": 249,
+      "legacy_id": "7b9f3dcd-4034-4df2-8ee5-21a28a88c846",
+      "lote": "OF-1442-26",
+      "entrada": 30000,
+      "saldo_final_db": 2438.214,
+      "fill_tanka": 30000,
+      "consumo_tanka_rotulado": 30000,
+      "overdraw_vs_entrada": 0,
+      "overdraw_vs_fill": 0,
+      "patio_vol": 0,
+      "patio_count": 0,
+      "patio_placas": [],
+      "fill_ops": [
+        {
+          "op": "T120",
+          "tanka": "TANKA 34",
+          "vol": 25000
+        },
+        {
+          "op": "T120",
+          "tanka": "TANKA 32",
+          "vol": 5000
+        }
+      ],
+      "consumo_ops": [
+        {
+          "op": "T121",
+          "tanka": "TANKA 34 - REPCLEAN (25.000 L)",
+          "vol": 25000
+        },
+        {
+          "op": "T122",
+          "tanka": "TANKA 32 - REPCLEAN (5.000 L)",
+          "vol": 5000
+        }
+      ]
+    },
+    {
+      "codigo_estoque": 514,
+      "legacy_id": "6a6c18fa-ebaa-4f72-bb59-7eb57dc09886",
+      "lote": "OF-1481-26",
+      "entrada": 29794.392,
+      "saldo_final_db": 29794.392,
+      "fill_tanka": 29794.392,
+      "consumo_tanka_rotulado": 29794.392,
+      "overdraw_vs_entrada": 0,
+      "overdraw_vs_fill": 0,
+      "patio_vol": 0,
+      "patio_count": 0,
+      "patio_placas": [],
+      "fill_ops": [
+        {
+          "op": "T362",
+          "tanka": "TANKA 34",
+          "vol": 25000
+        },
+        {
+          "op": "T362",
+          "tanka": "TANKA 32",
+          "vol": 4794.392
+        }
+      ],
+      "consumo_ops": [
+        {
+          "op": "T366",
+          "tanka": "TANKA 34 - REPCLEAN (25.000 L)",
+          "vol": 25000
+        },
+        {
+          "op": "T414",
+          "tanka": "TANKA 32 - REPCLEAN (23.631,409 L)",
+          "vol": 4794.392
+        }
+      ]
+    },
+    {
+      "codigo_estoque": 522,
+      "legacy_id": "327ee701-ffd6-4521-9a06-818803e6be12",
+      "lote": "OF-1487-26",
+      "entrada": 29738,
+      "saldo_final_db": 29738,
+      "fill_tanka": 33219.467,
+      "consumo_tanka_rotulado": 33219.467,
+      "overdraw_vs_entrada": 3481.467,
+      "overdraw_vs_fill": 0,
+      "patio_vol": 0,
+      "patio_count": 0,
+      "patio_placas": [],
+      "fill_ops": [
+        {
+          "op": "T250",
+          "tanka": "TANKA 31",
+          "vol": 3481.467
+        },
+        {
+          "op": "T370",
+          "tanka": "TANKA 34",
+          "vol": 25000
+        },
+        {
+          "op": "T370",
+          "tanka": "TANKA 32",
+          "vol": 4738
+        }
+      ],
+      "consumo_ops": [
+        {
+          "op": "T251",
+          "tanka": "TANKA 31 - REPCLEAN (5.601,473 L)",
+          "vol": 3481.467
+        },
+        {
+          "op": "T390",
+          "tanka": "TANKA 34 - REPCLEAN (25.000 L)",
+          "vol": 25000
+        },
+        {
+          "op": "T414",
+          "tanka": "TANKA 32 - REPCLEAN (23.631,409 L)",
+          "vol": 504.591
+        },
+        {
+          "op": "T422",
+          "tanka": "TANKA 32 - REPCLEAN (13.631,409 L)",
+          "vol": 4233.409
+        }
+      ]
+    },
+    {
+      "codigo_estoque": 531,
+      "legacy_id": "9fd334a9-f418-4f8c-b710-b5ac118f2f5c",
+      "lote": "OF-1493-26",
+      "entrada": 29290,
+      "saldo_final_db": 29290,
+      "fill_tanka": 29290,
+      "consumo_tanka_rotulado": 29290,
+      "overdraw_vs_entrada": 0,
+      "overdraw_vs_fill": 0,
+      "patio_vol": 3523.409,
+      "patio_count": 1,
+      "patio_placas": [
+        {
+          "placa": "OEGU921181",
+          "vol": 3523.409,
+          "lote_campo": "OF-1493-26",
+          "op": "T422"
+        }
+      ],
+      "fill_ops": [
+        {
+          "op": "T382",
+          "tanka": "TANKA 31",
+          "vol": 25000
+        },
+        {
+          "op": "T382",
+          "tanka": "TANKA 32",
+          "vol": 4290
+        }
+      ],
+      "consumo_ops": [
+        {
+          "op": "T400",
+          "tanka": "TANKA 31 - REPCLEAN (25.000 L)",
+          "vol": 25000
+        },
+        {
+          "op": "T422",
+          "tanka": "TANKA 32 - REPCLEAN (13.631,409 L)",
+          "vol": 4290
+        }
+      ]
+    },
+    {
+      "codigo_estoque": 549,
+      "legacy_id": "2587a789-67a7-406f-a8ad-8df08f404d7f",
+      "lote": "OF-1495-26",
+      "entrada": 30108,
+      "saldo_final_db": 30108,
+      "fill_tanka": 30108,
+      "consumo_tanka_rotulado": 30108,
+      "overdraw_vs_entrada": 0,
+      "overdraw_vs_fill": 0,
+      "patio_vol": 30108,
+      "patio_count": 7,
+      "patio_placas": [
+        {
+          "placa": "30074-9",
+          "vol": 5000,
+          "lote_campo": "OF-1495-26",
+          "op": "T442"
+        },
+        {
+          "placa": "OEGU921169",
+          "vol": 5000,
+          "lote_campo": "OF-1495-26",
+          "op": "T442"
+        },
+        {
+          "placa": "OEGU921168",
+          "vol": 5000,
+          "lote_campo": "OF-1495-26",
+          "op": "T442"
+        },
+        {
+          "placa": "OEGU921158",
+          "vol": 3631.409,
+          "lote_campo": "OF-1495-26",
+          "op": "T442"
+        },
+        {
+          "placa": "OEGU 921160",
+          "vol": 5000,
+          "lote_campo": "OF-1495-26",
+          "op": "T427"
+        },
+        {
+          "placa": "OEGU 921167",
+          "vol": 5000,
+          "lote_campo": "OF-1495-26",
+          "op": "T427"
+        },
+        {
+          "placa": "OEGU921181",
+          "vol": 1476.591,
+          "lote_campo": "OF-1493-26",
+          "op": "T422"
+        }
+      ],
+      "fill_ops": [
+        {
+          "op": "T407",
+          "tanka": "TANKA 34",
+          "vol": 25000
+        },
+        {
+          "op": "T407",
+          "tanka": "TANKA 32",
+          "vol": 5108
+        }
+      ],
+      "consumo_ops": [
+        {
+          "op": "T422",
+          "tanka": "TANKA 32 - REPCLEAN (13.631,409 L)",
+          "vol": 1476.591
+        },
+        {
+          "op": "T427",
+          "tanka": "TANKA 32 - REPCLEAN (3.631,409 L)",
+          "vol": 3631.409
+        },
+        {
+          "op": "T427",
+          "tanka": "TANKA 34 - REPCLEAN (25.000 L)",
+          "vol": 6368.591
+        },
+        {
+          "op": "T442",
+          "tanka": "TANKA 34",
+          "vol": 18631.409
+        }
+      ]
+    },
+    {
+      "codigo_estoque": 578,
+      "legacy_id": "e2ab057f-1e55-4a62-b883-675a7837e168",
+      "lote": "OF-1502-26",
+      "entrada": 31369,
+      "saldo_final_db": 31369,
+      "fill_tanka": 31369,
+      "consumo_tanka_rotulado": 31369,
+      "overdraw_vs_entrada": 0,
+      "overdraw_vs_fill": 0,
+      "patio_vol": 31369,
+      "patio_count": 8,
+      "patio_placas": [
+        {
+          "placa": "29259-2",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "op": "T441"
+        },
+        {
+          "placa": "30125-9",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "op": "T441"
+        },
+        {
+          "placa": "OEGU921158",
+          "vol": 1368.591,
+          "lote_campo": "OF-1495-26",
+          "op": "T442"
+        },
+        {
+          "placa": "29066-5",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "op": "T477"
+        },
+        {
+          "placa": "OEGU921157",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "op": "T442"
+        },
+        {
+          "placa": "29266-6",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "op": "T477"
+        },
+        {
+          "placa": "29299-9",
+          "vol": 5000,
+          "lote_campo": "OF-1502-26",
+          "op": "T477"
+        },
+        {
+          "placa": "29074-6",
+          "vol": 0.409,
+          "lote_campo": "OF-1504-26",
+          "op": "T477"
+        }
+      ],
+      "fill_ops": [
+        {
+          "op": "T437",
+          "tanka": "TANKA 34",
+          "vol": 6368.591
+        },
+        {
+          "op": "T437",
+          "tanka": "TANKA 32",
+          "vol": 25000.409
+        }
+      ],
+      "consumo_ops": [
+        {
+          "op": "T441",
+          "tanka": "TANKA 32",
+          "vol": 10000
+        },
+        {
+          "op": "T442",
+          "tanka": "TANKA 34",
+          "vol": 6368.591
+        },
+        {
+          "op": "T477",
+          "tanka": "TANKA 32",
+          "vol": 15000.409
+        }
+      ]
+    },
+    {
+      "codigo_estoque": 625,
+      "legacy_id": "2ee7ca48-a5b7-456b-ba9f-ecef893c8e69",
+      "lote": "OF-1504-26",
+      "entrada": 31094,
+      "saldo_final_db": 31094,
+      "fill_tanka": 31094,
+      "consumo_tanka_rotulado": 31094,
+      "overdraw_vs_entrada": 0,
+      "overdraw_vs_fill": 0,
+      "patio_vol": 19999.591,
+      "patio_count": 4,
+      "patio_placas": [
+        {
+          "placa": "29965-7",
+          "vol": 5000,
+          "lote_campo": "OF-1504-26",
+          "op": "T518"
+        },
+        {
+          "placa": "30077-3",
+          "vol": 5000,
+          "lote_campo": "OF-1504-26",
+          "op": "T518"
+        },
+        {
+          "placa": "30135-5",
+          "vol": 5000,
+          "lote_campo": "OF-1504-26",
+          "op": "T518"
+        },
+        {
+          "placa": "29074-6",
+          "vol": 4999.591,
+          "lote_campo": "OF-1504-26",
+          "op": "T477"
+        }
+      ],
+      "fill_ops": [
+        {
+          "op": "T449",
+          "tanka": "TANKA 34",
+          "vol": 25000
+        },
+        {
+          "op": "T449",
+          "tanka": "TANKA 32",
+          "vol": 6094
+        }
+      ],
+      "consumo_ops": [
+        {
+          "op": "T477",
+          "tanka": "TANKA 32",
+          "vol": 4999.591
+        },
+        {
+          "op": "T486",
+          "tanka": "TANKA 34",
+          "vol": 10000
+        },
+        {
+          "op": "T504",
+          "tanka": "TANKA 32",
+          "vol": 1094.409
+        },
+        {
+          "op": "T518",
+          "tanka": "TANKA 34",
+          "vol": 15000
+        }
+      ]
+    },
+    {
+      "codigo_estoque": 660,
+      "legacy_id": "a67a59df-2490-405f-be53-744e2ad225a5",
+      "lote": "OF-1515-26",
+      "entrada": 30150,
+      "saldo_final_db": 30150,
+      "fill_tanka": 30150,
+      "consumo_tanka_rotulado": 30150,
+      "overdraw_vs_entrada": 0,
+      "overdraw_vs_fill": 0,
+      "patio_vol": 21244.409,
+      "patio_count": 5,
+      "patio_placas": [
+        {
+          "placa": "OEGU921159",
+          "vol": 5000,
+          "lote_campo": "OF-1515-26",
+          "op": "T524"
+        },
+        {
+          "placa": "29108-6",
+          "vol": 5000,
+          "lote_campo": "OF-1515-26",
+          "op": "T525"
+        },
+        {
+          "placa": "29272-2",
+          "vol": 5000,
+          "lote_campo": "OF-1515-26",
+          "op": "T504"
+        },
+        {
+          "placa": "29335-4",
+          "vol": 5000,
+          "lote_campo": "OF-1515-26",
+          "op": "T504"
+        },
+        {
+          "placa": "OEGU921176",
+          "vol": 1244.409,
+          "lote_campo": "OF-1513-26",
+          "op": "T524"
+        }
+      ],
+      "fill_ops": [
+        {
+          "op": "T498",
+          "tanka": "TANKA 32",
+          "vol": 23905.591
+        },
+        {
+          "op": "T498",
+          "tanka": "TANKA 31",
+          "vol": 6244.409
+        }
+      ],
+      "consumo_ops": [
+        {
+          "op": "T504",
+          "tanka": "TANKA 32",
+          "vol": 18905.591
+        },
+        {
+          "op": "T524",
+          "tanka": "TANKA 31",
+          "vol": 6244.409
+        },
+        {
+          "op": "T525",
+          "tanka": "TANKA 32",
+          "vol": 5000
+        }
+      ]
+    }
+  ],
+  "problems": [
+    {
+      "codigo_estoque": 358,
+      "lote": "OF-1449-26",
+      "entrada": 29140,
+      "fill_tanka": 29551.4,
+      "consumo": 29551.4,
+      "overdraw_vs_entrada": 411.4,
+      "overdraw_vs_fill": 0,
+      "patio_vol": 0,
+      "patio_count": 0,
+      "consumo_ops": [
+        {
+          "op": "T191",
+          "tanka": "TANKA 32 - REPCLEAN (25.000 L)",
+          "vol": 22561.786
+        },
+        {
+          "op": "T192",
+          "tanka": "TANKA 31 - REPCLEAN (11.522,139 L)",
+          "vol": 5056.075
+        },
+        {
+          "op": "T212",
+          "tanka": "TANKA 31 - REPCLEAN (25.000 L)",
+          "vol": 1522.139
+        },
+        {
+          "op": "T235",
+          "tanka": "TANKA 34 - REPCLEAN (17.120,006 L)",
+          "vol": 411.4
+        }
+      ]
+    },
+    {
+      "codigo_estoque": 407,
+      "lote": "OF-1449-26",
+      "entrada": 411.4,
+      "fill_tanka": 29551.4,
+      "consumo": 29551.4,
+      "overdraw_vs_entrada": 29140,
+      "overdraw_vs_fill": 0,
+      "patio_vol": 0,
+      "patio_count": 0,
+      "consumo_ops": [
+        {
+          "op": "T191",
+          "tanka": "TANKA 32 - REPCLEAN (25.000 L)",
+          "vol": 22561.786
+        },
+        {
+          "op": "T192",
+          "tanka": "TANKA 31 - REPCLEAN (11.522,139 L)",
+          "vol": 5056.075
+        },
+        {
+          "op": "T212",
+          "tanka": "TANKA 31 - REPCLEAN (25.000 L)",
+          "vol": 1522.139
+        },
+        {
+          "op": "T235",
+          "tanka": "TANKA 34 - REPCLEAN (17.120,006 L)",
+          "vol": 411.4
+        }
+      ]
+    },
+    {
+      "codigo_estoque": 420,
+      "lote": "OF-1487-26",
+      "entrada": 3481.467,
+      "fill_tanka": 33219.467,
+      "consumo": 33219.467,
+      "overdraw_vs_entrada": 29738,
+      "overdraw_vs_fill": 0,
+      "patio_vol": 0,
+      "patio_count": 0,
+      "consumo_ops": [
+        {
+          "op": "T251",
+          "tanka": "TANKA 31 - REPCLEAN (5.601,473 L)",
+          "vol": 3481.467
+        },
+        {
+          "op": "T390",
+          "tanka": "TANKA 34 - REPCLEAN (25.000 L)",
+          "vol": 25000
+        },
+        {
+          "op": "T414",
+          "tanka": "TANKA 32 - REPCLEAN (23.631,409 L)",
+          "vol": 504.591
+        },
+        {
+          "op": "T422",
+          "tanka": "TANKA 32 - REPCLEAN (13.631,409 L)",
+          "vol": 4233.409
+        }
+      ]
+    },
+    {
+      "codigo_estoque": 522,
+      "lote": "OF-1487-26",
+      "entrada": 29738,
+      "fill_tanka": 33219.467,
+      "consumo": 33219.467,
+      "overdraw_vs_entrada": 3481.467,
+      "overdraw_vs_fill": 0,
+      "patio_vol": 0,
+      "patio_count": 0,
+      "consumo_ops": [
+        {
+          "op": "T251",
+          "tanka": "TANKA 31 - REPCLEAN (5.601,473 L)",
+          "vol": 3481.467
+        },
+        {
+          "op": "T390",
+          "tanka": "TANKA 34 - REPCLEAN (25.000 L)",
+          "vol": 25000
+        },
+        {
+          "op": "T414",
+          "tanka": "TANKA 32 - REPCLEAN (23.631,409 L)",
+          "vol": 504.591
+        },
+        {
+          "op": "T422",
+          "tanka": "TANKA 32 - REPCLEAN (13.631,409 L)",
+          "vol": 4233.409
+        }
+      ]
+    }
+  ],
+  "all_overdraws": [
+    {
+      "codigo": 358,
+      "lote": "OF-1449-26",
+      "entrada": 29140,
+      "fill": 29551.4,
+      "consumo": 29551.4,
+      "od_entrada": 411.4,
+      "od_fill": 0,
+      "ops": [
+        {
+          "op": "T191",
+          "tanka": "TANKA 32 - REPCLEAN (25.000 L)",
+          "vol": 22561.786
+        },
+        {
+          "op": "T192",
+          "tanka": "TANKA 31 - REPCLEAN (11.522,139 L)",
+          "vol": 5056.075
+        },
+        {
+          "op": "T212",
+          "tanka": "TANKA 31 - REPCLEAN (25.000 L)",
+          "vol": 1522.139
+        },
+        {
+          "op": "T235",
+          "tanka": "TANKA 34 - REPCLEAN (17.120,006 L)",
+          "vol": 411.4
+        }
+      ]
+    },
+    {
+      "codigo": 407,
+      "lote": "OF-1449-26",
+      "entrada": 411.4,
+      "fill": 29551.4,
+      "consumo": 29551.4,
+      "od_entrada": 29140,
+      "od_fill": 0,
+      "ops": [
+        {
+          "op": "T191",
+          "tanka": "TANKA 32 - REPCLEAN (25.000 L)",
+          "vol": 22561.786
+        },
+        {
+          "op": "T192",
+          "tanka": "TANKA 31 - REPCLEAN (11.522,139 L)",
+          "vol": 5056.075
+        },
+        {
+          "op": "T212",
+          "tanka": "TANKA 31 - REPCLEAN (25.000 L)",
+          "vol": 1522.139
+        },
+        {
+          "op": "T235",
+          "tanka": "TANKA 34 - REPCLEAN (17.120,006 L)",
+          "vol": 411.4
+        }
+      ]
+    },
+    {
+      "codigo": 420,
+      "lote": "OF-1487-26",
+      "entrada": 3481.467,
+      "fill": 33219.467,
+      "consumo": 33219.467,
+      "od_entrada": 29738,
+      "od_fill": 0,
+      "ops": [
+        {
+          "op": "T251",
+          "tanka": "TANKA 31 - REPCLEAN (5.601,473 L)",
+          "vol": 3481.467
+        },
+        {
+          "op": "T390",
+          "tanka": "TANKA 34 - REPCLEAN (25.000 L)",
+          "vol": 25000
+        },
+        {
+          "op": "T414",
+          "tanka": "TANKA 32 - REPCLEAN (23.631,409 L)",
+          "vol": 504.591
+        },
+        {
+          "op": "T422",
+          "tanka": "TANKA 32 - REPCLEAN (13.631,409 L)",
+          "vol": 4233.409
+        }
+      ]
+    },
+    {
+      "codigo": 522,
+      "lote": "OF-1487-26",
+      "entrada": 29738,
+      "fill": 33219.467,
+      "consumo": 33219.467,
+      "od_entrada": 3481.467,
+      "od_fill": 0,
+      "ops": [
+        {
+          "op": "T251",
+          "tanka": "TANKA 31 - REPCLEAN (5.601,473 L)",
+          "vol": 3481.467
+        },
+        {
+          "op": "T390",
+          "tanka": "TANKA 34 - REPCLEAN (25.000 L)",
+          "vol": 25000
+        },
+        {
+          "op": "T414",
+          "tanka": "TANKA 32 - REPCLEAN (23.631,409 L)",
+          "vol": 504.591
+        },
+        {
+          "op": "T422",
+          "tanka": "TANKA 32 - REPCLEAN (13.631,409 L)",
+          "vol": 4233.409
+        }
+      ]
+    }
+  ],
+  "T504": {
+    "id": "ca424aa4-eff3-4301-bedf-e1ad5c91410f",
+    "data": "2026-11-26",
+    "created_at": "2026-11-26T17:35:37.526572+00:00",
+    "origens": [
+      {
+        "tipo": "tanka",
+        "tanka": "TANKA 32",
+        "lote": "OF-1504-26",
+        "vol": 20000,
+        "lotes_retirados": [
+          {
+            "lote": "OF-1504-26",
+            "volume_retirado": 1094.409,
+            "saldo_disponivel": 1094.409
+          },
+          {
+            "lote": "OF-1515-26",
+            "volume_retirado": 18905.591,
+            "saldo_disponivel": 23905.591
+          }
+        ]
+      }
+    ],
+    "destinos": [
+      {
+        "tipo": "Vasilhame",
+        "placa": "29246-3",
+        "lote": "OF-1515-26",
+        "vol": 5000,
+        "composicao": [
+          {
+            "data": "2026-11-26",
+            "lote": "OF-1504-26",
+            "origem_index": 0,
+            "quantidade_l": 1094.409,
+            "quantidade_kg": 1171.018,
+            "transbordo_codigo": "T504"
+          },
+          {
+            "data": "2026-11-26",
+            "lote": "OF-1515-26",
+            "origem_index": 1,
+            "quantidade_l": 3905.591,
+            "quantidade_kg": 4178.982,
+            "transbordo_codigo": "T504"
+          }
+        ]
+      },
+      {
+        "tipo": "Vasilhame",
+        "placa": "29252-7",
+        "lote": "OF-1515-26",
+        "vol": 5000,
+        "composicao": [
+          {
+            "data": "2026-11-26",
+            "lote": "OF-1515-26",
+            "origem_index": 1,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T504"
+          }
+        ]
+      },
+      {
+        "tipo": "Vasilhame",
+        "placa": "29272-2",
+        "lote": "OF-1515-26",
+        "vol": 5000,
+        "composicao": [
+          {
+            "data": "2026-11-26",
+            "lote": "OF-1515-26",
+            "origem_index": 1,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T504"
+          }
+        ]
+      },
+      {
+        "tipo": "Vasilhame",
+        "placa": "29335-4",
+        "lote": "OF-1515-26",
+        "vol": 5000,
+        "composicao": [
+          {
+            "data": "2026-11-26",
+            "lote": "OF-1515-26",
+            "origem_index": 1,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T504"
+          }
+        ]
+      }
+    ]
+  },
+  "T510": {
+    "id": "120994e0-c925-4fee-8407-4ba4f46d42d3",
+    "data": "2026-11-27",
+    "created_at": "2026-11-27T10:41:06.031744+00:00",
+    "origens": [
+      {
+        "tipo": "entrada",
+        "tanka": "E711 - REPCLEAN — Lote OF-1513-26",
+        "lote": "OF-1513-26",
+        "vol": 29276
+      }
+    ],
+    "destinos": [
+      {
+        "tipo": "Tankagem",
+        "placa": "TANKA 32",
+        "vol": 20000
+      },
+      {
+        "tipo": "Tankagem",
+        "placa": "TANKA 31",
+        "vol": 9276
+      }
+    ]
+  },
+  "T525": {
+    "id": "d9bdf783-f130-42cb-ba58-53302361e635",
+    "data": "2026-11-30",
+    "created_at": "2026-11-30T16:32:13.541274+00:00",
+    "origens": [
+      {
+        "tipo": "tanka",
+        "tanka": "TANKA 32",
+        "lote": "OF-1515-26",
+        "vol": 25000,
+        "lotes_retirados": [
+          {
+            "lote": "OF-1515-26",
+            "volume_retirado": 5000,
+            "saldo_disponivel": 5000
+          },
+          {
+            "lote": "OF-1513-26",
+            "volume_retirado": 20000,
+            "saldo_disponivel": 20000
+          }
+        ]
+      }
+    ],
+    "destinos": [
+      {
+        "tipo": "Vasilhame",
+        "placa": "29108-6",
+        "lote": "OF-1515-26",
+        "vol": 5000,
+        "composicao": [
+          {
+            "data": "2026-11-30",
+            "lote": "OF-1515-26",
+            "origem_index": 0,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T525"
+          }
+        ]
+      },
+      {
+        "tipo": "Vasilhame",
+        "placa": "29446-4",
+        "lote": "OF-1513-26",
+        "vol": 5000,
+        "composicao": [
+          {
+            "data": "2026-11-30",
+            "lote": "OF-1513-26",
+            "origem_index": 1,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T525"
+          }
+        ]
+      },
+      {
+        "tipo": "Vasilhame",
+        "placa": "29363-8",
+        "lote": "OF-1513-26",
+        "vol": 5000,
+        "composicao": [
+          {
+            "data": "2026-11-30",
+            "lote": "OF-1513-26",
+            "origem_index": 1,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T525"
+          }
+        ]
+      },
+      {
+        "tipo": "Vasilhame",
+        "placa": "29093-1",
+        "lote": "OF-1513-26",
+        "vol": 5000,
+        "composicao": [
+          {
+            "data": "2026-11-30",
+            "lote": "OF-1513-26",
+            "origem_index": 1,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T525"
+          }
+        ]
+      },
+      {
+        "tipo": "Vasilhame",
+        "placa": "29333-7",
+        "lote": "OF-1513-26",
+        "vol": 5000,
+        "composicao": [
+          {
+            "data": "2026-11-30",
+            "lote": "OF-1513-26",
+            "origem_index": 1,
+            "quantidade_l": 5000,
+            "quantidade_kg": 5350,
+            "transbordo_codigo": "T525"
+          }
+        ]
+      }
+    ]
+  },
+  "layers_before_T525": {
+    "OF-1515-26": 5000,
+    "OF-1513-26": 20000
+  },
+  "layers_before_T504": {
+    "OF-1504-26": 1094.409,
+    "OF-1515-26": 23905.591
+  },
+  "layers_before_T510": {
+    "OF-1515-26": 5000
+  },
+  "item625": {
+    "codigo_estoque": 625,
+    "legacy_id": "2ee7ca48-a5b7-456b-ba9f-ecef893c8e69",
+    "lote": "OF-1504-26",
+    "entrada": 31094,
+    "saldo_final_db": 31094,
+    "fill_tanka": 31094,
+    "consumo_tanka_rotulado": 31094,
+    "overdraw_vs_entrada": 0,
+    "overdraw_vs_fill": 0,
+    "patio_vol": 19999.591,
+    "patio_count": 4,
+    "patio_placas": [
+      {
+        "placa": "29965-7",
+        "vol": 5000,
+        "lote_campo": "OF-1504-26",
+        "op": "T518"
+      },
+      {
+        "placa": "30077-3",
+        "vol": 5000,
+        "lote_campo": "OF-1504-26",
+        "op": "T518"
+      },
+      {
+        "placa": "30135-5",
+        "vol": 5000,
+        "lote_campo": "OF-1504-26",
+        "op": "T518"
+      },
+      {
+        "placa": "29074-6",
+        "vol": 4999.591,
+        "lote_campo": "OF-1504-26",
+        "op": "T477"
+      }
+    ],
+    "fill_ops": [
+      {
+        "op": "T449",
+        "tanka": "TANKA 34",
+        "vol": 25000
+      },
+      {
+        "op": "T449",
+        "tanka": "TANKA 32",
+        "vol": 6094
+      }
+    ],
+    "consumo_ops": [
+      {
+        "op": "T477",
+        "tanka": "TANKA 32",
+        "vol": 4999.591
+      },
+      {
+        "op": "T486",
+        "tanka": "TANKA 34",
+        "vol": 10000
+      },
+      {
+        "op": "T504",
+        "tanka": "TANKA 32",
+        "vol": 1094.409
+      },
+      {
+        "op": "T518",
+        "tanka": "TANKA 34",
+        "vol": 15000
+      }
+    ]
+  },
+  "item660": {
+    "codigo_estoque": 660,
+    "legacy_id": "a67a59df-2490-405f-be53-744e2ad225a5",
+    "lote": "OF-1515-26",
+    "entrada": 30150,
+    "saldo_final_db": 30150,
+    "fill_tanka": 30150,
+    "consumo_tanka_rotulado": 30150,
+    "overdraw_vs_entrada": 0,
+    "overdraw_vs_fill": 0,
+    "patio_vol": 21244.409,
+    "patio_count": 5,
+    "patio_placas": [
+      {
+        "placa": "OEGU921159",
+        "vol": 5000,
+        "lote_campo": "OF-1515-26",
+        "op": "T524"
+      },
+      {
+        "placa": "29108-6",
+        "vol": 5000,
+        "lote_campo": "OF-1515-26",
+        "op": "T525"
+      },
+      {
+        "placa": "29272-2",
+        "vol": 5000,
+        "lote_campo": "OF-1515-26",
+        "op": "T504"
+      },
+      {
+        "placa": "29335-4",
+        "vol": 5000,
+        "lote_campo": "OF-1515-26",
+        "op": "T504"
+      },
+      {
+        "placa": "OEGU921176",
+        "vol": 1244.409,
+        "lote_campo": "OF-1513-26",
+        "op": "T524"
+      }
+    ],
+    "fill_ops": [
+      {
+        "op": "T498",
+        "tanka": "TANKA 32",
+        "vol": 23905.591
+      },
+      {
+        "op": "T498",
+        "tanka": "TANKA 31",
+        "vol": 6244.409
+      }
+    ],
+    "consumo_ops": [
+      {
+        "op": "T504",
+        "tanka": "TANKA 32",
+        "vol": 18905.591
+      },
+      {
+        "op": "T524",
+        "tanka": "TANKA 31",
+        "vol": 6244.409
+      },
+      {
+        "op": "T525",
+        "tanka": "TANKA 32",
+        "vol": 5000
+      }
+    ]
+  }
+}

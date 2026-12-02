@@ -51,6 +51,7 @@ import {
 } from '@transbordo/lib/tiposEmbalagem';
 import {
   validateTankaOrigensLoteSaldo,
+  reconcileTankaOrigensLotesFifo,
   formatTankaLoteSaldoViolations,
 } from '@transbordo/lib/tankaLoteSaldoGuard';
 
@@ -583,8 +584,21 @@ export async function persistTransbordo({
   ajustes = [],
 }) {
       const editingIdEarly = editingTransbordo?.id || data?.id || null;
-      const loteSaldoCheck = validateTankaOrigensLoteSaldo({
+
+      // Se o lote declarado não cobre o volume mas a tanka tem saldo total,
+      // expande lotes_retirados em FIFO (declarado + demais) antes de validar.
+      const reconciled = reconcileTankaOrigensLotesFifo({
         origens: data?.origens || [],
+        transbordos,
+        excludeTransbordoId: editingIdEarly,
+        ajustes,
+        validacoesPendentes,
+        excludeValidacaoId,
+      });
+      const origensPayload = reconciled.origens;
+
+      const loteSaldoCheck = validateTankaOrigensLoteSaldo({
+        origens: origensPayload,
         transbordos,
         excludeTransbordoId: editingIdEarly,
         ajustes,
@@ -600,12 +614,12 @@ export async function persistTransbordo({
 
       const affectedEstoqueIds = [
         ...(editingTransbordo?.origens || []).map((o) => o.entrada_id),
-        ...(data.origens || []).map((o) => o.entrada_id),
+        ...(origensPayload || []).map((o) => o.entrada_id),
       ];
 
       // Normaliza volumes (até 3 casas) mantendo soma destino = soma origem
       const dens = parseDensidade(data.densidade);
-      let origens = (data.origens || []).map((o) => {
+      let origens = (origensPayload || []).map((o) => {
         const lotesRet = (o.lotes_retirados || [])
           .map((l) => ({
             lote: l.lote || "",
