@@ -7,6 +7,13 @@ import {
 } from "@transbordo/lib/conversao";
 import { base44 } from "@industrializacao/api/base44Client";
 import { resolveMpControle } from "@industrializacao/lib/mpControle";
+import {
+  destinosFromTankEntries,
+  parseTankEntries,
+  pickValidacaoRowForEntrada,
+} from "@industrializacao/lib/entradaDestinosMp";
+
+export { destinosFromTankEntries, pickValidacaoRowForEntrada } from "@industrializacao/lib/entradaDestinosMp";
 
 const LINK_PREFIX = "INDMP:";
 
@@ -329,9 +336,80 @@ async function updateLoteEntrada(entrada, mp) {
   return entrada;
 }
 
+function collectMpIdsFromEntrada(entrada) {
+  const ids = new Set();
+  const primary = mpIdFromEntrada(entrada);
+  if (primary) ids.add(String(primary));
+  for (const lote of entrada?.lotes || []) {
+    if (lote?.ind_mp_id) ids.add(String(lote.ind_mp_id));
+  }
+  return [...ids];
+}
+
+async function loadMpRowsForEntrada(entrada) {
+  const rows = [];
+  const seen = new Set();
+  const push = (row) => {
+    if (!row?.id) return;
+    const key = String(row.id);
+    if (seen.has(key)) return;
+    seen.add(key);
+    rows.push(row);
+  };
+
+  for (const mpId of collectMpIdsFromEntrada(entrada)) {
+    try {
+      const row = await base44.entities.RawMaterialStock.get(mpId);
+      push(row);
+    } catch {
+      /* MP ausente — tenta pelos demais vínculos */
+    }
+  }
+
+  if (rows.length === 0) {
+    const code = String(entrada?.id_entrada || "").trim();
+    if (code) {
+      try {
+        const byEntry =
+          (await base44.entities.RawMaterialStock.filter({ entry_id: code })) ||
+          [];
+        byEntry.forEach(push);
+      } catch {
+        /* sem vínculo por entry_id */
+      }
+    }
+  }
+
+  return rows;
+}
+
+async function destinosInformadosFromMpStock(entrada) {
+  const fromEntrada = destinosFromTankEntries(entrada?.tank_entries);
+  if (fromEntrada.length > 0) return fromEntrada;
+
+  const mpRows = await loadMpRowsForEntrada(entrada);
+  if (mpRows.length === 0) return [];
+
+  const merged = [];
+  for (const row of mpRows) {
+    const entries = parseTankEntries(row.tank_entries);
+    if (entries.length > 0) {
+      merged.push(...entries);
+      continue;
+    }
+    if (String(row.tank_name || "").trim()) {
+      merged.push({
+        tank_name: row.tank_name,
+        volume: row.tank_volume,
+        mass: row.tank_mass,
+      });
+    }
+  }
+  return destinosFromTankEntries(merged);
+}
+
 async function findValidacaoRow(entrada) {
   const lote = entrada?.lote || entrada?.lotes?.[0]?.lote || "";
-  const mpId = mpIdFromEntrada(entrada);
   let rows = [];
   if (lote) {
     rows = await base44.entities.IndValidacao.filter({
@@ -339,20 +417,10 @@ async function findValidacaoRow(entrada) {
       status: "validado",
     });
   }
-  const list = rows || [];
-  const byMp = mpId
-    ? list.find((row) => parseIdList(row?.estoque_mp_ids).includes(String(mpId)))
-    : null;
-  return (
-    byMp ||
-    list.find(
-      (row) =>
-        row?.produto_codigo &&
-        entrada?.produto_codigo &&
-        row.produto_codigo === entrada.produto_codigo &&
-        row.cliente_nome === entrada.cliente_nome
-    ) ||
-    null
+  return pickValidacaoRowForEntrada(
+    entrada,
+    rows || [],
+    collectMpIdsFromEntrada(entrada)
   );
 }
 
@@ -491,6 +559,9 @@ function pesagemFromValidacao(entrada, row) {
 /**
  * Pesagem, destinos informados e controle de MP, para a visualização da entrada.
  * `persist: false` só enriquece em memória — usado no portal do cliente.
+ *
+ * Destinos: preferem tank_entries do estoque de MP desta entrada; só caem no
+ * payload da validação quando a entrada ainda não tem tankas gravadas.
  */
 export async function prepareEntradaView(entrada, { persist = true } = {}) {
   if (
@@ -499,16 +570,21 @@ export async function prepareEntradaView(entrada, { persist = true } = {}) {
   ) {
     return { entrada, destinosInformados: [], controleLotes: [] };
   }
-  const [row, controleLotes] = await Promise.all([
+  const [row, controleLotes, destinosMp] = await Promise.all([
     findValidacaoRow(entrada),
     resolveControleLotes(entrada),
+    destinosInformadosFromMpStock(entrada),
   ]);
   const enriched = persist
     ? await backfillEntradaPesagem(entrada, row)
     : pesagemFromValidacao(entrada, row);
+  const destinosInformados =
+    destinosMp.length > 0
+      ? destinosMp
+      : destinosInformadosFromValidacao(row);
   return {
     entrada: enriched,
-    destinosInformados: destinosInformadosFromValidacao(row),
+    destinosInformados,
     controleLotes,
   };
 }

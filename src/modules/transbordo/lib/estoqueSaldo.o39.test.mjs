@@ -280,6 +280,7 @@ const estoques = [estoque335, estoque336];
 
 const ctx = createEstoqueSaldoContext(transbordos, [], vasilhames, [], estoques);
 ctx.claimedLitersByVasilhameId.clear();
+ctx.claimedLitersByVasilhameLote?.clear();
 
 // 335: saldo livro 3724 — só os próprios tanques (não T220) + bombonas Embalado.
 {

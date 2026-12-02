@@ -1,0 +1,263 @@
+{
+  "fifoDump": [
+    {
+      "placa": "05209-4",
+      "tipo": "Vasilhame",
+      "volume": 5000,
+      "lote": "F-210926102410",
+      "op": "T481",
+      "shares": [
+        {
+          "estId": "2da3273b-c93b-45fa-9ef8-e0557b22bba3",
+          "codigo": 356,
+          "lote": "F-210926101311",
+          "vol": 5000
+        }
+      ]
+    },
+    {
+      "placa": "09409-4",
+      "tipo": "Vasilhame",
+      "volume": 5000,
+      "lote": "F-210926102410",
+      "op": "T481",
+      "shares": [
+        {
+          "estId": "2da3273b-c93b-45fa-9ef8-e0557b22bba3",
+          "codigo": 356,
+          "lote": "F-210926101311",
+          "vol": 3145
+        },
+        {
+          "estId": "1744a30d-46ba-43ea-9056-5ebad1ba2db0",
+          "codigo": 370,
+          "lote": "F-210926102410",
+          "vol": 1855
+        }
+      ]
+    },
+    {
+      "placa": "37 x Tambores 200 L",
+      "tipo": "Tambor 200 L",
+      "volume": 7400,
+      "lote": "F-210926101311",
+      "op": "T511",
+      "shares": []
+    },
+    {
+      "placa": "13543-5",
+      "tipo": "Vasilhame",
+      "volume": 5000,
+      "lote": "F-210926102410",
+      "op": "T481",
+      "shares": [
+        {
+          "estId": "2da3273b-c93b-45fa-9ef8-e0557b22bba3",
+          "codigo": 356,
+          "lote": "F-210926101311",
+          "vol": 3286
+        }
+      ]
+    },
+    {
+      "placa": "10764-5",
+      "tipo": "Vasilhame",
+      "volume": 4544,
+      "lote": "F-210926101311",
+      "op": "T542",
+      "shares": [
+        {
+          "estId": "1744a30d-46ba-43ea-9056-5ebad1ba2db0",
+          "codigo": 370,
+          "lote": "F-210926102410",
+          "vol": 4501.258
+        },
+        {
+          "estId": "35b72f85-3978-4d38-8f3d-43e659dc7575",
+          "codigo": 639,
+          "lote": "BP26-00585",
+          "vol": 42.742
+        }
+      ]
+    }
+  ],
+  "claims": [
+    {
+      "codigo": 348,
+      "lote": "F-210426080621",
+      "saldo": 1714,
+      "locais": {
+        "vasilhames": 1714,
+        "tankas": 0,
+        "patio": 0,
+        "total": 1714,
+        "unidade": "L"
+      },
+      "claimedThisPass": [
+        {
+          "placa": "13543-5",
+          "tipo": "Vasilhame",
+          "delta": 1714,
+          "totalClaimed": 1714,
+          "tankVol": 5000,
+          "tankLote": "F-210926102410"
+        }
+      ]
+    },
+    {
+      "codigo": 350,
+      "lote": "F-210926101311",
+      "saldo": 0,
+      "locais": {
+        "vasilhames": 4031,
+        "tankas": 0,
+        "patio": 7400,
+        "total": 11431,
+        "unidade": "L"
+      },
+      "claimedThisPass": [
+        {
+          "placa": "37 x Tambores 200 L",
+          "tipo": "Tambor 200 L",
+          "delta": 7400,
+          "totalClaimed": 7400,
+          "tankVol": 7400,
+          "tankLote": "F-210926101311"
+        },
+        {
+          "placa": "10764-5",
+          "tipo": "Vasilhame",
+          "delta": 4031,
+          "totalClaimed": 4031,
+          "tankVol": 4544,
+          "tankLote": "F-210926101311"
+        }
+      ]
+    },
+    {
+      "codigo": 356,
+      "lote": "F-210926101311",
+      "saldo": 11431,
+      "locais": {
+        "vasilhames": 513,
+        "tankas": 0,
+        "patio": 0,
+        "total": 513,
+        "unidade": "L"
+      },
+      "claimedThisPass": [
+        {
+          "placa": "10764-5",
+          "tipo": "Vasilhame",
+          "delta": 513,
+          "totalClaimed": 4544,
+          "tankVol": 4544,
+          "tankLote": "F-210926101311"
+        }
+      ]
+    },
+    {
+      "codigo": 368,
+      "lote": "BP26-00585",
+      "saldo": 42.742,
+      "locais": {
+        "vasilhames": 0,
+        "tankas": 0,
+        "patio": 0,
+        "total": 0,
+        "unidade": "L"
+      },
+      "claimedThisPass": []
+    },
+    {
+      "codigo": 369,
+      "lote": "F-210926091500",
+      "saldo": 40.813,
+      "locais": {
+        "vasilhames": 0,
+        "tankas": 0,
+        "patio": 0,
+        "total": 0,
+        "unidade": "L"
+      },
+      "claimedThisPass": []
+    },
+    {
+      "codigo": 370,
+      "lote": "F-210926102410",
+      "saldo": 15964,
+      "locais": {
+        "vasilhames": 13286,
+        "tankas": 2207.742,
+        "patio": 0,
+        "total": 15493.742,
+        "unidade": "L"
+      },
+      "claimedThisPass": [
+        {
+          "placa": "13543-5",
+          "tipo": "Vasilhame",
+          "delta": 3286,
+          "totalClaimed": 5000,
+          "tankVol": 5000,
+          "tankLote": "F-210926102410"
+        },
+        {
+          "placa": "05209-4",
+          "tipo": "Vasilhame",
+          "delta": 5000,
+          "totalClaimed": 5000,
+          "tankVol": 5000,
+          "tankLote": "F-210926102410"
+        },
+        {
+          "placa": "09409-4",
+          "tipo": "Vasilhame",
+          "delta": 5000,
+          "totalClaimed": 5000,
+          "tankVol": 5000,
+          "tankLote": "F-210926102410"
+        }
+      ]
+    },
+    {
+      "codigo": 453,
+      "lote": "F-210926101311",
+      "saldo": 198.015,
+      "locais": {
+        "vasilhames": 0,
+        "tankas": 198.015,
+        "patio": 0,
+        "total": 198.015,
+        "unidade": "L"
+      },
+      "claimedThisPass": []
+    },
+    {
+      "codigo": 542,
+      "lote": "F-210926091500",
+      "saldo": 40.813,
+      "locais": {
+        "vasilhames": 0,
+        "tankas": 40.813,
+        "patio": 0,
+        "total": 40.813,
+        "unidade": "L"
+      },
+      "claimedThisPass": []
+    },
+    {
+      "codigo": 639,
+      "lote": "BP26-00585",
+      "saldo": 42.742,
+      "locais": {
+        "vasilhames": 0,
+        "tankas": 0,
+        "patio": 0,
+        "total": 0,
+        "unidade": "L"
+      },
+      "claimedThisPass": []
+    }
+  ]
+}

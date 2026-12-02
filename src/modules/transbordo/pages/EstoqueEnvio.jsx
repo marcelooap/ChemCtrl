@@ -419,6 +419,7 @@ export default function EstoqueEnvio() {
     );
     // Cada recalculo começa sem reivindicações (ctx pode ser reusado em hot path).
     saldoCtx.claimedLitersByVasilhameId.clear();
+    saldoCtx.claimedLitersByVasilhameLote?.clear();
     const corrigidoPorId = new Map(
       (volumes.estoque || []).map((row) => [String(row.id), row])
     );

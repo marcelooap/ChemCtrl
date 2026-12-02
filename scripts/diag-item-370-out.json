@@ -1,0 +1,363 @@
+{
+  "focus": {
+    "id": "1744a30d-46ba-43ea-9056-5ebad1ba2db0",
+    "codigo": 370,
+    "lote": "F-210926102410",
+    "produto": "TRIETILENOGLICOL",
+    "cliente": "VIBRA ENERGIA",
+    "saldo_inicial": 28964,
+    "saldo_final_db": 15964,
+    "unidade": "L",
+    "densidade": 1.12,
+    "tipo_recebimento": "granel"
+  },
+  "computedSolo": {
+    "saldo": 15964,
+    "locais": {
+      "vasilhames": 13756.258,
+      "tankas": 2207.742,
+      "patio": 0,
+      "total": 15964,
+      "unidade": "L"
+    }
+  },
+  "siblings": [
+    {
+      "codigo": 348,
+      "lote": "F-210426080621",
+      "inicial": 1714,
+      "saldo": 1714,
+      "embalado": 0,
+      "tanque": 1714,
+      "tanka": 0,
+      "total": 1714
+    },
+    {
+      "codigo": 350,
+      "lote": "F-210926101311",
+      "inicial": 11500,
+      "saldo": 0,
+      "embalado": 7400,
+      "tanque": 4031,
+      "tanka": 0,
+      "total": 11431
+    },
+    {
+      "codigo": 356,
+      "lote": "F-210926101311",
+      "inicial": 12931,
+      "saldo": 11431,
+      "embalado": 0,
+      "tanque": 0,
+      "tanka": 0,
+      "total": 0
+    },
+    {
+      "codigo": 368,
+      "lote": "BP26-00585",
+      "inicial": 143,
+      "saldo": 42.742,
+      "embalado": 0,
+      "tanque": 42.742,
+      "tanka": 0,
+      "total": 42.742
+    },
+    {
+      "codigo": 369,
+      "lote": "F-210926091500",
+      "inicial": 138.57,
+      "saldo": 40.813,
+      "embalado": 0,
+      "tanque": 0,
+      "tanka": 0,
+      "total": 0
+    },
+    {
+      "codigo": 370,
+      "lote": "F-210926102410",
+      "inicial": 28964,
+      "saldo": 15964,
+      "embalado": 0,
+      "tanque": 13756.258,
+      "tanka": 2207.742,
+      "total": 15964
+    },
+    {
+      "codigo": 453,
+      "lote": "F-210926101311",
+      "inicial": 198.015,
+      "saldo": 198.015,
+      "embalado": 0,
+      "tanque": 0,
+      "tanka": 198.015,
+      "total": 198.015
+    },
+    {
+      "codigo": 542,
+      "lote": "F-210926091500",
+      "inicial": 40.813,
+      "saldo": 40.813,
+      "embalado": 0,
+      "tanque": 0,
+      "tanka": 40.813,
+      "total": 40.813
+    },
+    {
+      "codigo": 639,
+      "lote": "BP26-00585",
+      "inicial": 42.742,
+      "saldo": 42.742,
+      "embalado": 0,
+      "tanque": 0,
+      "tanka": 0,
+      "total": 0
+    }
+  ],
+  "patioNoPatioCount": 5,
+  "patioNoPatioVol": 26944,
+  "patioSummary": [
+    {
+      "id": "1827af45-73a1-47f1-a7ef-1d2e43f973cc",
+      "placa": "05209-4",
+      "tipo": "Vasilhame",
+      "status": "No Pátio",
+      "volume": 5000,
+      "peso": 5600,
+      "lote": "F-210926102410",
+      "op": "T481",
+      "data_saida": null,
+      "composicao": [
+        {
+          "estoque_id": null,
+          "lote": "F-210926102410",
+          "qL": 5000,
+          "entrada_id": null
+        }
+      ]
+    },
+    {
+      "id": "3e127122-d8bb-4822-9335-e22c6f5f1b6c",
+      "placa": "09409-4",
+      "tipo": "Vasilhame",
+      "status": "No Pátio",
+      "volume": 5000,
+      "peso": 5600,
+      "lote": "F-210926102410",
+      "op": "T481",
+      "data_saida": null,
+      "composicao": [
+        {
+          "estoque_id": null,
+          "lote": "F-210926102410",
+          "qL": 5000,
+          "entrada_id": null
+        }
+      ]
+    },
+    {
+      "id": "ea02a49d-f339-4b36-a6ae-6c9e8c547f94",
+      "placa": "37 x Tambores 200 L",
+      "tipo": "Tambor 200 L",
+      "status": "No Pátio",
+      "volume": 7400,
+      "peso": 8288,
+      "lote": "F-210926101311",
+      "op": "T511",
+      "data_saida": null,
+      "composicao": [
+        {
+          "estoque_id": null,
+          "lote": "F-210926101311",
+          "qL": 7400,
+          "entrada_id": null
+        }
+      ]
+    },
+    {
+      "id": "6450c175-8c73-4ad2-8d84-2fbede57cd39",
+      "placa": "13543-5",
+      "tipo": "Vasilhame",
+      "status": "No Pátio",
+      "volume": 5000,
+      "peso": 5600,
+      "lote": "F-210926102410",
+      "op": "T481",
+      "data_saida": null,
+      "composicao": [
+        {
+          "estoque_id": "b49492ed-e74d-4a7e-b9a2-fcb77bb29a24",
+          "lote": "F-210426080621",
+          "qL": 1714,
+          "entrada_id": "b49492ed-e74d-4a7e-b9a2-fcb77bb29a24"
+        },
+        {
+          "estoque_id": null,
+          "lote": "F-210926102410",
+          "qL": 3286,
+          "entrada_id": null
+        }
+      ]
+    },
+    {
+      "id": "8c74751e-3e50-4641-8db6-452fc8e92510",
+      "placa": "10764-5",
+      "tipo": "Vasilhame",
+      "status": "No Pátio",
+      "volume": 4544,
+      "peso": 5089.28,
+      "lote": "F-210926101311",
+      "op": "T542",
+      "data_saida": null,
+      "composicao": [
+        {
+          "estoque_id": null,
+          "lote": "F-210926101311",
+          "qL": 4031,
+          "entrada_id": null
+        },
+        {
+          "estoque_id": null,
+          "lote": "F-210926102410",
+          "qL": 470.258,
+          "entrada_id": null
+        },
+        {
+          "estoque_id": null,
+          "lote": "BP26-00585",
+          "qL": 42.742,
+          "entrada_id": null
+        }
+      ]
+    }
+  ],
+  "ops": {
+    "T352": [
+      {
+        "id": "681906d4-ad40-4f61-b05e-1edc72267e44",
+        "produto": "TRIETILENOGLICOL",
+        "cliente": "VIBRA ENERGIA",
+        "destinos": [
+          {
+            "tipo": "Tambor 200 L",
+            "volume": 3000
+          }
+        ],
+        "origens": [
+          {
+            "lote": "F-210926102410"
+          }
+        ]
+      }
+    ],
+    "T440": [
+      {
+        "id": "c08908e2-89fc-44af-8969-09543db21264",
+        "produto": "TRIETILENOGLICOL",
+        "cliente": "VIBRA ENERGIA",
+        "destinos": [
+          {
+            "tipo": "Vasilhame",
+            "placa": "08007-1",
+            "volume": 5000
+          },
+          {
+            "tipo": "Vasilhame",
+            "placa": "09259-6",
+            "volume": 5000
+          }
+        ],
+        "origens": [
+          {
+            "lote": "F-210926102410"
+          }
+        ]
+      }
+    ],
+    "T481": [
+      {
+        "id": "4a55000d-3e7e-4ffc-b951-35cb0cdc9f17",
+        "produto": "TRIETILENOGLICOL",
+        "cliente": "VIBRA ENERGIA",
+        "destinos": [
+          {
+            "tipo": "Vasilhame",
+            "placa": "13543-5",
+            "volume": 3286,
+            "lote": "F-210926102410"
+          },
+          {
+            "tipo": "Vasilhame",
+            "placa": "05209-4",
+            "volume": 5000,
+            "lote": "F-210926102410"
+          },
+          {
+            "tipo": "Vasilhame",
+            "placa": "09409-4",
+            "volume": 5000,
+            "lote": "F-210926102410"
+          }
+        ],
+        "origens": [
+          {
+            "tanka": "TANKA 51",
+            "lote": "F-210926102410"
+          }
+        ]
+      }
+    ],
+    "T542": [
+      {
+        "id": "1a1558fa-4f50-4bb0-9cb8-38a09224fb49",
+        "produto": "TRIETILENOGLICOL",
+        "cliente": "VIBRA ENERGIA",
+        "destinos": [
+          {
+            "tipo": "Vasilhame",
+            "placa": "10764-5",
+            "volume": 4544,
+            "lote": "F-210926101311"
+          }
+        ],
+        "origens": [
+          {
+            "tanka": "TANKA 51",
+            "lote": "F-210926101311"
+          },
+          {
+            "tanka": "TANKA 51",
+            "lote": "F-210926102410"
+          },
+          {
+            "tanka": "TANKA 51",
+            "lote": "BP26-00585"
+          }
+        ]
+      }
+    ],
+    "T182": [
+      {
+        "id": "b22c5d13-ec2f-4f08-9a06-23fc1dc05258",
+        "produto": "TRIETILENOGLICOL",
+        "cliente": "VIBRA ENERGIA",
+        "destinos": [
+          {
+            "tipo": "Tankagem",
+            "placa": "TANKA 51",
+            "volume": 13756.258
+          },
+          {
+            "tipo": "Tankagem",
+            "placa": "TANKA 50",
+            "volume": 15207.742
+          }
+        ],
+        "origens": [
+          {
+            "lote": "F-210926102410"
+          }
+        ]
+      }
+    ]
+  }
+}

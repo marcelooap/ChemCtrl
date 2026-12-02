@@ -81,6 +81,7 @@ export async function buildEstoqueView(
     });
 
   saldoCtx.claimedLitersByVasilhameId.clear();
+  saldoCtx.claimedLitersByVasilhameLote?.clear();
 
   const estoque = [];
   for (let i = 0; i < baseRows.length; i += 1) {

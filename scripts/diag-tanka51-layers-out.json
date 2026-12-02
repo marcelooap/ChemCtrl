@@ -1,0 +1,238 @@
+{
+  "timeline": [
+    {
+      "code": "T174",
+      "data": "2026-10-26",
+      "created_at": "2026-10-26T14:01:14.855619+00:00",
+      "origens": [
+        {
+          "tipo": "entrada",
+          "lote": "F-210926101311",
+          "vol": 12931,
+          "entrada_id": "2da3273b-c93b-45fa-9ef8-e0557b22bba3",
+          "est": null
+        }
+      ],
+      "destinos": [
+        {
+          "tipo": "Tankagem",
+          "placa": "TANKA 51",
+          "vol": 12931
+        }
+      ]
+    },
+    {
+      "code": "T182",
+      "data": "2026-10-26",
+      "created_at": "2026-10-26T19:20:41.06323+00:00",
+      "origens": [
+        {
+          "tipo": "entrada",
+          "lote": "F-210926102410",
+          "vol": 28964,
+          "entrada_id": "1744a30d-46ba-43ea-9056-5ebad1ba2db0",
+          "est": null
+        }
+      ],
+      "destinos": [
+        {
+          "tipo": "Tankagem",
+          "placa": "TANKA 51",
+          "vol": 13756.258
+        },
+        {
+          "tipo": "Tankagem",
+          "placa": "TANKA 50",
+          "vol": 15207.742
+        }
+      ]
+    },
+    {
+      "code": "T467",
+      "data": "2026-11-24",
+      "created_at": "2026-11-24T14:36:04.449022+00:00",
+      "origens": [
+        {
+          "tipo": "entrada",
+          "lote": "BP26-00585",
+          "vol": 42.742,
+          "entrada_id": "35b72f85-3978-4d38-8f3d-43e659dc7575",
+          "est": null
+        }
+      ],
+      "destinos": [
+        {
+          "tipo": "Tankagem",
+          "placa": "TANKA 51",
+          "vol": 42.742
+        }
+      ]
+    },
+    {
+      "code": "T481",
+      "data": "2026-11-25",
+      "created_at": "2026-11-25T12:26:28.638521+00:00",
+      "origens": [
+        {
+          "tipo": "tanka",
+          "tanka": "TANKA 51",
+          "lote": "F-210926102410",
+          "vol": 13286,
+          "entrada_id": "88017e5c-2825-49ba-a0f3-f5f2a630efb2",
+          "est": null
+        }
+      ],
+      "destinos": [
+        {
+          "tipo": "Vasilhame",
+          "placa": "13543-5",
+          "lote": "F-210926102410",
+          "vol": 3286
+        },
+        {
+          "tipo": "Vasilhame",
+          "placa": "05209-4",
+          "lote": "F-210926102410",
+          "vol": 5000
+        },
+        {
+          "tipo": "Vasilhame",
+          "placa": "09409-4",
+          "lote": "F-210926102410",
+          "vol": 5000
+        }
+      ]
+    },
+    {
+      "code": "T511",
+      "data": "2026-11-27",
+      "created_at": "2026-11-27T13:18:14.195804+00:00",
+      "origens": [
+        {
+          "tipo": "tanka",
+          "tanka": "TANKA 51",
+          "lote": "F-210926101311",
+          "vol": 7400,
+          "entrada_id": "88017e5c-2825-49ba-a0f3-f5f2a630efb2",
+          "est": null
+        }
+      ],
+      "destinos": [
+        {
+          "tipo": "Tambor 200 L",
+          "lote": "F-210926101311",
+          "vol": 7400
+        }
+      ]
+    },
+    {
+      "code": "T542",
+      "data": "2026-12-01",
+      "created_at": "2026-12-02T12:17:33.648594+00:00",
+      "origens": [
+        {
+          "tipo": "tanka",
+          "tanka": "TANKA 51",
+          "lote": "F-210926101311",
+          "vol": 4031,
+          "entrada_id": "88017e5c-2825-49ba-a0f3-f5f2a630efb2",
+          "est": null
+        },
+        {
+          "tipo": "tanka",
+          "tanka": "TANKA 51",
+          "lote": "F-210926102410",
+          "vol": 470.258,
+          "entrada_id": "88017e5c-2825-49ba-a0f3-f5f2a630efb2",
+          "est": null
+        },
+        {
+          "tipo": "tanka",
+          "tanka": "TANKA 51",
+          "lote": "BP26-00585",
+          "vol": 42.742,
+          "entrada_id": "88017e5c-2825-49ba-a0f3-f5f2a630efb2",
+          "est": null
+        }
+      ],
+      "destinos": [
+        {
+          "tipo": "Vasilhame",
+          "placa": "10764-5",
+          "lote": "F-210926101311",
+          "vol": 4544
+        }
+      ]
+    }
+  ],
+  "shareRows": [
+    {
+      "op": "T481",
+      "placa": "13543-5",
+      "destLote": "F-210926102410",
+      "destVol": 3286,
+      "shares": [
+        {
+          "estId": "2da3273b-c93b-45fa-9ef8-e0557b22bba3",
+          "vol": 3286,
+          "codigo": 356,
+          "lote": "F-210926101311"
+        }
+      ]
+    },
+    {
+      "op": "T481",
+      "placa": "05209-4",
+      "destLote": "F-210926102410",
+      "destVol": 5000,
+      "shares": [
+        {
+          "estId": "2da3273b-c93b-45fa-9ef8-e0557b22bba3",
+          "vol": 5000,
+          "codigo": 356,
+          "lote": "F-210926101311"
+        }
+      ]
+    },
+    {
+      "op": "T481",
+      "placa": "09409-4",
+      "destLote": "F-210926102410",
+      "destVol": 5000,
+      "shares": [
+        {
+          "estId": "2da3273b-c93b-45fa-9ef8-e0557b22bba3",
+          "vol": 3145,
+          "codigo": 356,
+          "lote": "F-210926101311"
+        },
+        {
+          "estId": "1744a30d-46ba-43ea-9056-5ebad1ba2db0",
+          "vol": 1855,
+          "codigo": 370,
+          "lote": "F-210926102410"
+        }
+      ]
+    },
+    {
+      "op": "T542",
+      "placa": "10764-5",
+      "destLote": "F-210926101311",
+      "destVol": 4544,
+      "shares": [
+        {
+          "estId": "1744a30d-46ba-43ea-9056-5ebad1ba2db0",
+          "vol": 4501.258,
+          "codigo": 370,
+          "lote": "F-210926102410"
+        },
+        {
+          "estId": "35b72f85-3978-4d38-8f3d-43e659dc7575",
+          "vol": 42.742,
+          "codigo": 639,
+          "lote": "BP26-00585"
+        }
+      ]
+    }
+  ]
+}

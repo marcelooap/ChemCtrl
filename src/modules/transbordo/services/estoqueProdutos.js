@@ -400,8 +400,55 @@ function loteFromRow(row, tank) {
   };
 }
 
+function parseTankEntriesField(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function mergeTankEntriesFromRows(rows) {
+  const byTank = new Map();
+  for (const row of rows || []) {
+    const entries = parseTankEntriesField(row?.tank_entries);
+    if (entries.length > 0) {
+      for (const entry of entries) {
+        const name = String(entry?.tank_name || '').trim();
+        const volume = Number(entry?.volume) || 0;
+        if (!name || !(volume > 0)) continue;
+        const prev = byTank.get(name) || { volume: 0, mass: 0 };
+        byTank.set(name, {
+          volume: prev.volume + volume,
+          mass: prev.mass + (Number(entry?.mass) || 0),
+        });
+      }
+      continue;
+    }
+    const legacyName = String(row?.tank_name || '').trim();
+    const legacyVolume = Number(row?.tank_volume) || 0;
+    if (!legacyName || !(legacyVolume > 0)) continue;
+    const prev = byTank.get(legacyName) || { volume: 0, mass: 0 };
+    byTank.set(legacyName, {
+      volume: prev.volume + legacyVolume,
+      mass: prev.mass + (Number(row?.tank_mass) || 0),
+    });
+  }
+  return Array.from(byTank.entries()).map(([tank_name, totals]) => ({
+    tank_name,
+    volume: totals.volume,
+    mass: totals.mass,
+  }));
+}
+
 function toEstoque(row, tanks) {
   const tank = row.vasilhame_id ? tanks.get(row.vasilhame_id) : null;
+  const tankEntries = parseTankEntriesField(row.tank_entries);
   return {
     id: row.legacy_estoque_id || row.legacy_mp_id_text,
     codigo_estoque: row.codigo_estoque,
@@ -438,6 +485,8 @@ function toEstoque(row, tanks) {
     tipo_embalagem: row.tipo_embalagem,
     vasilhame_id: row.vasilhame_id,
     status_wms: row.status_wms,
+    tank_storage: Boolean(row.tank_storage) || tankEntries.length > 0,
+    tank_entries: tankEntries,
     lotes: [loteFromRow(row, tank)],
     origem: row.origem,
     granel_pesagem: row.granel_pesagem,
@@ -474,6 +523,7 @@ function toEntrada(lines, tanks) {
   const lotes = ordered.map((row) => loteFromRow(row, row.vasilhame_id ? tanks.get(row.vasilhame_id) : null));
   const sum = (key) => ordered.reduce((acc, row) => acc + (Number(row[key]) || 0), 0);
   const sumQuantidade = ordered.reduce((acc, row) => acc + (Number(receivedQty(row)) || 0), 0);
+  const tankEntries = mergeTankEntriesFromRows(ordered);
   return {
     id: first.legacy_entrada_id,
     id_entrada: first.id_entrada,
@@ -513,6 +563,8 @@ function toEntrada(lines, tanks) {
     granel_peso_maximo: first.granel_peso_maximo,
     granel_margem: first.granel_margem,
     grupo_entrada: first.grupo_entrada,
+    tank_storage: tankEntries.length > 0 || ordered.some((row) => row.tank_storage),
+    tank_entries: tankEntries,
     lotes,
     origem: first.origem,
     fornecedor: first.fornecedor,
