@@ -24,7 +24,10 @@ import {
 } from "@transbordo/lib/cadastroProdutosCentral";
 import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
 import EntradaModal from "@transbordo/components/entrada/EntradaModal";
-import ValidacaoViewDialog from "@transbordo/components/validacao/ValidacaoViewDialog";
+import ValidacaoViewDialog, {
+  normalizeValidacaoView,
+} from "@transbordo/components/validacao/ValidacaoViewDialog";
+import { groupRecipeRows } from "@industrializacao/lib/recipeComposition";
 import ValidacaoOrdemEnvaseEditor from "@painel/components/operacional/ValidacaoOrdemEnvaseEditor";
 import {
   atualizarValidacaoIndustrializacao,
@@ -44,6 +47,42 @@ import {
 } from "@painel/lib/ordemTransbordoRelatorioNav";
 
 const PERM = "ind_validacao";
+
+function isOrdemTransbordoTipo(tipo) {
+  return (
+    tipo === "transbordo" ||
+    tipo === "granel_transbordo" ||
+    tipo === "expedicao"
+  );
+}
+
+/** Mesma fila de pendentes usada na Ordem de Transbordo (TB + Ind). */
+function mergeOrdemPendentes(valsTb, valsInd) {
+  const convencionais = (valsTb || [])
+    .filter((v) => v.status === "pendente" && isOrdemTransbordoTipo(v.tipo))
+    .map((v) =>
+      normalizeValidacaoView({
+        ...v,
+        destino: "convencional",
+        sortAt: v.created_at || v.data || "",
+      })
+    );
+
+  const industriais = (valsInd || [])
+    .filter((v) => v.status === "pendente" && isOrdemTransbordoTipo(v.tipo))
+    .map((v) =>
+      normalizeValidacaoView({
+        ...v,
+        destino: "industrializacao",
+        granel_payload: v.entrada_payload || v.granel_payload,
+        sortAt: v.created_date || v.created_at || v.data || "",
+      })
+    );
+
+  return [...convencionais, ...industriais].sort((a, b) =>
+    String(b.sortAt).localeCompare(String(a.sortAt))
+  );
+}
 
 function formatNumero(n) {
   const num = Number(n) || 0;
@@ -88,6 +127,10 @@ export default function ValidacaoIndustrializacao() {
   const [isotanques, setIsotanques] = useState([]);
   const [vasilhames, setVasilhames] = useState([]);
   const [transbordos, setTransbordos] = useState([]);
+  const [indStock, setIndStock] = useState([]);
+  const [indContainers, setIndContainers] = useState([]);
+  const [recipes, setRecipes] = useState([]);
+  const [validacoesPendentes, setValidacoesPendentes] = useState([]);
   const [search, setSearch] = useState("");
   const [editSaveError, setEditSaveError] = useState("");
 
@@ -107,17 +150,35 @@ export default function ValidacaoIndustrializacao() {
   const loadData = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
     try {
-      const [vals, cliens, prods, prodsArm, ents, isos, vascs, trans] =
-        await Promise.all([
-          base44.entities.IndValidacao.list("-created_date"),
-          entities.clientes.list(),
-          listProdutos({ modulo: "INDUSTRIALIZACAO" }),
-          listProdutos({ origem: ORIGEM_ARMAZENAGEM }),
-          entities.estoque.list(),
-          listTankas(),
-          entities.vasilhames.list(),
-          entities.transbordos.list("-created_at"),
-        ]);
+      const [
+        vals,
+        valsTb,
+        cliens,
+        prods,
+        prodsArm,
+        ents,
+        isos,
+        vascs,
+        trans,
+        stocks,
+        conts,
+        recipeRows,
+      ] = await Promise.all([
+        base44.entities.IndValidacao.list("-created_date"),
+        entities.transbordoValidacoes.list("-created_at").catch(() => []),
+        entities.clientes.list(),
+        listProdutos({ modulo: "INDUSTRIALIZACAO" }),
+        listProdutos({ origem: ORIGEM_ARMAZENAGEM }),
+        entities.estoque.list(),
+        listTankas(),
+        entities.vasilhames.list(),
+        entities.transbordos.list("-created_at"),
+        base44.entities.RawMaterialStock.list("-created_date", 2000).catch(
+          () => []
+        ),
+        base44.entities.Container.list("-created_date", 2000).catch(() => []),
+        base44.entities.Recipe.list("-created_date", 2000).catch(() => []),
+      ]);
       // Só MP / produtos Ind — oculta itens de Armazenagem gravados por engano.
       const armOnly = (prodsArm || []).filter(
         (p) => String(p?.origem || "").toUpperCase() === ORIGEM_ARMAZENAGEM
@@ -134,6 +195,10 @@ export default function ValidacaoIndustrializacao() {
       setIsotanques(isos || []);
       setVasilhames(vascs || []);
       setTransbordos(trans || []);
+      setIndStock(stocks || []);
+      setIndContainers(conts || []);
+      setRecipes(groupRecipeRows(recipeRows || []));
+      setValidacoesPendentes(mergeOrdemPendentes(valsTb, vals || []));
     } catch (err) {
       console.error("[ValidacaoIndustrializacao] load:", err);
       toast({
@@ -658,6 +723,10 @@ export default function ValidacaoIndustrializacao() {
           vasilhames={vasilhames}
           transbordos={transbordos}
           entradas={entradas}
+          recipes={recipes}
+          indContainers={indContainers}
+          indStock={indStock}
+          validacoesPendentes={validacoesPendentes}
           externalError={editSaveError}
         />
       )}
