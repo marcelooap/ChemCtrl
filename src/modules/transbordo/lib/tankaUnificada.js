@@ -176,12 +176,17 @@ function hasIndEmptyFootprint(tankName, stockEntries = [], containers = []) {
 }
 
 /**
- * Precedência compartilhada entre merge e ocupado (Ordem / visão unificada):
+ * Precedência compartilhada entre merge e ocupado:
  * 1) Ind container/estoque com volume > 0
  * 2) Ind vazio com footprint (No Pátio vol 0, Expedido, tank_entries zerados)
- * 3) Saldo por OPs de Transbordo (só tanks sem rastreio Ind)
+ * 3) Saldo por OPs de Transbordo — só se `allowTransbordoFallback` (visão TB);
+ *    Ordem/Validação desliga o fallback para espelhar a Tankagem Ind.
  */
-function resolveTankaVolumeAuthority(indState, volumeTb) {
+function resolveTankaVolumeAuthority(
+  indState,
+  volumeTb,
+  { allowTransbordoFallback = true } = {}
+) {
   if (
     (indState?.source === "ind_container" || indState?.source === "ind_stock") &&
     Number(indState.volume) > 0
@@ -194,7 +199,7 @@ function resolveTankaVolumeAuthority(indState, volumeTb) {
   if (indState?.source === "ind_empty") {
     return { volume: 0, source: "ind_empty" };
   }
-  if (volumeTb > 0) {
+  if (allowTransbordoFallback && volumeTb > 0) {
     return { volume: roundVolume(volumeTb), source: "transbordo" };
   }
   return { volume: 0, source: "none" };
@@ -640,13 +645,13 @@ export function mergeTankasUnificadas({
 }
 
 /**
- * Volume ocupado da tanka com a mesma precedência de `mergeTankasUnificadas`:
- * 1) Vasilhame / estoque MP Ind com volume > 0
- * 2) Ind vazia com footprint (ignora residual de OPs TB — alinha Tankagem Ind)
- * 3) Saldo por OPs de Transbordo (tanks só TB)
+ * Volume ocupado da tanka para Ordem de Transbordo / Validação.
  *
- * Soma ainda o líquido de validações pendentes (destinos Tankagem − origens
- * tanka), para o "L disp." do envase não ignorar reservas ainda não efetivadas.
+ * Alinha à Tankagem Industrialização (`buildTankBalance`): só Ind conta.
+ * Residual de OPs TB NÃO ocupa espaço — o consumo Ind não gera origem tanka
+ * e deixava "L disp." falso (ex.: TANKA 36 vazia com 6.578 L disp.).
+ *
+ * Soma o líquido de validações pendentes (destinos Tankagem − origens tanka).
  *
  * @param {boolean} [aplicarPendenciasDestino=true] se false, só abate origens
  *   pendentes (saldo retirável na origem), sem contar fills ainda não físicos.
@@ -663,21 +668,20 @@ export function computeTankaVolumeOcupado({
   excludeValidacaoId = null,
   aplicarPendenciasDestino = true,
 } = {}) {
-  const volumeTb = roundVolume(
-    computeTankaSaldo({
-      isotanqueId,
-      tankaCodigo,
-      transbordos,
-      ajustes,
-    })
-  );
+  // volumeTb / transbordos / ajustes: mantidos na assinatura por compat,
+  // mas o ocupado operacional da Ordem NÃO usa o ledger TB.
+  void transbordos;
+  void ajustes;
+
   const indState = computeIndTankState(
     [tankaCodigo, codigoItku].filter(Boolean),
     indStock,
     indContainers
   );
 
-  const base = resolveTankaVolumeAuthority(indState, volumeTb).volume;
+  const base = resolveTankaVolumeAuthority(indState, 0, {
+    allowTransbordoFallback: false,
+  }).volume;
 
   const pend = sumPendenciasTankaVolume({
     isotanqueId,

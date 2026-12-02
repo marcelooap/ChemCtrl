@@ -1,6 +1,7 @@
 /**
  * Volume ocupado no envase deve refletir containers Ind (não só OPs TB).
- * Executar: npx vite-node@3.2.4 --test src/modules/transbordo/lib/tankaUnificada.ocupado.test.mjs
+ * Executar: npx --yes vite-node@3.2.4 src/modules/transbordo/lib/tankaUnificada.ocupado.test.mjs
+ * (vite-node 3.2.4 não tem flag --test; node:test roda ao importar o arquivo)
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -164,7 +165,30 @@ describe("computeTankaVolumeOcupado", () => {
     assert.equal(ocupado, 0);
   });
 
-  it("tanka só TB (sem footprint Ind) ainda usa saldo de OPs", () => {
+  it("Ordem/Validação: residual TB sem Ind NÃO ocupa (alinha Tankagem vazia)", () => {
+    const ocupado = computeTankaVolumeOcupado({
+      isotanqueId: "tanka-36",
+      tankaCodigo: "TANKA 36",
+      transbordos: [
+        {
+          id: "op-tb",
+          destinos: [
+            {
+              tipo_embalagem: "Tankagem",
+              tanka_id: "tanka-36",
+              tanka_codigo: "TANKA 36",
+              volume_total: 19422,
+            },
+          ],
+        },
+      ],
+      indContainers: [],
+      indStock: [],
+    });
+    assert.equal(ocupado, 0);
+  });
+
+  it("Ordem/Validação: sem footprint Ind e sem volume Ind → 0 (não usa OPs)", () => {
     const ocupado = computeTankaVolumeOcupado({
       isotanqueId: "tanka-99",
       tankaCodigo: "TANKA 99",
@@ -184,7 +208,7 @@ describe("computeTankaVolumeOcupado", () => {
       indContainers: [],
       indStock: [],
     });
-    assert.equal(ocupado, 5000);
+    assert.equal(ocupado, 0);
   });
 
   it("abate volume de destino Tankagem em validação pendente", () => {
