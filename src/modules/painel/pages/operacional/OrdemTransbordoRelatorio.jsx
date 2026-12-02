@@ -49,6 +49,10 @@ import {
   resolveOperacao,
 } from "@painel/lib/quitacaoOt";
 import { resolveBackNav } from "@painel/lib/ordemTransbordoRelatorioNav";
+import {
+  isQuitacaoRelatorioDestino,
+  loadQuitacaoRelatorioValidacao,
+} from "@painel/lib/ordemTransbordoRelatorioFromQuitacao";
 
 const LOGO_SRC = "/icons/chemctrl-logo.svg";
 
@@ -61,6 +65,8 @@ const ORIGEM_TIPO_LABEL_KEYS = {
   expedicao: "transbordo.validacao.origemTipo.tanka",
   vasilhame: "transbordo.validacao.origemTipo.vasilhame",
   embalado: "transbordo.validacao.origemTipo.embalado",
+  materia_prima:
+    "painel.operacional.ordemTransbordo.relatorio.origemTipo.materiaPrima",
 };
 
 const DASH = "-";
@@ -561,7 +567,11 @@ function buildDestinoRow(item, index, kind, t, { origens = [], densidade } = {})
   return {
     __key: `${item?.origem_uid || "destino"}-${index}`,
     item: String(index + 1).padStart(2, "0"),
-    identificacao: orDash(item?.tanka_codigo),
+    identificacao: orDash(
+      kind === "tankagem"
+        ? formatTankaIdentificacao(item?.tanka_codigo)
+        : item?.tanka_codigo
+    ),
     placaBarril: formatPlacaBarril(item?.placa, item?.barril),
     quantidade:
       Number(item?.quantidade_embalagens) > 0
@@ -655,6 +665,17 @@ function coletarLotes(validacao, origens, granel = null) {
 
 /** Nº do documento estável e legível, usado no cabeçalho e no rodapé. */
 function buildDocumentId(validacao) {
+  if (
+    validacao?._quitacaoOrigemFluxo === ORIGEM_FLUXO.PRODUCAO ||
+    validacao?.tipo === "producao"
+  ) {
+    const op = String(validacao?.numero || "").trim();
+    if (op) {
+      if (/^op\b/i.test(op)) return op.toUpperCase().replace(/\s+/g, "-");
+      const digits = op.match(/(\d+)/)?.[1];
+      return digits ? `OP-${digits.padStart(4, "0")}` : op;
+    }
+  }
   const numero = String(validacao?.numero ?? "").padStart(4, "0");
   return `OT-${numero || "0000"}`;
 }
@@ -683,13 +704,28 @@ async function resolveProdutoFiltrado(record) {
 
 /**
  * Classifica a OT com a mesma regra da Quitação OT (coluna Operação).
- * Convencional (ChemFlow) → transbordo; Industrialização (Ind) → transbordo_ind.
+ * Produção → Industrialização; demais seguem resolveOperacao.
  */
-function resolveOperacaoRelatorio({ destino, origens, produtoFiltrado }) {
+function resolveOperacaoRelatorio({
+  destino,
+  origens,
+  produtoFiltrado,
+  quitacaoOperacao,
+  quitacaoOrigemFluxo,
+}) {
+  if (
+    quitacaoOperacao === OPERACAO.INDUSTRIALIZACAO ||
+    destino === "producao" ||
+    quitacaoOrigemFluxo === ORIGEM_FLUXO.PRODUCAO
+  ) {
+    return OPERACAO.INDUSTRIALIZACAO;
+  }
   const origemFluxo =
-    destino === "industrializacao"
+    quitacaoOrigemFluxo ||
+    (destino === "industrializacao" ||
+    destino === "quitacao-transbordo-ind"
       ? ORIGEM_FLUXO.TRANSBORDO_IND
-      : ORIGEM_FLUXO.TRANSBORDO;
+      : ORIGEM_FLUXO.TRANSBORDO);
   return resolveOperacao({
     origem_fluxo: origemFluxo,
     origens,
@@ -718,10 +754,16 @@ export default function OrdemTransbordoRelatorio() {
       setError("");
       setProdutoFiltrado(false);
       try {
-        const record =
-          destino === "industrializacao"
-            ? toValidacaoViewModel(await base44.entities.IndValidacao.get(id))
-            : await entities.transbordoValidacoes.get(id);
+        let record = null;
+        if (isQuitacaoRelatorioDestino(destino)) {
+          record = await loadQuitacaoRelatorioValidacao(destino, id);
+        } else if (destino === "industrializacao") {
+          record = toValidacaoViewModel(
+            await base44.entities.IndValidacao.get(id)
+          );
+        } else {
+          record = await entities.transbordoValidacoes.get(id);
+        }
         if (!active) return;
         if (!record) {
           setError(t("painel.operacional.ordemTransbordo.relatorio.notFound"));
@@ -730,9 +772,13 @@ export default function OrdemTransbordoRelatorio() {
         }
         setValidacao(record);
         // Filtração só se aplica a OTs ChemFlow (Quitação OT / resolveOperacao).
-        if (destino !== "industrializacao") {
+        if (
+          destino !== "industrializacao" &&
+          destino !== "producao" &&
+          destino !== "quitacao-transbordo-ind"
+        ) {
           const filtrado = await resolveProdutoFiltrado(record);
-          if (active) setProdutoFiltrado(filtrado);
+          if (active) setProdutoFiltrado(filtrado || Boolean(record.produto_filtrado));
         }
       } catch (err) {
         console.error("[OrdemTransbordoRelatorio] load:", err);
@@ -930,13 +976,31 @@ export default function OrdemTransbordoRelatorio() {
       GRANEL_TIPOS.has(String(o?.tipo_origem || "").toLowerCase())
     );
 
-  const quantidadeGeral = granel
-    ? qtdNota && qtdNota.quantidade > 0
-      ? `${formatNum(qtdNota.quantidade, 2)} ${qtdNota.unidade || ""}`.trim()
-      : DASH
-    : resumo && resumo.quantidade > 0
-      ? `${formatNum(resumo.quantidade, 2)} ${resumo.unidade_medida || ""}`.trim()
-      : DASH;
+  const operacao = resolveOperacaoRelatorio({
+    destino,
+    origens,
+    produtoFiltrado,
+    quitacaoOperacao: validacao?._quitacaoOperacao,
+    quitacaoOrigemFluxo: validacao?._quitacaoOrigemFluxo,
+  });
+  const isIndustrializacaoOp = operacao === OPERACAO.INDUSTRIALIZACAO;
+
+  const quantidadeGeral = (() => {
+    if (granel) {
+      return qtdNota && qtdNota.quantidade > 0
+        ? `${formatNum(qtdNota.quantidade, 2)} ${qtdNota.unidade || ""}`.trim()
+        : DASH;
+    }
+    // Produção (Industrialização): volume da OP em litros.
+    if (isIndustrializacaoOp) {
+      const qtdOp = Number(validacao?.quantidade) || 0;
+      return qtdOp > 0 ? `${formatNum(qtdOp, 2)} L` : DASH;
+    }
+    if (resumo && resumo.quantidade > 0) {
+      return `${formatNum(resumo.quantidade, 2)} ${resumo.unidade_medida || ""}`.trim();
+    }
+    return DASH;
+  })();
 
   const infoItems = [
     {
@@ -954,7 +1018,7 @@ export default function OrdemTransbordoRelatorio() {
       label: t("painel.operacional.ordemTransbordo.fields.client"),
       value: orDash(validacao.cliente_nome),
     },
-    temOrigemGranel
+    temOrigemGranel || isIndustrializacaoOp
       ? {
           label: t("painel.operacional.ordemTransbordo.fields.lot"),
           value: lotes.length > 0 ? lotes.join(" - ") : DASH,
@@ -1050,26 +1114,62 @@ export default function OrdemTransbordoRelatorio() {
       ]
     : [];
 
-  const origemRows = origens.map((origem, index) => {
-    const embalado =
-      origem?.tipo_origem === "embalado" || Boolean(origem?.embalado);
-    const unidade = origem?.unidade_medida;
-    return {
-      __key: origem?._uid || `origem-${index}`,
-      item: String(index + 1).padStart(2, "0"),
-      tipo: origemTipoLabel(origem?.tipo_origem),
-      identificacao: origemIdentificacao(origem, granel),
-      produto: orDash(origem?.produto_nome || validacao.produto_nome),
-      lote: orDash(origem?.lote),
-      volume:
-        embalado && isMassaUnidade(unidade)
-          ? massaOrDash(
-              origemMassaExibida(origem, densidade),
-              String(unidade).toLowerCase()
-            )
-          : volumeOrDash(origem?.volume_retirado),
-    };
-  });
+  // Industrialização (OP): origem agregada — só "Matérias-primas" + quantidade total.
+  const origemRows = isIndustrializacaoOp
+    ? (() => {
+        const mpOrigens = origens.filter(
+          (o) => String(o?.tipo_origem || "").toLowerCase() === "materia_prima"
+        );
+        const source = mpOrigens.length > 0 ? mpOrigens : origens;
+        const total = source.reduce((sum, o) => {
+          const q =
+            Number(o?.massa_retirada) ||
+            Number(o?.volume_retirado) ||
+            0;
+          return sum + (Number.isFinite(q) ? q : 0);
+        }, 0);
+        const unidade = String(source[0]?.unidade_medida || "kg").toLowerCase();
+        return [
+          {
+            __key: "mp-total",
+            item: "01",
+            tipo: t(
+              "painel.operacional.ordemTransbordo.relatorio.origemTipo.materiaPrima"
+            ),
+            identificacao: t(
+              "painel.operacional.ordemTransbordo.relatorio.origemTipo.materiasPrimas"
+            ),
+            produto: DASH,
+            lote: DASH,
+            volume:
+              total > 0
+                ? isMassaUnidade(unidade)
+                  ? massaOrDash(total, unidade)
+                  : volumeOrDash(total)
+                : DASH,
+          },
+        ];
+      })()
+    : origens.map((origem, index) => {
+        const embalado =
+          origem?.tipo_origem === "embalado" || Boolean(origem?.embalado);
+        const unidade = origem?.unidade_medida;
+        return {
+          __key: origem?._uid || `origem-${index}`,
+          item: String(index + 1).padStart(2, "0"),
+          tipo: origemTipoLabel(origem?.tipo_origem),
+          identificacao: origemIdentificacao(origem, granel),
+          produto: orDash(origem?.produto_nome || validacao.produto_nome),
+          lote: orDash(origem?.lote),
+          volume:
+            embalado && isMassaUnidade(unidade)
+              ? massaOrDash(
+                  origemMassaExibida(origem, densidade),
+                  String(unidade).toLowerCase()
+                )
+              : volumeOrDash(origem?.volume_retirado),
+        };
+      });
 
   const densDestinos = densidadeNum > 0 ? densidadeNum : "";
 
@@ -1087,11 +1187,6 @@ export default function OrdemTransbordoRelatorio() {
     )
   );
 
-  const operacao = resolveOperacaoRelatorio({
-    destino,
-    origens,
-    produtoFiltrado,
-  });
   const operacaoLabel = t(
     OPERACAO_LABEL_KEY[operacao] || OPERACAO_LABEL_KEY[OPERACAO.CONVENCIONAL]
   );
@@ -1146,46 +1241,86 @@ export default function OrdemTransbordoRelatorio() {
             title={t("painel.operacional.ordemTransbordo.relatorio.sections.origens")}
           >
             <ReportTable
-              columns={[
-                {
-                  key: "item",
-                  label: t("painel.operacional.ordemTransbordo.relatorio.columns.item"),
-                  align: "center",
-                  width: "7%",
-                  nowrap: true,
-                },
-                {
-                  key: "tipo",
-                  label: t("painel.operacional.ordemTransbordo.relatorio.columns.tipo"),
-                  width: "12%",
-                  nowrap: true,
-                },
-                {
-                  key: "identificacao",
-                  label: t(
-                    "painel.operacional.ordemTransbordo.relatorio.columns.identificacao"
-                  ),
-                  width: "31%",
-                },
-                {
-                  key: "produto",
-                  label: t("painel.operacional.ordemTransbordo.fields.product"),
-                  width: "18%",
-                },
-                {
-                  key: "lote",
-                  label: t("painel.operacional.ordemTransbordo.fields.lot"),
-                  width: "16%",
-                  nowrap: true,
-                },
-                {
-                  key: "volume",
-                  label: t("painel.operacional.ordemTransbordo.relatorio.columns.volume"),
-                  align: "right",
-                  width: "16%",
-                  nowrap: true,
-                },
-              ]}
+              columns={
+                isIndustrializacaoOp
+                  ? [
+                      {
+                        key: "item",
+                        label: t(
+                          "painel.operacional.ordemTransbordo.relatorio.columns.item"
+                        ),
+                        align: "center",
+                        width: "10%",
+                        nowrap: true,
+                      },
+                      {
+                        key: "identificacao",
+                        label: t(
+                          "painel.operacional.ordemTransbordo.relatorio.columns.identificacao"
+                        ),
+                        width: "55%",
+                      },
+                      {
+                        key: "volume",
+                        label: t(
+                          "painel.operacional.ordemTransbordo.relatorio.columns.volume"
+                        ),
+                        align: "right",
+                        width: "35%",
+                        nowrap: true,
+                      },
+                    ]
+                  : [
+                      {
+                        key: "item",
+                        label: t(
+                          "painel.operacional.ordemTransbordo.relatorio.columns.item"
+                        ),
+                        align: "center",
+                        width: "7%",
+                        nowrap: true,
+                      },
+                      {
+                        key: "tipo",
+                        label: t(
+                          "painel.operacional.ordemTransbordo.relatorio.columns.tipo"
+                        ),
+                        width: "12%",
+                        nowrap: true,
+                      },
+                      {
+                        key: "identificacao",
+                        label: t(
+                          "painel.operacional.ordemTransbordo.relatorio.columns.identificacao"
+                        ),
+                        width: "31%",
+                      },
+                      {
+                        key: "produto",
+                        label: t(
+                          "painel.operacional.ordemTransbordo.fields.product"
+                        ),
+                        width: "18%",
+                      },
+                      {
+                        key: "lote",
+                        label: t(
+                          "painel.operacional.ordemTransbordo.fields.lot"
+                        ),
+                        width: "16%",
+                        nowrap: true,
+                      },
+                      {
+                        key: "volume",
+                        label: t(
+                          "painel.operacional.ordemTransbordo.relatorio.columns.volume"
+                        ),
+                        align: "right",
+                        width: "16%",
+                        nowrap: true,
+                      },
+                    ]
+              }
               rows={origemRows}
             />
           </ReportSection>

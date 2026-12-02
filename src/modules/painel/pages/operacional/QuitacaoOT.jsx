@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, Eye, Search, X } from 'lucide-react';
+import { ArrowRight, Eye, Printer, Search, X } from 'lucide-react';
 import { Button } from '@shared/components/ui/button';
 import { RowActionButton } from '@shared/components/ui/RowActionButton';
 import { Input } from '@shared/components/ui/input';
@@ -39,6 +40,11 @@ import {
   listQuitacaoOt,
   listQuitacaoOtClientes,
 } from '@painel/lib/quitacaoOt';
+import {
+  buildRelatorioUrl,
+  RELATORIO_FROM,
+} from '@painel/lib/ordemTransbordoRelatorioNav';
+import { quitacaoRelatorioDestinoFromFluxo } from '@painel/lib/ordemTransbordoRelatorioFromQuitacao';
 
 const CLIENT_ALL = 'todos';
 
@@ -90,6 +96,7 @@ function QuitacaoOtTotalsCards({ totals }) {
 
 export default function QuitacaoOT() {
   const { t, i18n } = useTranslation();
+  const navigate = useNavigate();
   const { toast } = useToast();
 
   const [loading, setLoading] = useState(true);
@@ -271,6 +278,18 @@ export default function QuitacaoOT() {
       setViewLoading(false);
     }
   };
+
+  const handlePrintRelatorio = useCallback(
+    (row) => {
+      if (!row?.record_id || !row?.origem_fluxo) return;
+      const destino = quitacaoRelatorioDestinoFromFluxo(row.origem_fluxo);
+      const from = RELATORIO_FROM.QUITACAO_OT;
+      navigate(buildRelatorioUrl(destino, row.record_id, from), {
+        state: { from },
+      });
+    },
+    [navigate]
+  );
 
   const formatRowDate = (value) => {
     if (!value) return '—';
@@ -487,13 +506,22 @@ export default function QuitacaoOT() {
                           )}
                         </td>
                         <td className="px-3 py-2.5 align-middle text-center">
-                          <RowActionButton
-                            onClick={() => handleView(row)}
-                            title={t('painel.operacional.quitacaoOt.view')}
-                            disabled={viewLoading}
-                          >
-                            <Eye />
-                          </RowActionButton>
+                          <div className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
+                            <RowActionButton
+                              onClick={() => handleView(row)}
+                              title={t('painel.operacional.quitacaoOt.view')}
+                              disabled={viewLoading}
+                            >
+                              <Eye />
+                            </RowActionButton>
+                            <RowActionButton
+                              onClick={() => handlePrintRelatorio(row)}
+                              title={t('painel.operacional.quitacaoOt.print')}
+                              aria-label={t('painel.operacional.quitacaoOt.print')}
+                            >
+                              <Printer />
+                            </RowActionButton>
+                          </div>
                         </td>
                       </tr>
                     );

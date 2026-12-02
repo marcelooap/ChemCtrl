@@ -1657,6 +1657,7 @@
         "tableCount": "{{count}} enregistrement(s)",
         "empty": "Aucune opération trouvée pour les filtres sélectionnés.",
         "view": "Afficher",
+        "print": "Imprimer le rapport",
         "sortByDate": "Trier par date",
         "loadErrorTitle": "Erreur de chargement Quittance OT",
         "loadErrorDescription": "Impossible de charger les opérations.",
@@ -1854,9 +1855,14 @@
           "print": "Imprimer",
           "back": "Retour aux Ordres de Transbordement",
           "backToValidacao": "Retour à la Validation",
+          "backToQuitacao": "Retour à Quittance OT",
           "viewerHint": "Aperçu en lecture seule — format A4",
           "notFound": "Ordre de transbordement introuvable.",
           "loadError": "Impossible de charger l'ordre de transbordement.",
+          "origemTipo": {
+            "materiaPrima": "Matière première",
+            "materiasPrimas": "Matières premières"
+          },
           "margem": {
             "dentro": "Dans",
             "fora": "Hors"

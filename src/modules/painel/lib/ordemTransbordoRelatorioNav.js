@@ -1,9 +1,11 @@
 import { canAccessRoute, hasPermission } from "@industrializacao/lib/permissions";
+import { isQuitacaoRelatorioDestino } from "@painel/lib/ordemTransbordoRelatorioFromQuitacao";
 
 /** Origens do relatório de OT (query `?from=` ou `location.state.from`). */
 export const RELATORIO_FROM = {
   CHEMFLOW_VALIDACAO: "chemflow-validacao",
   IND_VALIDACAO: "ind-validacao",
+  QUITACAO_OT: "quitacao-ot",
 };
 
 /** Permissão da tela de Validação que originou a impressão. */
@@ -17,11 +19,14 @@ export const OT_BASE_PATH = "/painel/operacional/ordem-transbordo";
 export const RECEBIMENTO_BASE_PATH = "/painel/logistica/recebimento";
 export const CHEMFLOW_VALIDACAO_PATH = "/chemflow/validacao";
 export const IND_VALIDACAO_PATH = "/validacao";
+export const QUITACAO_OT_PATH = "/painel/quitacao-ot";
 
 const BACK_LABEL_DEFAULT =
   "painel.operacional.ordemTransbordo.relatorio.back";
 const BACK_LABEL_VALIDACAO =
   "painel.operacional.ordemTransbordo.relatorio.backToValidacao";
+const BACK_LABEL_QUITACAO =
+  "painel.operacional.ordemTransbordo.relatorio.backToQuitacao";
 
 /**
  * Resolve destino e label do botão Voltar no relatório de OT.
@@ -35,6 +40,9 @@ export function resolveBackNav(location) {
   }
   if (from === RELATORIO_FROM.IND_VALIDACAO) {
     return { path: IND_VALIDACAO_PATH, labelKey: BACK_LABEL_VALIDACAO };
+  }
+  if (from === RELATORIO_FROM.QUITACAO_OT) {
+    return { path: QUITACAO_OT_PATH, labelKey: BACK_LABEL_QUITACAO };
   }
   if (String(location?.pathname || "").includes("/logistica/recebimento")) {
     return { path: RECEBIMENTO_BASE_PATH, labelKey: BACK_LABEL_DEFAULT };
@@ -64,23 +72,39 @@ export function reportDestinoFromPath(pathname) {
 /**
  * Quem pode abrir o preview de impressão.
  * A rota fica em `/painel/...`, mas a Validação (Transbordo e Industrialização)
- * também imprime. Exigir a tela Operacional devolvia quem só tem Validação
- * para `/painel/home`, sem abrir o preview.
+ * e a Quitação OT também imprimem. Exigir a tela Operacional devolvia quem só
+ * tem Validação/Quitação para `/painel/home`, sem abrir o preview.
  */
 export function canOpenOrdemTransbordoRelatorio(user, location) {
   if (!user) return false;
   const pathname = location?.pathname || "";
   if (canAccessRoute(user, pathname)) return true;
 
+  const from = readRelatorioFrom(location);
+  if (
+    from === RELATORIO_FROM.QUITACAO_OT &&
+    hasPermission(user, "painel_operacional_quitacao_ot.view")
+  ) {
+    return true;
+  }
+
   const destino = reportDestinoFromPath(pathname);
+  if (
+    isQuitacaoRelatorioDestino(destino) &&
+    hasPermission(user, "painel_operacional_quitacao_ot.view")
+  ) {
+    return true;
+  }
+
   const viewKey = VALIDACAO_VIEW_BY_DESTINO[destino];
   return Boolean(viewKey && hasPermission(user, viewKey));
 }
 
-/** Destino quando o preview é negado — volta à Validação de origem. */
+/** Destino quando o preview é negado — volta à Validação/Quitação de origem. */
 export function resolveRelatorioDeniedPath(location) {
   const from = readRelatorioFrom(location);
   if (from === RELATORIO_FROM.CHEMFLOW_VALIDACAO) return CHEMFLOW_VALIDACAO_PATH;
   if (from === RELATORIO_FROM.IND_VALIDACAO) return IND_VALIDACAO_PATH;
+  if (from === RELATORIO_FROM.QUITACAO_OT) return QUITACAO_OT_PATH;
   return null;
 }

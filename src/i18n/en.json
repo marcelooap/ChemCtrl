@@ -2258,6 +2258,7 @@
         "tableCount": "{{count}} record(s)",
         "empty": "No operations found for the selected filters.",
         "view": "View",
+        "print": "Print report",
         "sortByDate": "Sort by date",
         "loadErrorTitle": "Failed to load OT Clearance",
         "loadErrorDescription": "Could not load operations.",
@@ -2505,9 +2506,14 @@
           "print": "Print",
           "back": "Back to Transshipment Orders",
           "backToValidacao": "Back to Validation",
+          "backToQuitacao": "Back to OT Clearance",
           "viewerHint": "Read-only preview — A4 format",
           "notFound": "Transshipment order not found.",
           "loadError": "Could not load the transshipment order.",
+          "origemTipo": {
+            "materiaPrima": "Raw material",
+            "materiasPrimas": "Raw materials"
+          },
           "margem": {
             "dentro": "Within",
             "fora": "Outside"

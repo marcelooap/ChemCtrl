@@ -2259,6 +2259,7 @@
         "tableCount": "{{count}} registro(s)",
         "empty": "Nenhuma operação encontrada para os filtros informados.",
         "view": "Visualizar",
+        "print": "Imprimir relatório",
         "sortByDate": "Ordenar por data",
         "loadErrorTitle": "Erro ao carregar Quitação OT",
         "loadErrorDescription": "Não foi possível carregar as operações.",
@@ -2506,9 +2507,14 @@
           "print": "Imprimir",
           "back": "Voltar para Ordens de Transbordo",
           "backToValidacao": "Voltar para Validação",
+          "backToQuitacao": "Voltar para Quitação OT",
           "viewerHint": "Visualização somente leitura — formato A4",
           "notFound": "Ordem de transbordo não encontrada.",
           "loadError": "Não foi possível carregar a ordem de transbordo.",
+          "origemTipo": {
+            "materiaPrima": "Matéria-prima",
+            "materiasPrimas": "Matérias-primas"
+          },
           "margem": {
             "dentro": "Dentro",
             "fora": "Fora"
