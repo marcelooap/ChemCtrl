@@ -1,7 +1,7 @@
 /**
  * Checklist de liberação de carregamento — por item da saída.
  * Convencional/Vasilhame: conferência por tanque.
- * Embalado: conferência por produto/linha.
+ * Embalado: conferência por produto+lote (linhas iguais unificadas com qtd somada).
  */
 
 import {
@@ -14,6 +14,8 @@ import {
   tipoItemLabel,
   isTanqueVazioItem,
   descricaoCarregamentoGenerico,
+  agendamentoSaidaGroupKey,
+  aggregateUnitarioSaidaItens,
 } from '@transbordo/lib/saidaOrigem';
 import {
   formatMass,
@@ -482,7 +484,12 @@ export function buildChecklistItemsFromSaidas({
   for (const booking of bookings || []) {
     const saida = saidaById.get(String(booking.saida_id));
     if (!saida) continue;
-    const linhas = Array.isArray(saida.itens) ? saida.itens : [];
+    const linhasRaw = Array.isArray(saida.itens) ? saida.itens : [];
+    // Embalado mesmo produto+lote → 1 linha com qtds somadas (igual romaneio/agendamento).
+    const linhas = aggregateUnitarioSaidaItens(linhasRaw, {
+      vasilhames,
+      containersById: containerDatasById,
+    });
     const clienteId = String(saida.cliente_id || booking.cliente_id || '').trim() || null;
     const customDefsCheio = resolveCustomCheckDefs(
       defsMap,
@@ -503,6 +510,11 @@ export function buildChecklistItemsFromSaidas({
     linhas.forEach((linha, idx) => {
       const kind = checklistKindForLinha(linha);
       const isTanqueVazio = kind === CHECKLIST_KIND.TANQUE_VAZIO;
+      const sourceIndexes =
+        Array.isArray(linha._sourceIndexes) && linha._sourceIndexes.length > 0
+          ? linha._sourceIndexes.map((i) => Number(i))
+          : [Number(idx)];
+      const primaryIdx = sourceIndexes[0];
       const vasilhame =
         (linha.vasilhame_id && vasilhameById.get(String(linha.vasilhame_id))) ||
         null;
@@ -522,11 +534,17 @@ export function buildChecklistItemsFromSaidas({
       const isConv = kind === CHECKLIST_KIND.CONVENCIONAL;
       if (isConv) convencionalSeq += 1;
 
+      const embGroupKey =
+        !isTanqueVazio && !isConv
+          ? linha._aggregateKey || agendamentoSaidaGroupKey(linha, vasilhame)
+          : null;
       const itemKey = isTanqueVazio
-        ? `vazio:${saida.id}:${linha.item_uid || idx}`
+        ? `vazio:${saida.id}:${linha.item_uid || primaryIdx}`
         : isConv
-          ? `conv:${saida.id}:${linha.vasilhame_id || linha.container_id || idx}`
-          : `emb:${saida.id}:${linha.entrada_id || linha.stock_id || idx}`;
+          ? `conv:${saida.id}:${linha.vasilhame_id || linha.container_id || primaryIdx}`
+          : embGroupKey
+            ? `emb:${saida.id}:${embGroupKey}`
+            : `emb:${saida.id}:${linha.item_uid || linha.entrada_id || linha.stock_id || primaryIdx}:${primaryIdx}`;
 
       const { lote, data_fabricacao, data_validade } = isTanqueVazio
         ? { lote: '—', data_fabricacao: null, data_validade: null }
@@ -579,7 +597,8 @@ export function buildChecklistItemsFromSaidas({
         item_key: itemKey,
         saida_id: saida.id,
         saida_codigo: saida.codigo || booking.saida_codigo || '—',
-        item_index: idx,
+        item_index: primaryIdx,
+        source_indexes: sourceIndexes,
         kind,
         tanque_vazio: isTanqueVazio,
         checklist_config_missing,
@@ -862,15 +881,24 @@ export function hasRejectedItem(items = []) {
 
 /**
  * Índices originais da saída para localizar o checklist.
- * No modal de agendamento/logística, Embalado do mesmo produto/lote é
- * agregado (`_sourceIndexes`); o índice da linha exibida não coincide
- * com `item_index` do checklist (gerado linha a linha).
+ * Embalado do mesmo produto/lote é agregado (`_sourceIndexes` na linha /
+ * `source_indexes` no item de checklist).
  */
 function checklistSourceIndexesForLinha(linha, index) {
   if (Array.isArray(linha?._sourceIndexes) && linha._sourceIndexes.length > 0) {
     return linha._sourceIndexes.map((idx) => Number(idx));
   }
   return [Number(index)];
+}
+
+function checklistItemCoversSourceIndex(it, saidaId, srcIdx) {
+  if (String(it?.saida_id) !== saidaId) return false;
+  const n = Number(srcIdx);
+  if (Number(it?.item_index) === n) return true;
+  if (Array.isArray(it?.source_indexes)) {
+    return it.source_indexes.some((i) => Number(i) === n);
+  }
+  return false;
 }
 
 /**
@@ -884,10 +912,7 @@ export function findChecklistItemForSaidaLinha(checklistItems, saida, linha, ind
   const sourceIndexes = checklistSourceIndexesForLinha(linha, index);
 
   for (const srcIdx of sourceIndexes) {
-    const byIndex = list.find(
-      (it) =>
-        String(it.saida_id) === saidaId && Number(it.item_index) === Number(srcIdx)
-    );
+    const byIndex = list.find((it) => checklistItemCoversSourceIndex(it, saidaId, srcIdx));
     if (byIndex) return byIndex;
   }
 
@@ -899,11 +924,21 @@ export function findChecklistItemForSaidaLinha(checklistItems, saida, linha, ind
   }
 
   const isConv = isTipoConvencionalChecklist(linha?.tipo);
-  const key = isConv
-    ? `conv:${saida.id}:${linha?.vasilhame_id || linha?.container_id || fallbackIdx}`
-    : `emb:${saida.id}:${linha?.entrada_id || linha?.stock_id || fallbackIdx}`;
+  if (isConv) {
+    const key = `conv:${saida.id}:${linha?.vasilhame_id || linha?.container_id || fallbackIdx}`;
+    return list.find((it) => it.item_key === key) || null;
+  }
 
-  return list.find((it) => it.item_key === key) || null;
+  const embGroupKey =
+    linha?._aggregateKey || agendamentoSaidaGroupKey(linha);
+  if (embGroupKey) {
+    const groupItemKey = `emb:${saida.id}:${embGroupKey}`;
+    const byGroup = list.find((it) => it.item_key === groupItemKey);
+    if (byGroup) return byGroup;
+  }
+
+  const legacyKey = `emb:${saida.id}:${linha?.entrada_id || linha?.stock_id || fallbackIdx}`;
+  return list.find((it) => it.item_key === legacyKey) || null;
 }
 
 /**
@@ -960,6 +995,9 @@ export function buildChecklistPayloadV2({ items, user }) {
       saida_id: it.saida_id,
       saida_codigo: it.saida_codigo,
       item_index: it.item_index,
+      source_indexes: Array.isArray(it.source_indexes)
+        ? it.source_indexes.map((i) => Number(i))
+        : [Number(it.item_index)],
       kind: it.kind,
       tanque_vazio: Boolean(it.tanque_vazio),
       checklist_config_missing: Boolean(it.checklist_config_missing),
@@ -1044,6 +1082,47 @@ export function parseStoredChecklist(respostas) {
   return { version: 2, items: [], legacy: false };
 }
 
+/** Preferência ao reaproveitar progresso legado de linhas unificadas. */
+function pickBestStoredChecklistProgress(candidates = []) {
+  if (!candidates.length) return null;
+  const rank = (it) => {
+    if (it?.status === CHECKLIST_STATUS.APROVADO) return 4;
+    if (it?.status === CHECKLIST_STATUS.REPROVADO) return 3;
+    if (it?.status === CHECKLIST_STATUS.EM_CONFERENCIA) return 2;
+    const answered = Object.values(it?.checks || {}).filter(Boolean).length;
+    return answered > 0 ? 1 : 0;
+  };
+  return [...candidates].sort((a, b) => rank(b) - rank(a))[0] || null;
+}
+
+function findStoredChecklistForBuilt(built, storedItems, byKey) {
+  const direct = byKey.get(built.item_key);
+  if (direct) return direct;
+
+  const saidaId = String(built?.saida_id || '');
+  const sourceIndexes = Array.isArray(built?.source_indexes)
+    ? built.source_indexes.map((i) => Number(i))
+    : [Number(built?.item_index)];
+
+  const candidates = (storedItems || []).filter((it) => {
+    if (String(it?.saida_id) !== saidaId) return false;
+    if (sourceIndexes.some((idx) => checklistItemCoversSourceIndex(it, saidaId, idx))) {
+      return true;
+    }
+    // Chave antiga por entrada_id (colidia entre linhas do mesmo lote).
+    if (
+      built?.kind === CHECKLIST_KIND.EMBALADO &&
+      typeof it?.item_key === 'string' &&
+      it.item_key.startsWith(`emb:${built.saida_id}:`)
+    ) {
+      return sourceIndexes.includes(Number(it.item_index));
+    }
+    return false;
+  });
+
+  return pickBestStoredChecklistProgress(candidates);
+}
+
 /**
  * Mescla itens reconstruídos da saída com progresso salvo.
  * Preserva checks/fotos/status; atualiza dados de exibição do sistema.
@@ -1051,7 +1130,7 @@ export function parseStoredChecklist(respostas) {
 export function mergeChecklistItems(builtItems, storedItems) {
   const byKey = new Map((storedItems || []).map((it) => [it.item_key, it]));
   return (builtItems || []).map((built) => {
-    const saved = byKey.get(built.item_key);
+    const saved = findStoredChecklistForBuilt(built, storedItems, byKey);
     if (!saved) return built;
 
     // Preferência: defs reconstruídas da config atual; se o built não trouxe

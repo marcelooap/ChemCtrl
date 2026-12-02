@@ -859,11 +859,11 @@ function storedQtdEmbalagens(item) {
 }
 
 /**
- * Chave de unificação no modal/romaneio de agendamento.
+ * Chave de unificação no modal/romaneio/checklist de agendamento.
  * Apenas Embalado: mesmo produto + lote → uma linha (somatório).
  * Vasilhame / demais tipos não são unificados.
  */
-function agendamentoSaidaGroupKey(item, vasilhame = null) {
+export function agendamentoSaidaGroupKey(item, vasilhame = null) {
   if (!item || isItemSaidaVazio(item) || isTanqueVazioItem(item)) return null;
   if (item.tipo !== TIPO_EMBALADO) return null;
 
