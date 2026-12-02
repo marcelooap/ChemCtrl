@@ -23,6 +23,7 @@ import {
   upsertFiltracaoForVasilhame,
   isFiltracaoElegivel,
 } from "@transbordo/lib/filtracao";
+import { isVasilhameExpedido } from "@transbordo/lib/vasilhamePatio";
 
 function parseDensidade(v) {
   return parseFloat(String(v || "0").replace(",", ".")) || 0;
@@ -42,6 +43,16 @@ function vasilhamePertenceEntrada(vasilhame, entradaId, entradaCodigo) {
 
 function isVasilhameLote(lote) {
   return resolveTipoRecebimento(lote) === "vasilhame" && !!String(lote?.placa || "").trim();
+}
+
+function assertVasilhameEditavel(vasilhame) {
+  if (isVasilhameExpedido(vasilhame)) {
+    const identificacao =
+      String(vasilhame?.placa || vasilhame?.codigo || "").trim() || "vinculado";
+    throw new Error(
+      `Não é possível editar a entrada: o tanque ${identificacao} já foi expedido.`
+    );
+  }
 }
 
 /**
@@ -127,6 +138,7 @@ export async function syncVasilhamesFromEntradaLotes({
     )?.filtrado;
 
     if (existingById && touched) {
+      assertVasilhameEditavel(existingById);
       const next = applyAdditionalDestino(existingById, {
         addVolume: volume,
         comp: [compItem],
@@ -147,7 +159,6 @@ export async function syncVasilhamesFromEntradaLotes({
         cliente_id: clienteId || existingById.cliente_id,
         cliente_nome: clienteNome || existingById.cliente_nome,
         densidade: lote.densidade || existingById.densidade,
-        status: "No Pátio",
       });
       const row = { ...existingById, ...next, ...(updated || {}) };
       vasilhamesAtuais = vasilhamesAtuais.map((v) =>
@@ -164,6 +175,7 @@ export async function syncVasilhamesFromEntradaLotes({
     }
 
     if (existingById) {
+      assertVasilhameEditavel(existingById);
       const composicao = mergeComposicao([], [compItem], {
         data: savedEntrada.data || null,
       });
@@ -192,7 +204,6 @@ export async function syncVasilhamesFromEntradaLotes({
         lote: lote.lote || "",
         densidade: lote.densidade || "",
         composicao,
-        status: "No Pátio",
       });
       const row = { ...existingById, ...updated, composicao, volume };
       vasilhamesAtuais = vasilhamesAtuais.map((v) =>
@@ -209,6 +220,7 @@ export async function syncVasilhamesFromEntradaLotes({
     }
 
     if (fracionadoPatio) {
+      assertVasilhameEditavel(fracionadoPatio);
       const addVol = volume;
       const newVol = roundVolume((fracionadoPatio.volume || 0) + addVol);
       const baseComp = seedComposicaoFromVasilhame(fracionadoPatio);
@@ -251,7 +263,6 @@ export async function syncVasilhamesFromEntradaLotes({
         eslinga: lote.eslinga || fracionadoPatio.eslinga || "",
         gps: lote.gps || fracionadoPatio.gps || "",
         menor_teste: lote.menor_teste || fracionadoPatio.menor_teste || null,
-        status: "No Pátio",
       });
 
       const row = {

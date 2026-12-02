@@ -152,10 +152,55 @@ export function buildVasilhameYardRestorePatch(
   return patch;
 }
 
-function isVasilhameExpedido(vasilhame) {
+export function isVasilhameExpedido(vasilhame) {
   return (
     (vasilhame?.status || "") === "Expedido" ||
     (vasilhame?.data_saida != null && String(vasilhame.data_saida).trim() !== "")
+  );
+}
+
+/**
+ * Localiza um tanque expedido vinculado à entrada, inclusive em registros
+ * legados cujo vínculo existe apenas na composição ou no código da entrada.
+ */
+export function findVasilhameExpedidoDaEntrada(
+  entrada,
+  vasilhames = [],
+  entradaCodigo = ""
+) {
+  if (!entrada) return null;
+
+  const ids = new Set(
+    (Array.isArray(entrada.lotes) ? entrada.lotes : [])
+      .map((lote) => lote?.vasilhame_id)
+      .filter(Boolean)
+      .map(String)
+  );
+  const entradaId = entrada.id != null ? String(entrada.id) : "";
+  const codigo = String(entradaCodigo || entrada.id_entrada || "").trim();
+
+  return (
+    (vasilhames || []).find((vasilhame) => {
+      if (!isVasilhameExpedido(vasilhame)) return false;
+      if (vasilhame?.id != null && ids.has(String(vasilhame.id))) return true;
+      const composicao = Array.isArray(vasilhame?.composicao)
+        ? vasilhame.composicao
+        : [];
+      const matchComposicao = composicao.some(
+        (item) =>
+          entradaId &&
+          item?.entrada_id != null &&
+          String(item.entrada_id) === entradaId
+      );
+      if (matchComposicao) return true;
+
+      // Código é fallback apenas para dados legados sem vínculo estrutural.
+      const possuiOutraEntradaNaComposicao = composicao.some(
+        (item) => item?.entrada_id != null && String(item.entrada_id).trim()
+      );
+      if (ids.size > 0 || possuiOutraEntradaNaComposicao) return false;
+      return codigo && String(vasilhame?.codigo || "").trim() === codigo;
+    }) || null
   );
 }
 

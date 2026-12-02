@@ -53,6 +53,7 @@ import { createEntradaCompleta } from "@transbordo/lib/createEntradaCompleta";
 import { prepareEntradaView } from "@industrializacao/lib/syncMpEntradaTransbordo";
 import { syncVasilhamesFromEntradaLotes } from "@transbordo/lib/syncVasilhamesFromEntrada";
 import { reverterTransbordosDaEntrada } from "@transbordo/lib/excluirTransbordo";
+import { findVasilhameExpedidoDaEntrada } from "@transbordo/lib/vasilhamePatio";
 import { useSubmitGuard } from "@/shared/hooks/useSubmitGuard";
 import { peekScrollAnchor, scheduleScrollRestore } from "@shared/lib/preserveScroll";
 
@@ -155,6 +156,7 @@ export default function Entrada() {
   const [clientes, setClientes] = useState([]);
   const [transbordos, setTransbordos] = useState([]);
   const [estoque, setEstoque] = useState([]);
+  const [vasilhames, setVasilhames] = useState([]);
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search, 300);
   const [page, setPage] = useState(1);
@@ -168,6 +170,7 @@ export default function Entrada() {
   const [viewControleLotes, setViewControleLotes] = useState([]);
   const [viewOpen, setViewOpen] = useState(false);
   const [deleteId, setDeleteId] = useState(null);
+  const [editBlockMessage, setEditBlockMessage] = useState("");
   const [labelEntrada, setLabelEntrada] = useState(null);
   const [loading, setLoading] = useState(true);
   const { busy: submitBusy, run: runSubmit } = useSubmitGuard();
@@ -238,6 +241,7 @@ export default function Entrada() {
         );
         setTransbordos(volumes.transbordos);
         setEstoque(volumes.estoque);
+        setVasilhames(vascs);
       } catch (err) {
         console.error("[Transbordo] Erro ao carregar Entrada:", err);
         if (!silent) {
@@ -255,6 +259,35 @@ export default function Entrada() {
   }, []);
 
   const idMap = useMemo(() => buildEntradaCodigoById(entradas), [entradas]);
+
+  const getVasilhameExpedido = (entrada, rows = vasilhames) =>
+    findVasilhameExpedidoDaEntrada(entrada, rows, idMap[entrada?.id]);
+
+  const assertEntradaNaoExpedida = (entrada, rows) => {
+    const expedido = getVasilhameExpedido(entrada, rows);
+    if (!expedido) return;
+
+    const identificacao =
+      String(expedido.placa || expedido.codigo || "").trim() || "vinculado";
+    throw new Error(
+      `Esta entrada não pode ser editada porque o tanque ${identificacao} já foi expedido.`
+    );
+  };
+
+  const assertEntradaEditavel = async (entrada) => {
+    let rows;
+    try {
+      rows = await entities.vasilhames.list();
+    } catch (err) {
+      console.error("[Entrada] Falha ao validar status do tanque:", err);
+      throw new Error(
+        "Não foi possível validar o status do tanque. Tente novamente antes de editar."
+      );
+    }
+
+    setVasilhames(rows || []);
+    assertEntradaNaoExpedida(entrada, rows || []);
+  };
 
   const estoqueByEntradaId = useMemo(() => {
     return estoque.reduce((acc, item) => {
@@ -333,9 +366,16 @@ export default function Entrada() {
     setModalOpen(true);
   };
 
-  const handleEdit = (entrada) => {
-    setEditingEntrada(entrada);
-    setModalOpen(true);
+  const handleEdit = async (entrada) => {
+    try {
+      await assertEntradaEditavel(entrada);
+      setEditingEntrada(entrada);
+      setModalOpen(true);
+    } catch (err) {
+      setEditBlockMessage(
+        err?.message || "Esta entrada não está disponível para edição."
+      );
+    }
   };
 
   const handleView = async (entrada) => {
@@ -364,6 +404,20 @@ export default function Entrada() {
   };
 
   const handleSave = async (data) => {
+    let vasilhamesValidados = null;
+    if (editingEntrada) {
+      try {
+        vasilhamesValidados = await entities.vasilhames.list();
+      } catch (err) {
+        console.error("[Entrada] Falha ao revalidar status do tanque:", err);
+        throw new Error(
+          "Não foi possível validar o status do tanque. A entrada não foi alterada."
+        );
+      }
+      setVasilhames(vasilhamesValidados || []);
+      assertEntradaNaoExpedida(editingEntrada, vasilhamesValidados || []);
+    }
+
     const clientePersistido = await persistClienteSelecionado(
       data.cliente_id,
       data.cliente_nome
@@ -392,7 +446,7 @@ export default function Entrada() {
 
     const [existingEstoque, vasilhamesList, saidasList] = await Promise.all([
       entities.estoque.filter({ entrada_id: editingEntrada.id }),
-      entities.vasilhames.list().catch(() => []),
+      Promise.resolve(vasilhamesValidados || []),
       entities.saidas.list().catch(() => []),
     ]);
     const estoqueDaEntrada = (existingEstoque || []).filter(
@@ -741,6 +795,7 @@ export default function Entrada() {
                   const lotes = getEntradaLotes(e);
                   const sistema = getSistemaOrigem(e);
                   const isMateriaPrima = origemOperacional(e) === "MATERIA_PRIMA";
+                  const vasilhameExpedido = getVasilhameExpedido(e);
                   const unidades = lotes.map((l) => l.unidade_medida || "-");
                   const unidadesDistintas = [...new Set(unidades.filter((u) => u && u !== "-"))];
                   const showUnidadesStacked = unidadesDistintas.length > 1;
@@ -850,7 +905,15 @@ export default function Entrada() {
                           </RowActionButton>
                           {!isMateriaPrima && (
                             <Can permission="tb_entrada.edit">
-                              <RowActionButton onClick={() => handleEdit(e)} title="Editar">
+                              <RowActionButton
+                                onClick={() => handleEdit(e)}
+                                disabled={!!vasilhameExpedido}
+                                title={
+                                  vasilhameExpedido
+                                    ? "Edição bloqueada: tanque expedido"
+                                    : "Editar"
+                                }
+                              >
                                 <Pencil />
                               </RowActionButton>
                             </Can>
@@ -951,6 +1014,23 @@ export default function Entrada() {
         entrada={labelEntrada}
         entradaCodigo={labelEntrada ? idMap[labelEntrada.id] || "" : ""}
       />
+
+      <AlertDialog
+        open={!!editBlockMessage}
+        onOpenChange={(open) => !open && setEditBlockMessage("")}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Edição bloqueada</AlertDialogTitle>
+            <AlertDialogDescription>{editBlockMessage}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogAction onClick={() => setEditBlockMessage("")}>
+              Entendi
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Delete Confirmation */}
       <AlertDialog open={!!deleteId} onOpenChange={(v) => !v && setDeleteId(null)}>
