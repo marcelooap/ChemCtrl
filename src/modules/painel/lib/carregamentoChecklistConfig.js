@@ -861,6 +861,19 @@ export function hasRejectedItem(items = []) {
 }
 
 /**
+ * Índices originais da saída para localizar o checklist.
+ * No modal de agendamento/logística, Embalado do mesmo produto/lote é
+ * agregado (`_sourceIndexes`); o índice da linha exibida não coincide
+ * com `item_index` do checklist (gerado linha a linha).
+ */
+function checklistSourceIndexesForLinha(linha, index) {
+  if (Array.isArray(linha?._sourceIndexes) && linha._sourceIndexes.length > 0) {
+    return linha._sourceIndexes.map((idx) => Number(idx));
+  }
+  return [Number(index)];
+}
+
+/**
  * Localiza o item de checklist correspondente a uma linha da saída.
  */
 export function findChecklistItemForSaidaLinha(checklistItems, saida, linha, index) {
@@ -868,20 +881,27 @@ export function findChecklistItemForSaidaLinha(checklistItems, saida, linha, ind
   if (list.length === 0 || !saida) return null;
 
   const saidaId = String(saida.id);
-  const byIndex = list.find(
-    (it) => String(it.saida_id) === saidaId && Number(it.item_index) === Number(index)
-  );
-  if (byIndex) return byIndex;
+  const sourceIndexes = checklistSourceIndexesForLinha(linha, index);
+
+  for (const srcIdx of sourceIndexes) {
+    const byIndex = list.find(
+      (it) =>
+        String(it.saida_id) === saidaId && Number(it.item_index) === Number(srcIdx)
+    );
+    if (byIndex) return byIndex;
+  }
+
+  const fallbackIdx = sourceIndexes[0];
 
   if (isTanqueVazioItem(linha)) {
-    const key = `vazio:${saida.id}:${linha?.item_uid || index}`;
+    const key = `vazio:${saida.id}:${linha?.item_uid || fallbackIdx}`;
     return list.find((it) => it.item_key === key) || null;
   }
 
   const isConv = isTipoConvencionalChecklist(linha?.tipo);
   const key = isConv
-    ? `conv:${saida.id}:${linha?.vasilhame_id || linha?.container_id || index}`
-    : `emb:${saida.id}:${linha?.entrada_id || linha?.stock_id || index}`;
+    ? `conv:${saida.id}:${linha?.vasilhame_id || linha?.container_id || fallbackIdx}`
+    : `emb:${saida.id}:${linha?.entrada_id || linha?.stock_id || fallbackIdx}`;
 
   return list.find((it) => it.item_key === key) || null;
 }
