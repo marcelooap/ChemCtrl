@@ -2270,6 +2270,9 @@
           "client": "Client",
           "clientPlaceholder": "All clients",
           "allClients": "All clients",
+          "operacao": "Operation",
+          "operacaoPlaceholder": "All operations",
+          "allOperacoes": "All operations",
           "dateFrom": "Start date",
           "dateTo": "End date",
           "clear": "Clear filters"

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, Eye, Printer, Search, X } from 'lucide-react';
 import { Button } from '@shared/components/ui/button';
@@ -47,6 +47,49 @@ import {
 import { quitacaoRelatorioDestinoFromFluxo } from '@painel/lib/ordemTransbordoRelatorioFromQuitacao';
 
 const CLIENT_ALL = 'todos';
+const OPERACAO_ALL = 'todos';
+
+function parseOperacaoParam(value) {
+  const v = String(value || '').trim().toLowerCase();
+  if (
+    v === OPERACAO.INDUSTRIALIZACAO ||
+    v === OPERACAO.FILTRACAO ||
+    v === OPERACAO.CONVENCIONAL
+  ) {
+    return v;
+  }
+  return OPERACAO_ALL;
+}
+
+function readFiltersFromSearchParams(searchParams) {
+  return {
+    search: searchParams.get('q') || '',
+    cliente: searchParams.get('cliente') || CLIENT_ALL,
+    dateFrom: searchParams.get('dateFrom') || '',
+    dateTo: searchParams.get('dateTo') || '',
+    operacao: parseOperacaoParam(searchParams.get('operacao')),
+    page: Math.max(1, Number(searchParams.get('page')) || 1),
+  };
+}
+
+function buildQuitacaoSearchParams({
+  search,
+  cliente,
+  dateFrom,
+  dateTo,
+  operacao,
+  page,
+}) {
+  const next = new URLSearchParams();
+  const q = String(search || '').trim();
+  if (q) next.set('q', q);
+  if (cliente && cliente !== CLIENT_ALL) next.set('cliente', cliente);
+  if (dateFrom) next.set('dateFrom', dateFrom);
+  if (dateTo) next.set('dateTo', dateTo);
+  if (operacao && operacao !== OPERACAO_ALL) next.set('operacao', operacao);
+  if (page > 1) next.set('page', String(page));
+  return next;
+}
 
 function QuitacaoOtTotalsCards({ totals }) {
   const { t } = useTranslation();
@@ -97,20 +140,29 @@ function QuitacaoOtTotalsCards({ totals }) {
 export default function QuitacaoOT() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { toast } = useToast();
+
+  const initialFilters = useMemo(
+    () => readFiltersFromSearchParams(searchParams),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só hidrata na montagem
+    []
+  );
 
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [totals, setTotals] = useState(() => emptyQuitacaoOtTotals());
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(initialFilters.page);
 
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialFilters.search);
   const debouncedSearch = useDebouncedValue(search, 300);
-  const [cliente, setCliente] = useState(CLIENT_ALL);
+  const [cliente, setCliente] = useState(initialFilters.cliente);
   const [clientOptions, setClientOptions] = useState([]);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [dateFrom, setDateFrom] = useState(initialFilters.dateFrom);
+  const [dateTo, setDateTo] = useState(initialFilters.dateTo);
+  const [operacao, setOperacao] = useState(initialFilters.operacao);
 
   const [viewLoading, setViewLoading] = useState(false);
   const [viewTransbordo, setViewTransbordo] = useState(null);
@@ -151,6 +203,7 @@ export default function QuitacaoOT() {
         cliente: cliente === CLIENT_ALL ? '' : cliente,
         dateFrom,
         dateTo,
+        operacao: operacao === OPERACAO_ALL ? '' : operacao,
         page,
         pageSize: DEFAULT_PAGE_SIZE,
         sortDir: 'desc',
@@ -171,7 +224,7 @@ export default function QuitacaoOT() {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [debouncedSearch, cliente, dateFrom, dateTo, page, t, toast]);
+  }, [debouncedSearch, cliente, dateFrom, dateTo, operacao, page, t, toast]);
 
   useEffect(() => {
     loadRows();
@@ -183,15 +236,48 @@ export default function QuitacaoOT() {
     onReload: loadRows,
   });
 
+  const skipPageResetRef = useRef(true);
   useEffect(() => {
+    // Não zera a página na hidratação inicial a partir da URL.
+    if (skipPageResetRef.current) {
+      skipPageResetRef.current = false;
+      return;
+    }
     setPage(1);
-  }, [debouncedSearch, cliente, dateFrom, dateTo]);
+  }, [debouncedSearch, cliente, dateFrom, dateTo, operacao]);
+
+  // Mantém filtros na URL para sobreviver ao round-trip do relatório.
+  useEffect(() => {
+    const next = buildQuitacaoSearchParams({
+      search: debouncedSearch,
+      cliente,
+      dateFrom,
+      dateTo,
+      operacao,
+      page,
+    });
+    const current = searchParams.toString();
+    const upcoming = next.toString();
+    if (current !== upcoming) {
+      setSearchParams(next, { replace: true });
+    }
+  }, [
+    debouncedSearch,
+    cliente,
+    dateFrom,
+    dateTo,
+    operacao,
+    page,
+    searchParams,
+    setSearchParams,
+  ]);
 
   const clearFilters = () => {
     setSearch('');
     setCliente(CLIENT_ALL);
     setDateFrom('');
     setDateTo('');
+    setOperacao(OPERACAO_ALL);
     setPage(1);
   };
 
@@ -199,7 +285,8 @@ export default function QuitacaoOT() {
     Boolean(search.trim()) ||
     cliente !== CLIENT_ALL ||
     Boolean(dateFrom) ||
-    Boolean(dateTo);
+    Boolean(dateTo) ||
+    operacao !== OPERACAO_ALL;
 
   const closeAllViews = () => {
     setViewTransbordo(null);
@@ -284,11 +371,12 @@ export default function QuitacaoOT() {
       if (!row?.record_id || !row?.origem_fluxo) return;
       const destino = quitacaoRelatorioDestinoFromFluxo(row.origem_fluxo);
       const from = RELATORIO_FROM.QUITACAO_OT;
-      navigate(buildRelatorioUrl(destino, row.record_id, from), {
-        state: { from },
+      const returnTo = `${location.pathname}${location.search || ''}`;
+      navigate(buildRelatorioUrl(destino, row.record_id, from, returnTo), {
+        state: { from, returnTo },
       });
     },
-    [navigate]
+    [location.pathname, location.search, navigate]
   );
 
   const formatRowDate = (value) => {
@@ -355,6 +443,33 @@ export default function QuitacaoOT() {
                       {nome}
                     </SelectItem>
                   ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1 min-w-[12rem]">
+              <Label className="text-[11px] text-muted-foreground">
+                {t('painel.operacional.quitacaoOt.filters.operacao')}
+              </Label>
+              <Select value={operacao} onValueChange={setOperacao}>
+                <SelectTrigger className="h-9 w-full min-w-[12rem]">
+                  <SelectValue
+                    placeholder={t('painel.operacional.quitacaoOt.filters.operacaoPlaceholder')}
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={OPERACAO_ALL}>
+                    {t('painel.operacional.quitacaoOt.filters.allOperacoes')}
+                  </SelectItem>
+                  <SelectItem value={OPERACAO.INDUSTRIALIZACAO}>
+                    {t(OPERACAO_LABEL_KEY[OPERACAO.INDUSTRIALIZACAO])}
+                  </SelectItem>
+                  <SelectItem value={OPERACAO.FILTRACAO}>
+                    {t(OPERACAO_LABEL_KEY[OPERACAO.FILTRACAO])}
+                  </SelectItem>
+                  <SelectItem value={OPERACAO.CONVENCIONAL}>
+                    {t(OPERACAO_LABEL_KEY[OPERACAO.CONVENCIONAL])}
+                  </SelectItem>
                 </SelectContent>
               </Select>
             </div>

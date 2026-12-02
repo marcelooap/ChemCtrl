@@ -1669,6 +1669,9 @@
           "client": "Cliente",
           "clientPlaceholder": "Todos los clientes",
           "allClients": "Todos los clientes",
+          "operacao": "Operación",
+          "operacaoPlaceholder": "Todas las operaciones",
+          "allOperacoes": "Todas las operaciones",
           "dateFrom": "Fecha inicial",
           "dateTo": "Fecha final",
           "clear": "Limpiar filtros"

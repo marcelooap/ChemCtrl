@@ -506,6 +506,7 @@ async function listQuitacaoOtFallback({
   cliente = '',
   dateFrom = '',
   dateTo = '',
+  operacao = '',
   page = 1,
   pageSize = DEFAULT_PAGE_SIZE,
   sortDir = 'desc',
@@ -711,6 +712,18 @@ async function listQuitacaoOtFallback({
     return true;
   });
 
+  // Totais sempre sobre o conjunto filtrado (sem restringir por operação).
+  const totalsAll = computeQuitacaoOtTotals(filtered);
+
+  const operacaoNorm = asText(operacao).toLowerCase();
+  if (
+    operacaoNorm === OPERACAO.INDUSTRIALIZACAO ||
+    operacaoNorm === OPERACAO.FILTRACAO ||
+    operacaoNorm === OPERACAO.CONVENCIONAL
+  ) {
+    filtered = filtered.filter((row) => row.operacao === operacaoNorm);
+  }
+
   const asc = String(sortDir).toLowerCase() === 'asc';
   filtered.sort((a, b) => {
     const ta = new Date(a.operation_at || 0).getTime();
@@ -729,7 +742,7 @@ async function listQuitacaoOtFallback({
     total,
     page: p,
     pageSize: size,
-    totals: computeQuitacaoOtTotals(filtered),
+    totals: totalsAll,
     source: 'fallback',
   };
 }
@@ -811,6 +824,7 @@ export async function listQuitacaoOt(params = {}) {
     cliente = '',
     dateFrom = '',
     dateTo = '',
+    operacao = '',
     page = 1,
     pageSize = DEFAULT_PAGE_SIZE,
     sortDir = 'desc',
@@ -818,6 +832,13 @@ export async function listQuitacaoOt(params = {}) {
 
   const size = clampPageSize(pageSize);
   const p = Math.max(1, Number(page) || 1);
+  const operacaoNorm = asText(operacao).toLowerCase();
+  const operacaoFilter =
+    operacaoNorm === OPERACAO.INDUSTRIALIZACAO ||
+    operacaoNorm === OPERACAO.FILTRACAO ||
+    operacaoNorm === OPERACAO.CONVENCIONAL
+      ? operacaoNorm
+      : '';
 
   try {
     const { data, error } = await chemflowSupabase.rpc('painel_quitacao_ot_list', {
@@ -828,14 +849,19 @@ export async function listQuitacaoOt(params = {}) {
       p_page: p,
       p_page_size: size,
       p_sort_dir: sortDir === 'asc' ? 'asc' : 'desc',
+      p_operacao: operacaoFilter || null,
     });
 
     if (error) throw error;
 
     const payload = data && typeof data === 'object' ? data : {};
-    const rows = await enrichFiltradoOperacao(
+    let rows = await enrichFiltradoOperacao(
       (Array.isArray(payload.rows) ? payload.rows : []).map(normalizeRow)
     );
+    // RPC antiga sem p_operacao: aplica o filtro no cliente na página atual.
+    if (operacaoFilter) {
+      rows = rows.filter((row) => row.operacao === operacaoFilter);
+    }
     const totalsRaw = payload.totals && typeof payload.totals === 'object' ? payload.totals : null;
     const totals = totalsRaw
       ? {
@@ -861,6 +887,7 @@ export async function listQuitacaoOt(params = {}) {
       /ind_lista_receitas/i.test(msg) ||
       /relation .* does not exist/i.test(msg) ||
       /cannot extract elements from a scalar/i.test(msg) ||
+      /Could not find the function/i.test(msg) ||
       err?.code === 'PGRST202' ||
       err?.code === '42883' ||
       err?.code === '42P01' ||
@@ -872,6 +899,7 @@ export async function listQuitacaoOt(params = {}) {
       cliente,
       dateFrom,
       dateTo,
+      operacao: operacaoFilter,
       page: p,
       pageSize: size,
       sortDir,

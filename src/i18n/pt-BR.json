@@ -2271,6 +2271,9 @@
           "client": "Cliente",
           "clientPlaceholder": "Todos os clientes",
           "allClients": "Todos os clientes",
+          "operacao": "Operação",
+          "operacaoPlaceholder": "Todas as operações",
+          "allOperacoes": "Todas as operações",
           "dateFrom": "Data inicial",
           "dateTo": "Data final",
           "clear": "Limpar filtros"

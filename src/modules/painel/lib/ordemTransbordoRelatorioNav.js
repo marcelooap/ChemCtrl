@@ -42,7 +42,11 @@ export function resolveBackNav(location) {
     return { path: IND_VALIDACAO_PATH, labelKey: BACK_LABEL_VALIDACAO };
   }
   if (from === RELATORIO_FROM.QUITACAO_OT) {
-    return { path: QUITACAO_OT_PATH, labelKey: BACK_LABEL_QUITACAO };
+    const returnTo = readRelatorioReturnTo(location);
+    return {
+      path: returnTo || QUITACAO_OT_PATH,
+      labelKey: BACK_LABEL_QUITACAO,
+    };
   }
   if (String(location?.pathname || "").includes("/logistica/recebimento")) {
     return { path: RECEBIMENTO_BASE_PATH, labelKey: BACK_LABEL_DEFAULT };
@@ -50,15 +54,36 @@ export function resolveBackNav(location) {
   return { path: OT_BASE_PATH, labelKey: BACK_LABEL_DEFAULT };
 }
 
-export function buildRelatorioUrl(destino, id, from) {
+export function buildRelatorioUrl(destino, id, from, returnTo) {
   const base = `${OT_RELATORIO_BASE}/${destino}/${id}`;
-  return from ? `${base}?from=${encodeURIComponent(from)}` : base;
+  const params = new URLSearchParams();
+  if (from) params.set("from", from);
+  if (returnTo) params.set("return", returnTo);
+  const qs = params.toString();
+  return qs ? `${base}?${qs}` : base;
 }
 
 export function readRelatorioFrom(location) {
   const searchFrom = new URLSearchParams(location?.search || "").get("from");
   if (searchFrom) return searchFrom;
   return typeof location?.state?.from === "string" ? location.state.from : null;
+}
+
+/** Volta à Quitação OT preservando filtros (?q=&operacao=&…). */
+export function readRelatorioReturnTo(location) {
+  const fromQuery = new URLSearchParams(location?.search || "").get("return");
+  const fromState =
+    typeof location?.state?.returnTo === "string" ? location.state.returnTo : null;
+  const candidate = fromQuery || fromState;
+  if (!candidate) return null;
+  // Apenas paths internos da Quitação OT (evita open redirect).
+  if (
+    candidate === QUITACAO_OT_PATH ||
+    candidate.startsWith(`${QUITACAO_OT_PATH}?`)
+  ) {
+    return candidate;
+  }
+  return null;
 }
 
 /** Segmento `:destino` de `.../relatorio/:destino/:id`. */
@@ -105,6 +130,8 @@ export function resolveRelatorioDeniedPath(location) {
   const from = readRelatorioFrom(location);
   if (from === RELATORIO_FROM.CHEMFLOW_VALIDACAO) return CHEMFLOW_VALIDACAO_PATH;
   if (from === RELATORIO_FROM.IND_VALIDACAO) return IND_VALIDACAO_PATH;
-  if (from === RELATORIO_FROM.QUITACAO_OT) return QUITACAO_OT_PATH;
+  if (from === RELATORIO_FROM.QUITACAO_OT) {
+    return readRelatorioReturnTo(location) || QUITACAO_OT_PATH;
+  }
   return null;
 }

@@ -10,6 +10,10 @@ import {
 } from '@/services/supabase/chemflow';
 import { base44 } from '@industrializacao/api/base44Client';
 import { getLatestRecipeForProduct } from '@industrializacao/lib/recipeRevisions';
+import {
+  packagingRowsForProduction,
+  recordBelongsToProduction,
+} from '@industrializacao/lib/containerOrigins';
 import { ORIGEM_FLUXO, resolveVolumeQuitacao } from '@painel/lib/quitacaoOt';
 
 function assertConfigured() {
@@ -39,6 +43,16 @@ function isTankType(type) {
   return String(type || '')
     .toLowerCase()
     .includes('tank');
+}
+
+function mergeById(list) {
+  const map = new Map();
+  for (const item of list || []) {
+    const id = asText(item?.id);
+    if (!id) continue;
+    if (!map.has(id)) map.set(id, item);
+  }
+  return [...map.values()];
 }
 
 /** Soma a quantidade operacional das MPs (kg). */
@@ -74,30 +88,197 @@ function extractOtNumero(codigo) {
   return match ? match[1] : raw;
 }
 
-function containersForProduction(containers, production) {
-  const list = Array.isArray(containers) ? containers : [];
-  const prodId = asText(production?.id);
-  const op = asText(production?.op_number);
-  return list.filter((c) => {
-    if (prodId && asText(c?.production_id) === prodId) return true;
-    if (op && asText(c?.op_number) === op) return true;
-    return false;
+/**
+ * Destinos de envase da OP: agrega volume por contentor/tanka.
+ * Usa composição (ContainerOrigin) — o volume do header do tanque pode estar 0
+ * quando a tanka é compartilhada entre OPs.
+ */
+export function buildProducaoDestinos(production, containers = [], origins = [], dens = 0) {
+  const rows = packagingRowsForProduction(containers, origins, production);
+  const byKey = new Map();
+
+  for (const row of rows) {
+    const c = row?.container;
+    if (!c) continue;
+
+    // Em tanque compartilhado, só conta a fatia desta OP.
+    if (row.origin && !recordBelongsToProduction(row.origin, production)) {
+      continue;
+    }
+    if (
+      !row.origin &&
+      !recordBelongsToProduction(c, production) &&
+      asText(c?.lot) !== asText(production?.lot)
+    ) {
+      continue;
+    }
+
+    const key = asText(c.id) || asText(c.container_number) || asText(c.barril_number);
+    if (!key) continue;
+
+    const vol = Number(row.volume) || 0;
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, {
+        container: c,
+        volume: vol,
+        lote: asText(row.lot) || asText(c.lot) || asText(production?.lot),
+      });
+    } else {
+      prev.volume += vol;
+      if (!prev.lote && (row.lot || c.lot)) {
+        prev.lote = asText(row.lot) || asText(c.lot);
+      }
+    }
+  }
+
+  let destinos = [...byKey.values()].map(({ container: c, volume, lote }) => {
+    const vol = Number(volume) || 0;
+    const pesoHeader = Number(c?.net_weight) || Number(c?.mass) || 0;
+    const peso =
+      dens > 0 && vol > 0
+        ? vol * dens
+        : pesoHeader > 0
+          ? pesoHeader
+          : 0;
+    return {
+      tipo_embalagem: isTankType(c?.type) ? 'Tankagem' : asText(c?.type) || 'Tankagem',
+      tanka_id: c?.id || null,
+      tanka_codigo:
+        asText(c?.container_number) ||
+        asText(c?.barril_number) ||
+        asText(c?.code),
+      volume: vol,
+      volume_total: vol,
+      peso_liquido: peso > 0 ? peso : null,
+      lote,
+    };
   });
+
+  const volumeOp = resolveVolumeQuitacao({
+    ...production,
+    origem_fluxo: ORIGEM_FLUXO.PRODUCAO,
+  });
+
+  // Preferência: tanques de envase. Se nenhum tanque tiver volume mas
+  // existirem contentores com volume, mantém todos.
+  const isTankaDest = (d) =>
+    isTankType(d.tipo_embalagem) || /^tanka\b/i.test(String(d.tanka_codigo || ''));
+  const tanks = destinos.filter(isTankaDest);
+  if (tanks.length > 0) {
+    const tanksWithVol = tanks.filter((d) => Number(d.volume) > 0);
+    destinos = tanksWithVol.length > 0 ? tanksWithVol : tanks;
+  }
+
+  // Fallback: packaging_info / packaging_type da OP (ex.: "Tanka 53").
+  if (destinos.length === 0) {
+    const label =
+      asText(production?.packaging_info) || asText(production?.packaging_type);
+    if (label) {
+      destinos = [
+        {
+          tipo_embalagem: 'Tankagem',
+          tanka_id: null,
+          tanka_codigo: label,
+          volume: volumeOp,
+          volume_total: volumeOp,
+          peso_liquido: dens > 0 && volumeOp > 0 ? volumeOp * dens : null,
+          lote: asText(production?.lot),
+        },
+      ];
+    }
+  } else {
+    // Tanques sem composição (volume 0): reparte/atribui o volume da OP.
+    const missingVol = destinos.filter((d) => !(Number(d.volume) > 0));
+    if (missingVol.length > 0 && volumeOp > 0) {
+      if (destinos.length === 1) {
+        destinos[0] = {
+          ...destinos[0],
+          volume: volumeOp,
+          volume_total: volumeOp,
+          peso_liquido: dens > 0 ? volumeOp * dens : destinos[0].peso_liquido,
+        };
+      } else if (missingVol.length === destinos.length) {
+        const each = volumeOp / destinos.length;
+        destinos = destinos.map((d) => ({
+          ...d,
+          volume: each,
+          volume_total: each,
+          peso_liquido: dens > 0 ? each * dens : d.peso_liquido,
+        }));
+      }
+    }
+  }
+
+  return destinos;
 }
 
-/** Preferência: tanques da OP; se não houver, todos os contentores da OP. */
-export function resolveProducaoDestinoContainers(containers, production) {
-  const linked = containersForProduction(containers, production);
-  const tanks = linked.filter((c) => isTankType(c?.type));
-  return tanks.length > 0 ? tanks : linked;
+async function loadProductionEnvaseContext(production) {
+  const fetched = [];
+  try {
+    if (production?.id) {
+      const byProd = await base44.entities.Container.filter(
+        { production_id: production.id },
+        '-created_date',
+        200
+      );
+      if (Array.isArray(byProd)) fetched.push(...byProd);
+    }
+    if (production?.op_number) {
+      const byOp = await base44.entities.Container.filter(
+        { op_number: production.op_number },
+        '-created_date',
+        200
+      );
+      if (Array.isArray(byOp)) fetched.push(...byOp);
+    }
+    if (production?.lot) {
+      const byLot = await base44.entities.Container.filter(
+        { lot: production.lot },
+        '-created_date',
+        200
+      );
+      if (Array.isArray(byLot)) fetched.push(...byLot);
+    }
+    if (production?.complement_container_id) {
+      try {
+        const one = await base44.entities.Container.get(
+          production.complement_container_id
+        );
+        if (one) fetched.push(one);
+      } catch {
+        /* ignore */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+
+  const containers = mergeById(fetched);
+  const originLists = await Promise.all(
+    containers
+      .map((c) => c.id)
+      .filter(Boolean)
+      .slice(0, 80)
+      .map((cid) =>
+        base44.entities.ContainerOrigin.filter({ container_id: cid }).catch(() => [])
+      )
+  );
+  const origins = mergeById(originLists.flat().filter(Boolean));
+  return { containers, origins };
 }
 
 /**
  * View-model compatível com OrdemTransbordoRelatorio para produção (Industrialização).
  * Origem: uma linha agregada de matérias-primas (só quantidade).
- * Destino: tanques/contentores da OP.
+ * Destino: tanques/contentores de envase da OP.
  */
-export function buildProducaoRelatorioViewModel(production, containers = [], recipe = null) {
+export function buildProducaoRelatorioViewModel(
+  production,
+  containers = [],
+  recipe = null,
+  origins = []
+) {
   if (!production) return null;
 
   const dens =
@@ -110,27 +291,7 @@ export function buildProducaoRelatorioViewModel(production, containers = [], rec
     ...production,
     origem_fluxo: ORIGEM_FLUXO.PRODUCAO,
   });
-  const destinos = resolveProducaoDestinoContainers(containers, production).map(
-    (c) => {
-      const vol = Number(c?.volume) || 0;
-      const peso =
-        Number(c?.net_weight) ||
-        Number(c?.mass) ||
-        (dens > 0 && vol > 0 ? vol * dens : 0);
-      return {
-        tipo_embalagem: 'Tankagem',
-        tanka_id: c?.id || null,
-        tanka_codigo:
-          asText(c?.container_number) ||
-          asText(c?.barril_number) ||
-          asText(c?.code),
-        volume: vol,
-        volume_total: vol,
-        peso_liquido: peso > 0 ? peso : null,
-        lote: asText(c?.lot) || asText(production?.lot),
-      };
-    }
-  );
+  const destinos = buildProducaoDestinos(production, containers, origins, dens);
 
   return {
     id: production.id,
@@ -280,21 +441,7 @@ export async function loadQuitacaoRelatorioValidacao(destino, recordId) {
     if (error) throw error;
     if (!production) return null;
 
-    let containers = [];
-    try {
-      if (production.op_number) {
-        containers = await base44.entities.Container.filter({
-          op_number: production.op_number,
-        });
-      }
-      if ((!containers || containers.length === 0) && production.id) {
-        containers = await base44.entities.Container.filter({
-          production_id: production.id,
-        });
-      }
-    } catch {
-      containers = [];
-    }
+    const { containers, origins } = await loadProductionEnvaseContext(production);
 
     let recipe = null;
     try {
@@ -306,8 +453,9 @@ export async function loadQuitacaoRelatorioValidacao(destino, recordId) {
 
     return buildProducaoRelatorioViewModel(
       production,
-      Array.isArray(containers) ? containers : [],
-      recipe
+      containers,
+      recipe,
+      origins
     );
   }
 
