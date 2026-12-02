@@ -38,8 +38,10 @@ const ID_TANKA = "tanka-46";
 const estoque335 = {
   id: ID_335,
   codigo_estoque: 335,
-  quantidade: 3724,
-  saldo_inicial: 3724,
+  // Quantidade ≥ pátio físico (2 tanques 3900 + bombonas 832): teto duro
+  // locais ≤ entrada não pode cortar o lastro real do tanque.
+  quantidade: 5000,
+  saldo_inicial: 5000,
   unidade_medida: "kg",
   densidade: DENS,
   tipo_recebimento: "granel",
@@ -52,7 +54,7 @@ const estoque335 = {
     {
       lote: "2609080977",
       densidade: DENS,
-      quantidade: 3724,
+      quantidade: 5000,
       unidade_medida: "kg",
       tipo_recebimento: "granel",
     },
@@ -282,7 +284,7 @@ const ctx = createEstoqueSaldoContext(transbordos, [], vasilhames, [], estoques)
 ctx.claimedLitersByVasilhameId.clear();
 ctx.claimedLitersByVasilhameLote?.clear();
 
-// 335: saldo livro 3724 — só os próprios tanques (não T220) + bombonas Embalado.
+// 335: só os próprios tanques (não T220) + bombonas Embalado.
 {
   const saldo = computeEstoqueSaldo(estoque335, transbordos, [], vasilhames, ctx);
   const locais = computeEstoqueQuantidadesPorLocal(estoque335, {
@@ -305,6 +307,10 @@ ctx.claimedLitersByVasilhameLote?.clear();
   assert(
     Math.abs(locais.vasilhames - 3900) < 0.05,
     `335 tanque deve ser 3900; veio ${locais.vasilhames}`
+  );
+  assert(
+    locais.vasilhames + locais.patio <= 5000 + 0.05,
+    `335 não pode exceder entrada; veio ${locais.vasilhames + locais.patio}`
   );
   assert(
     locais.vasilhames + locais.patio < 3900 + 832 + 1950 - 10,

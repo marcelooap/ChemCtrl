@@ -263,6 +263,8 @@ export default function EstoqueViewDialog({
   transbordos = [],
   saidas = [],
   vasilhames = [],
+  /** Lista completa da grade — necessária p/ FIFO entre irmãs do mesmo lote. */
+  estoques = [],
   ajustes = [],
   isAdmin = false,
 }) {
@@ -324,6 +326,23 @@ export default function EstoqueViewDialog({
     };
   };
 
+  const estoqueInicial = getEstoqueQuantidade(item);
+  // Contexto completo (todas as entradas): FIFO tanka entre irmãs do mesmo
+  // lote (METANOL E707/E718) — sem isso o histórico soma o envase inteiro.
+  const estoquesCtx =
+    Array.isArray(estoques) && estoques.length > 0
+      ? estoques
+      : item
+        ? [item]
+        : [];
+  const saldoCtx = createEstoqueSaldoContext(
+    transbordos,
+    saidas,
+    vasilhames,
+    ajustes,
+    estoquesCtx
+  );
+
   const saidasHistorico = listSaidasHistoricoForEstoque(
     item,
     saidas,
@@ -332,7 +351,7 @@ export default function EstoqueViewDialog({
   );
 
   const destinosList = enrichComSaida(
-    listDestinosFifoForEstoque(item, transbordos).map((row) => ({
+    listDestinosFifoForEstoque(item, transbordos, saldoCtx).map((row) => ({
       ...apresentarDestino(row),
       status: resolveVasilhameStatus(row.rawDestino, row.codigo),
     })),
@@ -340,12 +359,15 @@ export default function EstoqueViewDialog({
   );
 
   const historicoTransbordos = enrichComSaida(
-    listHistoricoTransbordosEncadeados(item, transbordos, vasilhames).map(
-      (row) => ({
-        ...apresentarDestino(row),
-        status: resolveVasilhameStatus(row.rawDestino, row.codigo),
-      })
-    ),
+    listHistoricoTransbordosEncadeados(
+      item,
+      transbordos,
+      vasilhames,
+      saldoCtx
+    ).map((row) => ({
+      ...apresentarDestino(row),
+      status: resolveVasilhameStatus(row.rawDestino, row.codigo),
+    })),
     saidasHistorico
   );
 
@@ -364,16 +386,6 @@ export default function EstoqueViewDialog({
   const totalMassaHistorico = historicoTransbordos.reduce(
     (sum, d) => sum + (Number(d.pesoLiq) || 0),
     0
-  );
-
-  const estoqueInicial = getEstoqueQuantidade(item);
-  // Mesmo contexto da tabela: inclui ledger de ajustes manuais no saldo.
-  const saldoCtx = createEstoqueSaldoContext(
-    transbordos,
-    saidas,
-    vasilhames,
-    ajustes,
-    item ? [item] : []
   );
   const saldoCalculado = computeEstoqueSaldo(
     item,

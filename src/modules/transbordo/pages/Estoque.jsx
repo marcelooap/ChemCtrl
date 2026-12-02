@@ -895,6 +895,7 @@ export default function Estoque() {
         transbordos={transbordos}
         saidas={saidas}
         vasilhames={vasilhames}
+        estoques={estoque}
         ajustes={ajustesManuais}
         isAdmin={isAdmin}
       />
