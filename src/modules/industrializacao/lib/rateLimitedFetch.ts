@@ -93,9 +93,13 @@ function notifyTooManyRequests() {
   toast({ title: RATE_LIMIT_MESSAGES.api, variant: 'destructive' });
 }
 
-/** Só chamadas de leitura são repetidas automaticamente — writes/login nunca. */
-function isIdempotentKind(kind: RateLimitKind): boolean {
-  return kind === 'read' || kind === 'public' || kind === 'download';
+/** Leituras sempre; upload usa nome único por tentativa (storage.js). */
+function isRetriableKind(kind: RateLimitKind): boolean {
+  return kind === 'read' || kind === 'public' || kind === 'download' || kind === 'upload';
+}
+
+function isRetryableHttpStatus(status: number): boolean {
+  return status === 429 || (status >= 500 && status < 600);
 }
 
 function delay(ms: number): Promise<void> {
@@ -150,7 +154,7 @@ export async function rateLimitedFetch(
       // eslint-disable-next-line no-await-in-loop
       const resp = await globalConcurrencyQueue.run(() => fetch(url, finalOptions));
 
-      if (resp.status >= 500 && resp.status <= 504) {
+      if (resp.status >= 500 && resp.status < 600) {
         apiCircuitBreaker.recordFailure();
       } else {
         apiCircuitBreaker.recordSuccess();
@@ -160,8 +164,8 @@ export async function rateLimitedFetch(
         notifyTooManyRequests();
       }
 
-      const isRetryableStatus = resp.status === 429 || (resp.status >= 500 && resp.status <= 504);
-      const shouldRetry = isIdempotentKind(kind) && isRetryableStatus && attempt < BACKOFF_MAX_RETRIES;
+      const shouldRetry =
+        isRetriableKind(kind) && isRetryableHttpStatus(resp.status) && attempt < BACKOFF_MAX_RETRIES;
       if (!shouldRetry) return resp;
 
       const retryAfterSec = parseRetryAfterHeader(resp);

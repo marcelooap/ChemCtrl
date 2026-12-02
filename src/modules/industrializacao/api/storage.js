@@ -1,7 +1,8 @@
 // Storage utilities — fully self-contained (no cross-module imports to avoid Vite cache issues)
 import { openProtectedPdf } from '@industrializacao/lib/protectedDocument';
 import { rateLimitedFetch } from '@industrializacao/lib/rateLimitedFetch';
-import { HttpError, parseRetryAfterHeader } from '@industrializacao/lib/HttpError';
+import { HttpError, parseRetryAfterHeader, getRpcErrorMessage } from '@industrializacao/lib/HttpError';
+import { compressImageForUpload } from '@industrializacao/lib/compressImageForUpload';
 import { safeLocalStorage } from '@/lib/safeStorage';
 
 const getSessionId = () => safeLocalStorage.getItem('chemctrl_session_id') || '';
@@ -80,21 +81,38 @@ const storageFetch = async (path, options = {}, kind = 'write') => {
   }, { kind });
 };
 
+function storageUploadErrorMessage(status, errBody) {
+  const readable = getRpcErrorMessage(errBody, '');
+  if (readable.includes('DatabaseTimeout') || status === 544) {
+    return 'O servidor demorou para responder. Tente anexar a foto novamente em alguns segundos.';
+  }
+  if (readable) return readable;
+  return `Upload falhou (${status})`;
+}
+
 export const uploadFileToSupabase = async (file, bucket = 'fotos-cq') => {
-  const ext = (file.name ? file.name.split('.').pop() : null) || 'jpg';
+  const prepared = await compressImageForUpload(file);
+  const ext = (prepared.name ? prepared.name.split('.').pop() : null) || 'jpg';
   const fileName = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-  const contentType = file.type && file.type !== '' ? file.type : 'image/jpeg';
+  const contentType = prepared.type && prepared.type !== '' ? prepared.type : 'image/jpeg';
   const resp = await storageFetch(`${bucket}/${fileName}`, {
     method: 'POST',
     headers: {
       'x-upsert': 'true',
       'Content-Type': contentType,
     },
-    body: file,
+    body: prepared,
   }, 'upload');
   if (!resp.ok) {
     const errBody = await resp.text().catch(() => '');
-    throw new HttpError(resp.status, `Upload falhou (${resp.status}): ${errBody}`, { retryAfterSec: parseRetryAfterHeader(resp) });
+    throw new HttpError(
+      resp.status,
+      storageUploadErrorMessage(resp.status, errBody),
+      {
+        retryAfterSec: parseRetryAfterHeader(resp),
+        code: errBody.includes('DatabaseTimeout') ? 'DatabaseTimeout' : null,
+      },
+    );
   }
   return `${bucket}/${fileName}`;
 };
