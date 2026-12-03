@@ -3,6 +3,7 @@ import {
   CheckCircle,
   FileText,
   History,
+  Lock,
   Package,
   Scale,
   Truck,
@@ -40,6 +41,8 @@ import {
   getTipoRecebimentoBadgeClass,
 } from "@transbordo/lib/tipoRecebimento";
 import { formatEstoqueCodigo } from "@transbordo/lib/estoqueCodigo";
+import LotBlockedIndicator from "@shared/components/estoque/LotBlockedIndicator";
+import LotBlockHistorySection from "@shared/components/estoque/LotBlockHistorySection";
 
 const formatDate = (d) => {
   if (!d) return "—";
@@ -457,7 +460,15 @@ export default function EstoqueViewDialog({
                 mono
               />
               <InfoField label="Código" value={item.produto_codigo} mono />
-              <InfoField label="Lote" value={item.lote} mono />
+              <InfoField
+                label="Lote"
+                value={
+                  <span className="inline-flex items-center gap-1.5 font-mono">
+                    {item.lote || "—"}
+                    {item.bloqueado ? <LotBlockedIndicator /> : null}
+                  </span>
+                }
+              />
             </div>
           </SectionCard>
 
@@ -986,6 +997,31 @@ export default function EstoqueViewDialog({
               </div>
             </SectionCard>
           ) : null}
+
+          <SectionCard
+            icon={Lock}
+            title="Histórico de bloqueios e desbloqueios"
+            description="Ocorrências permanentes de bloqueio e liberação deste lote."
+            action={
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                  item.bloqueado
+                    ? "bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800"
+                    : "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800"
+                }`}
+              >
+                {item.bloqueado ? "BLOQUEADO" : "DISPONÍVEL"}
+              </span>
+            }
+          >
+            <LotBlockHistorySection
+              estoqueProdutosId={item.estoque_produtos_id}
+              bloqueado={!!item.bloqueado}
+              open={open}
+              compact
+              hideHeader
+            />
+          </SectionCard>
         </div>
 
         <div className="shrink-0 flex justify-end gap-2 border-t border-border px-5 py-3 bg-muted/20">

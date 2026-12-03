@@ -17,6 +17,8 @@ export default function SearchableSelect({
   /** Campo limpo ao focar: o que for digitado só filtra a lista. */
   typeToSearch = false,
   ariaLabel,
+  /** Retorna true para opções visíveis mas não selecionáveis. */
+  isOptionDisabled = null,
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -40,7 +42,11 @@ export default function SearchableSelect({
     return label.toLowerCase().includes(search.toLowerCase());
   });
 
+  const optionDisabled = (option) =>
+    Boolean(option?.disabled) || Boolean(isOptionDisabled?.(option));
+
   const handleSelect = (option) => {
+    if (optionDisabled(option)) return;
     const label = getOptionLabel(option);
     onChange(label, option);
     setSearch("");
@@ -127,14 +133,24 @@ export default function SearchableSelect({
             ) : (
               filtered.map((option, i) => {
                 const label = getOptionLabel(option);
+                const isDisabledOpt = optionDisabled(option);
                 return (
                   <div
                     key={getOptionValue(option) || i}
                     onClick={() => handleSelect(option)}
-                    className={`px-3 py-2 text-sm cursor-pointer transition-colors ${
-                      value === label
-                        ? "bg-primary/10 text-primary font-medium"
-                        : "text-foreground/80 hover:bg-muted/40"
+                    title={
+                      isDisabledOpt
+                        ? option?.disabledReason ||
+                          "Esta opção está bloqueada e não pode ser selecionada."
+                        : undefined
+                    }
+                    aria-disabled={isDisabledOpt || undefined}
+                    className={`px-3 py-2 text-sm transition-colors ${
+                      isDisabledOpt
+                        ? "opacity-50 cursor-not-allowed text-muted-foreground"
+                        : value === label
+                          ? "bg-primary/10 text-primary font-medium cursor-pointer"
+                          : "text-foreground/80 hover:bg-muted/40 cursor-pointer"
                     }`}
                   >
                     {renderOption ? renderOption(option, label) : label}

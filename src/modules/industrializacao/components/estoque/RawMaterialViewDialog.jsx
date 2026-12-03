@@ -8,6 +8,8 @@ import { generateStockPDF } from '@industrializacao/lib/pdfReports.js';
 import { fiscalQtyOf } from '@industrializacao/lib/productionViewUtils';
 import { fmtDate, fmtDateTime, fmtNumber } from '@/i18n/formatters';
 import { translateStockDestination } from '@/i18n/domainMaps';
+import LotBlockHistorySection from '@shared/components/estoque/LotBlockHistorySection';
+import LotBlockedIndicator from '@shared/components/estoque/LotBlockedIndicator';
 
 const DEST_COLORS = {
   'Perda em Processo': 'bg-red-100 text-red-700',
@@ -101,7 +103,13 @@ export default function RawMaterialViewDialog({ item, open, onOpenChange, readOn
               <div><p className="text-xs text-muted-foreground">{t('common.code')}</p><p className="font-bold">{item.mp_code}</p></div>
               <div><p className="text-xs text-muted-foreground">{t('common.name')}</p><p className="font-medium">{item.mp_name}</p></div>
               <div><p className="text-xs text-muted-foreground">{t('common.client')}</p><p className="font-medium">{item.client || '—'}</p></div>
-              <div><p className="text-xs text-muted-foreground">{t('common.lot')}</p><p className="font-medium">{item.lot || '—'}</p></div>
+              <div>
+                <p className="text-xs text-muted-foreground">{t('common.lot')}</p>
+                <p className="font-medium inline-flex items-center gap-1.5">
+                  {item.lot || '—'}
+                  {item.bloqueado ? <LotBlockedIndicator /> : null}
+                </p>
+              </div>
               <div><p className="text-xs text-muted-foreground">{t('rawMaterialStock.form.invoice')}</p><p className="font-medium">{item.nota_fiscal || '—'}</p></div>
               <div><p className="text-xs text-muted-foreground">{t('rawMaterialStock.form.supplier')}</p><p className="font-medium">{item.supplier || '—'}</p></div>
               <div><p className="text-xs text-muted-foreground">{t('rawMaterialStock.viewDialog.manufactureDate')}</p><p className="font-medium">{fmtDate(item.manufacture_date, undefined, i18n.language)}</p></div>
@@ -214,6 +222,12 @@ export default function RawMaterialViewDialog({ item, open, onOpenChange, readOn
                 </tbody>
               </table>
             )}
+
+            <LotBlockHistorySection
+              estoqueProdutosId={item.estoque_produtos_id}
+              bloqueado={!!item.bloqueado}
+              open={open}
+            />
           </div>
         )}
 

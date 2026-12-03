@@ -79,6 +79,9 @@ function buildLotesRetirados(
       lote: l.lote || "",
       saldo_disponivel: saldo,
       volume_retirado: volume,
+      bloqueado: Boolean(l.bloqueado || prev?.bloqueado),
+      estoque_produtos_id:
+        l.estoque_produtos_id ?? prev?.estoque_produtos_id ?? null,
     };
   });
 }
@@ -201,6 +204,13 @@ export default function OrigemCard({
 
   const handleSourceChange = (label, item) => {
     if (item) {
+      if (item.bloqueado || item.disabled) {
+        // Mantém a opção visível, mas impede seleção de lote bloqueado.
+        window.alert?.(
+          "Este lote está bloqueado e não pode ser utilizado em uma operação de transbordo."
+        );
+        return;
+      }
       const emb = isEstoqueEmbalado(item) || tipoOrigem === "embalado";
       // Preserva UOM do estoque (kg/lb) para persistência; saldo da opção já vem em L.
       const unid = item.unidade_medida || (emb ? "kg" : "L");
@@ -237,6 +247,8 @@ export default function OrigemCard({
         volume_retirado: 0,
         massa_retirada: 0,
         saldo_restante: saldoOp,
+        estoque_produtos_id: item.estoque_produtos_id || null,
+        bloqueado: Boolean(item.bloqueado),
       });
     }
   };
@@ -256,6 +268,10 @@ export default function OrigemCard({
   };
 
   const handleLoteVolumeChange = (loteIdx, val) => {
+    const target = lotesRetirados[loteIdx];
+    if (target?.bloqueado) {
+      return;
+    }
     const v = roundVolume(val);
     const next = lotesRetirados.map((l, i) =>
       i === loteIdx ? { ...l, volume_retirado: v } : l
@@ -282,6 +298,11 @@ export default function OrigemCard({
   const excedeuLote = lotesRetirados.some(
     (l) => roundVolume(l.volume_retirado) > roundVolume(l.saldo_disponivel)
   );
+  const usouLoteBloqueado =
+    Boolean(origem.bloqueado && volumeRetirado > 0) ||
+    lotesRetirados.some(
+      (l) => l.bloqueado && roundVolume(l.volume_retirado) > 0
+    );
   const tipoValue = TIPOS_ORIGEM.find((t) => t.value === tipoOrigem)?.label || "";
 
   const volumeDestinadoL = roundVolume(volumeDestinado);
@@ -296,7 +317,8 @@ export default function OrigemCard({
     !!origem.entrada_id &&
     volumeRetirado > 0 &&
     !excedeuSaldo &&
-    !excedeuLote;
+    !excedeuLote &&
+    !usouLoteBloqueado;
 
   const origemNumero = `ORIGEM ${String(index + 1).padStart(2, "0")}`;
   const origemTitulo =
@@ -405,17 +427,18 @@ export default function OrigemCard({
         {lotesRetirados.map((l, i) => {
           const excedeu =
             roundVolume(l.volume_retirado) > roundVolume(l.saldo_disponivel);
+          const loteBloqueado = Boolean(l.bloqueado);
           return (
             <div
               key={`${l.lote || "lote"}-${i}`}
-              className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3"
+              className={`grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 ${loteBloqueado ? "opacity-60" : ""}`}
             >
               <div className="space-y-1.5">
                 <Label className="text-xs text-muted-foreground">
                   Lote — Quantidade
                 </Label>
                 <Input
-                  value={`${l.lote || "—"} — ${formatQtd(l.saldo_disponivel, unidadeMedida)} ${unidadeLabel}`}
+                  value={`${l.lote || "—"} — ${formatQtd(l.saldo_disponivel, unidadeMedida)} ${unidadeLabel}${loteBloqueado ? " — Bloqueado" : ""}`}
                   disabled
                   className="bg-muted/40 font-medium"
                 />
@@ -432,10 +455,15 @@ export default function OrigemCard({
                   value={l.volume_retirado || ""}
                   onChange={(v) => handleLoteVolumeChange(i, v)}
                   placeholder="0"
-                  disabled={origemLocked || faltaDensidadeEmbalado}
+                  disabled={origemLocked || faltaDensidadeEmbalado || loteBloqueado}
                   className="bg-card"
                 />
-                {excedeu && (
+                {loteBloqueado && (
+                  <p className="text-xs text-red-600">
+                    Este lote está bloqueado e não pode ser utilizado em uma operação de transbordo.
+                  </p>
+                )}
+                {excedeu && !loteBloqueado && (
                   <p className="text-xs text-red-600">
                     ⚠ Superior ao saldo do lote (
                     {formatQtd(l.saldo_disponivel, unidadeMedida)} {unidadeLabel})
@@ -694,6 +722,7 @@ export default function OrigemCard({
             placeholder={placeholderOrigemSource}
             disabled={origemLocked || !tipoOrigem}
             inputClassName="bg-card"
+            isOptionDisabled={(s) => Boolean(s?.bloqueado || s?.disabled)}
           />
         </div>
 
@@ -703,7 +732,11 @@ export default function OrigemCard({
           <>
             <div className="space-y-1.5">
               <Label>Lote (auto)</Label>
-              <Input value={origem.lote || ""} disabled className="bg-card" />
+              <Input
+                value={`${origem.lote || ""}${selectedSource?.bloqueado || origem.bloqueado ? " — Bloqueado" : ""}`}
+                disabled
+                className="bg-card"
+              />
             </div>
             <div className="space-y-1.5">
               <Label>Quantidade Retirada ({unidadeLabel}) *</Label>
@@ -714,10 +747,19 @@ export default function OrigemCard({
                 value={origem.volume_retirado || ""}
                 onChange={(v) => handleVolumeChange(v)}
                 placeholder="0"
-                disabled={origemLocked || faltaDensidadeEmbalado}
+                disabled={
+                  origemLocked ||
+                  faltaDensidadeEmbalado ||
+                  Boolean(selectedSource?.bloqueado || origem.bloqueado)
+                }
                 className="bg-card"
               />
-              {(excedeuSaldo || excedeuLote) && (
+              {(selectedSource?.bloqueado || origem.bloqueado) && (
+                <p className="text-xs text-red-600">
+                  Este lote está bloqueado e não pode ser utilizado em uma operação de transbordo.
+                </p>
+              )}
+              {(excedeuSaldo || excedeuLote) && !(selectedSource?.bloqueado || origem.bloqueado) && (
                 <p className="text-xs text-red-600">
                   ⚠ Quantidade superior ao saldo disponível (
                   {formatQtd(saldoOperacional, unidadeMedida)} {unidadeLabel})

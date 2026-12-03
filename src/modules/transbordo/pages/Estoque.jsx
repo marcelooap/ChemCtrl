@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { entities } from '@transbordo/services/entities';
-import { Search, Eye, Pencil, Trash2, Scale } from "lucide-react";
+import { Search, Eye, Pencil, Trash2, Scale, Lock, Unlock } from "lucide-react";
 import { Input } from "@shared/components/ui/input";
 import { RowActionButton } from "@shared/components/ui/RowActionButton";
 import { Switch } from "@shared/components/ui/switch";
@@ -19,6 +19,9 @@ import EstoqueEditModal from "@transbordo/components/estoque/EstoqueEditModal";
 import EstoqueViewDialog from "@transbordo/components/estoque/EstoqueViewDialog";
 import EstoqueAjusteSaldoModal from "@transbordo/components/estoque/EstoqueAjusteSaldoModal";
 import ConciliacaoEstoqueSection from "@transbordo/components/estoque/ConciliacaoEstoqueSection";
+import LotBlockedIndicator from "@shared/components/estoque/LotBlockedIndicator";
+import BloquearLoteModal from "@shared/components/estoque/BloquearLoteModal";
+import DesbloquearLoteModal from "@shared/components/estoque/DesbloquearLoteModal";
 import { useInternalAuth as useAuth } from "@/lib/InternalAuthContext";
 import { isAdminUser } from "@industrializacao/lib/permissions";
 import { useToast } from "@shared/components/ui/use-toast";
@@ -141,6 +144,8 @@ export default function Estoque() {
   const [viewOpen, setViewOpen] = useState(false);
   const [ajusteItem, setAjusteItem] = useState(null);
   const [ajusteOpen, setAjusteOpen] = useState(false);
+  const [blockTarget, setBlockTarget] = useState(null);
+  const [unblockTarget, setUnblockTarget] = useState(null);
   const [deleteId, setDeleteId] = useState(null);
   const [loading, setLoading] = useState(true);
   const { busy: submitBusy, run: runSubmit } = useSubmitGuard();
@@ -735,7 +740,12 @@ export default function Estoque() {
                         : e.produto_codigo || e.produto_nome || "-"}
                     </td>
                     <td className="px-5 py-3 text-muted-foreground whitespace-nowrap">{e.cliente_nome || "-"}</td>
-                    <td className="px-5 py-3 text-muted-foreground">{e.lote || "-"}</td>
+                    <td className="px-5 py-3 text-muted-foreground">
+                      <span className="inline-flex items-center gap-1.5">
+                        {e.lote || "-"}
+                        {e.bloqueado ? <LotBlockedIndicator /> : null}
+                      </span>
+                    </td>
                     {/* Saldo Inicial */}
                     <td className="px-5 py-3 text-center align-middle">
                       <div className="flex items-center justify-center">
@@ -822,6 +832,23 @@ export default function Estoque() {
                             <Scale />
                           </RowActionButton>
                         )}
+                        {isAdmin && (
+                          e.bloqueado ? (
+                            <RowActionButton
+                              onClick={() => setUnblockTarget(e)}
+                              title="Desbloquear lote"
+                            >
+                              <Unlock className="text-emerald-600" />
+                            </RowActionButton>
+                          ) : (
+                            <RowActionButton
+                              onClick={() => setBlockTarget(e)}
+                              title="Bloquear lote"
+                            >
+                              <Lock />
+                            </RowActionButton>
+                          )
+                        )}
                         <RowActionButton tone="danger" onClick={() => setDeleteId(e.id)} title="Excluir">
                           <Trash2 />
                         </RowActionButton>
@@ -880,6 +907,67 @@ export default function Estoque() {
         vasilhames={vasilhames}
         transbordos={transbordos}
         ajustes={ajustesManuais}
+      />
+
+      <BloquearLoteModal
+        open={!!blockTarget}
+        onClose={() => setBlockTarget(null)}
+        moduloOrigem="transbordo"
+        item={blockTarget ? {
+          ...blockTarget,
+          produto: blockTarget.produto_nome,
+          lote: blockTarget.lote,
+          quantidade: blockTarget.saldo_final ?? blockTarget.saldo_atual,
+          unidade: getEstoqueUnidadeEntrada(blockTarget),
+          quantidadeLabel: formatQuantidade(
+            blockTarget.saldo_final ?? blockTarget.saldo_atual
+          ) + ` ${getEstoqueUnidadeEntrada(blockTarget)}`,
+        } : null}
+        onSuccess={(result) => {
+          const id = blockTarget?.id;
+          if (id) {
+            const patch = {
+              bloqueado: true,
+              bloqueio_motivo: result?.motivo || null,
+              bloqueado_em: result?.bloqueado_em || new Date().toISOString(),
+              bloqueado_por_id: result?.usuario_id || null,
+              bloqueado_por_nome: result?.usuario_nome || null,
+              estoque_produtos_id: result?.estoque_produtos_id,
+            };
+            setEstoque((prev) =>
+              (prev || []).map((row) => (row.id === id ? { ...row, ...patch } : row))
+            );
+            patchTransbordoWorkspaceEstoque(id, patch);
+          }
+          toast({ title: "Lote bloqueado com sucesso" });
+        }}
+      />
+      <DesbloquearLoteModal
+        open={!!unblockTarget}
+        onClose={() => setUnblockTarget(null)}
+        moduloOrigem="transbordo"
+        item={unblockTarget ? {
+          ...unblockTarget,
+          produto: unblockTarget.produto_nome,
+          lote: unblockTarget.lote,
+        } : null}
+        onSuccess={() => {
+          const id = unblockTarget?.id;
+          if (id) {
+            const patch = {
+              bloqueado: false,
+              bloqueio_motivo: null,
+              bloqueado_em: null,
+              bloqueado_por_id: null,
+              bloqueado_por_nome: null,
+            };
+            setEstoque((prev) =>
+              (prev || []).map((row) => (row.id === id ? { ...row, ...patch } : row))
+            );
+            patchTransbordoWorkspaceEstoque(id, patch);
+          }
+          toast({ title: "Lote desbloqueado com sucesso" });
+        }}
       />
 
       {/* View Dialog */}

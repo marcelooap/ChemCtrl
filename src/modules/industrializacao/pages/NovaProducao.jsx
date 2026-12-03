@@ -12,7 +12,7 @@ import { Switch } from '@shared/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@shared/components/ui/select';
 import ProductCombobox from '@shared/components/ui/ProductCombobox';
 import Combobox from '@shared/components/ui/combobox';
-import { X, Loader2 } from 'lucide-react';
+import { X, Loader2, Lock } from 'lucide-react';
 import moment from 'moment';
 import LoadingOverlay from '@shared/components/ui/LoadingOverlay';
 import { generatePublicToken } from '@industrializacao/lib/publicToken';
@@ -432,6 +432,14 @@ export default function NovaProducao() {
 
   const handleLotSelect = (mpIdx, lotIdx, stockId, listSetter, list) => {
     const stock = stocks.find(s => s.id === stockId);
+    if (stock?.bloqueado) {
+      toast({
+        title: 'Lote bloqueado',
+        description: 'Este lote está bloqueado e não pode ser utilizado em uma nova produção.',
+        variant: 'destructive',
+      });
+      return;
+    }
     listSetter(prev => {
       const updated = [...prev];
       const lots = [...updated[mpIdx].lots];
@@ -556,7 +564,28 @@ export default function NovaProducao() {
 
   const fmt3 = (n) => fmtNumber(n, { minimumFractionDigits: 3, maximumFractionDigits: 3 }, i18n.language);
 
+  const lotsBlocked = (lotsSource) => {
+    for (const mp of lotsSource || []) {
+      for (const lot of mp.lots || []) {
+        if (!lot.stock_id) continue;
+        const qty = Number(lot.qty_fiscal) || Number(lot.qty_operational) || 0;
+        if (qty <= 0 && !lot.stock_id) continue;
+        const stock = stocks.find((s) => s.id === lot.stock_id);
+        if (stock?.bloqueado) {
+          toast({
+            title: 'Lote bloqueado',
+            description: 'Este lote está bloqueado e não pode ser utilizado em uma nova produção.',
+            variant: 'destructive',
+          });
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
   const lotsExceedStock = (lotsSource) => {
+    if (lotsBlocked(lotsSource)) return true;
     const needed = new Map();
     for (const mp of lotsSource || []) {
       for (const lot of mp.lots || []) {
@@ -844,7 +873,19 @@ export default function NovaProducao() {
                           <SelectTrigger className="h-8 text-xs"><SelectValue placeholder={t('production.newProduction.selectLot')} /></SelectTrigger>
                           <SelectContent>
                             {availableStocks.map(s => (
-                              <SelectItem key={s.id} value={s.id}>{t('production.newProduction.lotOption', { id: s.entry_id || s.id, lot: s.lot, balance: fmt3(s.current_stock), unit: s.unit })}</SelectItem>
+                              <SelectItem
+                                key={s.id}
+                                value={s.id}
+                                disabled={!!s.bloqueado}
+                                className={s.bloqueado ? 'opacity-50' : undefined}
+                                title={s.bloqueado ? 'Este lote está bloqueado e não pode ser utilizado em uma nova produção.' : undefined}
+                              >
+                                <span className={`inline-flex items-center gap-1.5 ${s.bloqueado ? 'text-muted-foreground' : ''}`}>
+                                  {s.bloqueado ? <Lock className="w-3 h-3 shrink-0" /> : null}
+                                  {t('production.newProduction.lotOption', { id: s.entry_id || s.id, lot: s.lot, balance: fmt3(s.current_stock), unit: s.unit })}
+                                  {s.bloqueado ? ' — Bloqueado' : ''}
+                                </span>
+                              </SelectItem>
                             ))}
                           </SelectContent>
                         </Select>

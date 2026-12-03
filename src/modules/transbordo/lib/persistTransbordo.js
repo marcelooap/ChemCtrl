@@ -1,6 +1,7 @@
 import { entities } from '@transbordo/services/entities';
 import { invalidateTransbordoWorkspaceCache } from '@transbordo/services/transbordoWorkspace';
 import { syncEstoqueSaldos, isUnidadeMassaEntrada } from '@transbordo/lib/estoqueSaldo';
+import { assertLotesDisponiveis } from '@industrializacao/lib/lotBlockRpc';
 import {
   roundVolume,
   roundMass,
@@ -596,6 +597,19 @@ export async function persistTransbordo({
         excludeValidacaoId,
       });
       const origensPayload = reconciled.origens;
+
+      // Impede persistência com lotes bloqueados (assert server-side).
+      {
+        const epIds = [];
+        for (const o of origensPayload || []) {
+          if (o.estoque_produtos_id) epIds.push(o.estoque_produtos_id);
+          for (const l of o.lotes_retirados || []) {
+            if ((Number(l.volume_retirado) || 0) <= 0) continue;
+            if (l.estoque_produtos_id) epIds.push(l.estoque_produtos_id);
+          }
+        }
+        await assertLotesDisponiveis(epIds);
+      }
 
       const loteSaldoCheck = validateTankaOrigensLoteSaldo({
         origens: origensPayload,

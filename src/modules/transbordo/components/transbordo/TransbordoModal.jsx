@@ -23,6 +23,7 @@ import { Plus, AlertCircle, X, ChevronDown } from "lucide-react";
 import SearchableSelect from "@transbordo/components/cadastro/SearchableSelect";
 import OrigemCard from "./OrigemCard";
 import DestinoCard from "./DestinoCard";
+import { assertLotesDisponiveis } from "@industrializacao/lib/lotBlockRpc";
 import {
   distributeByWeights,
   formatVolume,
@@ -689,6 +690,27 @@ export default function TransbordoModal({
   );
   const entradaIdMap = buildEstoqueDisplayCodigoMap(sortedEntradas);
 
+  // Índice de lotes bloqueados no estoque ARMAZENAGEM (por id e por lote+produto).
+  const blockedEstoqueByLoteProduto = useMemo(() => {
+    const map = new Map();
+    for (const e of entradas || []) {
+      if (!e?.bloqueado) continue;
+      const loteKey = String(e.lote || "").trim().toLowerCase();
+      const prodKey = String(e.produto_codigo || "").trim().toLowerCase();
+      if (!loteKey) continue;
+      map.set(`${loteKey}|${prodKey}`, {
+        estoque_produtos_id: e.estoque_produtos_id || null,
+        bloqueio_motivo: e.bloqueio_motivo || null,
+      });
+    }
+    return map;
+  }, [entradas]);
+
+  const resolveLoteBloqueio = (loteText, prodCodigo = produtoCodigo) => {
+    const key = `${String(loteText || "").trim().toLowerCase()}|${String(prodCodigo || "").trim().toLowerCase()}`;
+    return blockedEstoqueByLoteProduto.get(key) || null;
+  };
+
   // Estoque por lote (granel) — disponível = quantidade − já transbordado
   const filteredEntradas = entradas
     .filter((e) => {
@@ -700,14 +722,21 @@ export default function TransbordoModal({
       }
       return computeDisponivelTransbordo(e, transbordos, saldoOpts) > 0;
     })
-    .map((e) => ({
-      ...e,
-      saldo_atual: computeDisponivelTransbordo(e, transbordos, saldoOpts),
-      display_codigo: entradaIdMap[e.id] || "E000",
-      display_label: `${entradaIdMap[e.id] || "E000"} - ${e.produto_nome || ""}${
+    .map((e) => {
+      const bloqueado = Boolean(e.bloqueado);
+      const baseLabel = `${entradaIdMap[e.id] || "E000"} - ${e.produto_nome || ""}${
         e.lote ? ` (Lote ${e.lote})` : ""
-      }`,
-    }));
+      }`;
+      return {
+        ...e,
+        saldo_atual: computeDisponivelTransbordo(e, transbordos, saldoOpts),
+        display_codigo: entradaIdMap[e.id] || "E000",
+        display_label: bloqueado ? `${baseLabel} — Bloqueado` : baseLabel,
+        disabled: bloqueado,
+        disabledReason:
+          "Este lote está bloqueado e não pode ser utilizado em uma operação de transbordo.",
+      };
+    });
 
   // Tankas com saldo > 0 (entrada Tankagem − saída como origem tanka)
 
@@ -749,10 +778,16 @@ export default function TransbordoModal({
       validacoesPendentes,
     });
     const lotesDisponiveis = [...lotesMap.entries()]
-      .map(([lote, quantidade_l]) => ({
-        lote: lote === "—" ? "" : lote,
-        quantidade_l: roundVolume(quantidade_l),
-      }))
+      .map(([lote, quantidade_l]) => {
+        const loteText = lote === "—" ? "" : lote;
+        const block = resolveLoteBloqueio(loteText, i.produto_codigo || produtoCodigo);
+        return {
+          lote: loteText,
+          quantidade_l: roundVolume(quantidade_l),
+          bloqueado: Boolean(block),
+          estoque_produtos_id: block?.estoque_produtos_id || null,
+        };
+      })
       .filter((l) => roundVolume(l.quantidade_l) > 0);
     const lotePrincipal = lotesDisponiveis[0]?.lote || "";
     const densTanka =
@@ -782,14 +817,38 @@ export default function TransbordoModal({
           v.produto_nome?.toLowerCase() === produtoNome?.toLowerCase())
     )
     .map((v) => {
-      const lotesDisponiveis = aggregateComposicaoByLote(
-        seedComposicaoFromVasilhame(v)
-      )
+      const composicaoRaw = seedComposicaoFromVasilhame(v);
+      const lotesDisponiveis = aggregateComposicaoByLote(composicaoRaw)
         .filter((l) => roundVolume(l.quantidade_l || 0) > 0)
-        .map((l) => ({
-          lote: l.lote || "",
-          quantidade_l: roundVolume(l.quantidade_l || 0),
-        }));
+        .map((l) => {
+          const loteText = l.lote || "";
+          // Preferência: estoque_id na composição; fallback lote+produto (ARMAZENAGEM).
+          const fromComp = (composicaoRaw || []).find(
+            (c) =>
+              String(c.lote || "").trim() === String(loteText).trim() &&
+              c.estoque_id
+          );
+          const estoqueMatch = fromComp?.estoque_id
+            ? (entradas || []).find(
+                (e) => String(e.id) === String(fromComp.estoque_id)
+              )
+            : null;
+          const block =
+            estoqueMatch?.bloqueado
+              ? {
+                  estoque_produtos_id: estoqueMatch.estoque_produtos_id,
+                }
+              : resolveLoteBloqueio(loteText, v.produto_codigo || produtoCodigo);
+          return {
+            lote: loteText,
+            quantidade_l: roundVolume(l.quantidade_l || 0),
+            bloqueado: Boolean(block || estoqueMatch?.bloqueado),
+            estoque_produtos_id:
+              block?.estoque_produtos_id ||
+              estoqueMatch?.estoque_produtos_id ||
+              null,
+          };
+        });
       const lotePrincipal = lotesDisponiveis[0]?.lote || v.lote || "";
       const densVas =
         densFromEntradasByLote(lotePrincipal, entradas) ||
@@ -824,12 +883,17 @@ export default function TransbordoModal({
       if (saldoPatio <= 0) return null;
       const um = e.unidade_medida || locais.unidade || "kg";
       const saldo = Math.round(saldoPatio);
+      const bloqueado = Boolean(e.bloqueado);
+      const baseLabel = `${entradaIdMap[e.id] || "E000"} - ${e.produto_nome || ""} (${saldo} ${um})`;
       return {
         ...e,
         embalado: true,
         unidade_medida: um,
         saldo_atual: saldo,
-        display_label: `${entradaIdMap[e.id] || "E000"} - ${e.produto_nome || ""} (${saldo} ${um})`,
+        display_label: bloqueado ? `${baseLabel} — Bloqueado` : baseLabel,
+        disabled: bloqueado,
+        disabledReason:
+          "Este lote está bloqueado e não pode ser utilizado em uma operação de transbordo.",
       };
     })
     .filter(Boolean);
@@ -1565,6 +1629,19 @@ export default function TransbordoModal({
       setError("Todas as origens devem ter uma origem selecionada.");
       return;
     }
+    if (
+      origens.some((o) => {
+        if (o.bloqueado && (o.volume_retirado || 0) > 0) return true;
+        return (o.lotes_retirados || []).some(
+          (l) => l.bloqueado && roundVolume(l.volume_retirado || 0) > 0
+        );
+      })
+    ) {
+      setError(
+        "Este lote está bloqueado e não pode ser utilizado em uma operação de transbordo."
+      );
+      return;
+    }
     if (origens.some((o) => !o.volume_retirado || o.volume_retirado <= 0)) {
       setError("Todas as origens devem ter um volume retirado maior que zero.");
       return;
@@ -1665,7 +1742,36 @@ export default function TransbordoModal({
     setSaving(true);
     setError("");
     try {
+      const epIds = [];
+      for (const o of pendingPayload.origens || []) {
+        if (o.estoque_produtos_id) epIds.push(o.estoque_produtos_id);
+        // Entrada/embalado: resolve pelo id do estoque selecionado
+        if (
+          (o.tipo_origem === "entrada" || o.tipo_origem === "embalado") &&
+          o.entrada_id
+        ) {
+          const match = (entradas || []).find(
+            (e) => String(e.id) === String(o.entrada_id)
+          );
+          if (match?.estoque_produtos_id) epIds.push(match.estoque_produtos_id);
+        }
+        for (const l of o.lotes_retirados || []) {
+          if (roundVolume(l.volume_retirado || 0) <= 0) continue;
+          if (l.estoque_produtos_id) {
+            epIds.push(l.estoque_produtos_id);
+            continue;
+          }
+          const block = resolveLoteBloqueio(l.lote, produtoCodigo);
+          if (block?.estoque_produtos_id) epIds.push(block.estoque_produtos_id);
+        }
+      }
+      await assertLotesDisponiveis(epIds);
       await onSave(pendingPayload);
+    } catch (err) {
+      setError(
+        err?.message ||
+          "Este lote está bloqueado e não pode ser utilizado em uma operação de transbordo."
+      );
     } finally {
       setSaving(false);
       setPendingPayload(null);

@@ -4,7 +4,7 @@ import { base44 } from '@industrializacao/api/base44Client';
 import { useRealtimeEntity } from '@industrializacao/hooks/useRealtimeEntity';
 import { useRecipes } from '@industrializacao/hooks/useRecipes';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
-import { Plus, Search, Eye, Pencil, Trash2, ArrowLeftRight, Loader2, Printer, Download, Package, FileText } from 'lucide-react';
+import { Plus, Search, Eye, Pencil, Trash2, ArrowLeftRight, Loader2, Printer, Download, Package, FileText, Lock, Unlock } from 'lucide-react';
 import MovimentacaoEstoqueDialog from '@industrializacao/components/estoque/MovimentacaoEstoqueDialog';
 import MovimentacaoFiscalViewDialog from '@industrializacao/components/estoque/MovimentacaoFiscalViewDialog';
 import MpEntryCard from '@industrializacao/components/estoque/MpEntryCard';
@@ -17,7 +17,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@shared/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@shared/components/ui/tabs';
 import { useToast } from '@shared/components/ui/use-toast';
+import ProductCombobox from '@shared/components/ui/ProductCombobox';
 import ConfirmDialog from '@industrializacao/components/ConfirmDialog';
+import LotBlockedIndicator from '@shared/components/estoque/LotBlockedIndicator';
+import BloquearLoteModal from '@shared/components/estoque/BloquearLoteModal';
+import DesbloquearLoteModal from '@shared/components/estoque/DesbloquearLoteModal';
 import moment from 'moment';
 import { fmtNumber, fmtCurrency, fmtDate, fmtDateTime } from '@/i18n/formatters';
 import { translateStockDestination } from '@/i18n/domainMaps';
@@ -34,6 +38,7 @@ import {
 } from '@industrializacao/lib/syncIndTankagemFromValidacao';
 import { fiscalQtyOf, round3 } from '@industrializacao/lib/productionViewUtils';
 import { usePermissions } from '@industrializacao/lib/rbac/PermissionProvider';
+import { isAdminUser } from '@industrializacao/lib/permissions';
 import { useDebouncedValue } from '@industrializacao/hooks/useDebouncedValue';
 import { allocateMpEntryIds, compareMpEntryIdDesc } from '@industrializacao/lib/allocateMpEntryId';
 import { printRawMaterialLabel } from '@industrializacao/lib/labelprint';
@@ -83,6 +88,7 @@ export default function Estoque() {
   const canCreate = !isReadOnly && hasPermission('raw_material_stock.create');
   const canEdit = !isReadOnly && hasPermission('raw_material_stock.edit');
   const canDelete = !isReadOnly && hasPermission('raw_material_stock.delete');
+  const canBlockLot = !isReadOnly && isAdminUser(user);
   const parseTankEntries = (i) => ({ ...i, tank_entries: parseJsonArray(i.tank_entries) });
   const { data: items, loading, reload: load, setData: setItems } = useRealtimeEntity('RawMaterialStock', () => base44.entities.RawMaterialStock.list('-created_date', 500), [], parseTankEntries);
   const { data: movements, loading: loadingMovements, reload: loadMovements } = useRealtimeEntity(
@@ -116,6 +122,8 @@ export default function Estoque() {
   const [exporting, setExporting] = useState(false);
   const [highlightId, setHighlightId] = useState(null);
   const highlightRef = useRef(null);
+  const [blockTarget, setBlockTarget] = useState(null);
+  const [unblockTarget, setUnblockTarget] = useState(null);
   const { toast } = useToast();
   const isFiscalView = viewMode === 'fiscal';
   const [catalogProdutos, setCatalogProdutos] = useState([]);
@@ -185,17 +193,60 @@ export default function Estoque() {
 
   const productOptions = useMemo(() => {
     const byKey = new Map();
+    const q = debouncedSearch.toLowerCase();
     const addRow = (row) => {
       const key = mpProductFilterKey(row);
       if (!key) return;
       if (!byKey.has(key)) byKey.set(key, mpProductFilterLabel(row));
     };
-    items.forEach(addRow);
-    movements.forEach(addRow);
+
+    if (isFiscalView) {
+      (movements || []).forEach((m) => {
+        const matchesSearch =
+          !q ||
+          [m.mp_name, m.mp_code, m.client, m.lot, m.entry_id, m.destination].some((v) =>
+            (v || '').toLowerCase().includes(q)
+          );
+        const matchesClient = clientFilter === 'todos' || (m.client || '') === clientFilter;
+        const matchesType = typeFilter === 'todos' || m.destination === typeFilter;
+        if (matchesSearch && matchesClient && matchesType) addRow(m);
+      });
+    } else {
+      items.forEach((i) => {
+        const matchesSearch =
+          !q ||
+          [i.mp_name, i.mp_code, i.client, i.lot, i.supplier, i.nota_fiscal].some((v) =>
+            (v || '').toLowerCase().includes(q)
+          );
+        const hasStock = (i.current_stock || 0) > 0;
+        const matchesFilter =
+          stockFilter === 'todas' ||
+          (stockFilter === 'com_saldo' && hasStock) ||
+          (stockFilter === 'sem_saldo' && !hasStock);
+        const matchesClient = clientFilter === 'todos' || (i.client || '') === clientFilter;
+        if (matchesSearch && matchesFilter && matchesClient) addRow(i);
+      });
+    }
+
     return Array.from(byKey.entries())
       .map(([value, label]) => ({ value, label }))
       .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
-  }, [items, movements]);
+  }, [
+    items,
+    movements,
+    debouncedSearch,
+    clientFilter,
+    stockFilter,
+    typeFilter,
+    isFiscalView,
+  ]);
+
+  useEffect(() => {
+    if (productFilter === 'todos') return;
+    if (!productOptions.some((p) => p.value === productFilter)) {
+      setProductFilter('todos');
+    }
+  }, [productOptions, productFilter]);
 
   const filtered = useMemo(() => {
     const q = debouncedSearch.toLowerCase();
@@ -680,19 +731,14 @@ export default function Estoque() {
               </SelectContent>
             </Select>
           )}
-          <Select value={productFilter} onValueChange={setProductFilter}>
-            <SelectTrigger className="w-56">
-              <SelectValue placeholder={t('rawMaterialStock.filters.product')} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">{t('rawMaterialStock.filters.allProducts')}</SelectItem>
-              {productOptions.map((p) => (
-                <SelectItem key={p.value} value={p.value}>
-                  {p.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <div className="w-64 min-w-[14rem]">
+            <ProductCombobox
+              value={productFilter === 'todos' ? '' : productFilter}
+              onChange={(v) => setProductFilter(v || 'todos')}
+              options={productOptions}
+              placeholder={t('rawMaterialStock.filters.allProducts')}
+            />
+          </div>
           <Select value={clientFilter} onValueChange={setClientFilter}>
             <SelectTrigger className="w-48"><SelectValue placeholder={t('common.client')} /></SelectTrigger>
             <SelectContent>
@@ -837,7 +883,12 @@ export default function Estoque() {
                          </div>
                        </td>
                        <td className="px-4 py-2.5 text-sm text-muted-foreground">{item.client || t('common.notAvailable')}</td>
-                       <td className="px-4 py-2.5 font-mono text-sm text-muted-foreground">{item.lot || t('common.notAvailable')}</td>
+                       <td className="px-4 py-2.5 font-mono text-sm text-muted-foreground">
+                         <span className="inline-flex items-center gap-1.5">
+                           {item.lot || t('common.notAvailable')}
+                           {item.bloqueado ? <LotBlockedIndicator /> : null}
+                         </span>
+                       </td>
                        <td className="px-4 py-2.5 text-right text-sm text-foreground">
                          <span className="font-medium">{fmtNumber(item.current_stock)}</span>{' '}
                          <span className="font-medium">{item.unit}</span>
@@ -858,6 +909,25 @@ export default function Estoque() {
                            <button onClick={() => handlePrintLabel(item)} className="p-1.5 rounded hover:bg-accent" title={t('rawMaterialStock.printLabel')}><Printer className="w-4 h-4 text-muted-foreground hover:text-foreground" /></button>
                            <button onClick={() => openView(item)} className="p-1.5 rounded hover:bg-accent"><Eye className="w-4 h-4 text-muted-foreground hover:text-foreground" /></button>
                            {canEdit && <button onClick={() => openEdit(item)} className="p-1.5 rounded hover:bg-accent"><Pencil className="w-4 h-4 text-muted-foreground hover:text-foreground" /></button>}
+                           {canBlockLot && (
+                             item.bloqueado ? (
+                               <button
+                                 onClick={() => setUnblockTarget(item)}
+                                 className="p-1.5 rounded hover:bg-accent"
+                                 title="Desbloquear lote"
+                               >
+                                 <Unlock className="w-4 h-4 text-emerald-600 hover:text-emerald-500" />
+                               </button>
+                             ) : (
+                               <button
+                                 onClick={() => setBlockTarget(item)}
+                                 className="p-1.5 rounded hover:bg-accent"
+                                 title="Bloquear lote"
+                               >
+                                 <Lock className="w-4 h-4 text-muted-foreground hover:text-red-500" />
+                               </button>
+                             )
+                           )}
                            {canDelete && <button onClick={() => remove(item)} className="p-1.5 rounded hover:bg-accent"><Trash2 className="w-4 h-4 text-muted-foreground hover:text-red-400" /></button>}
                          </div>
                        </td>
@@ -949,6 +1019,67 @@ export default function Estoque() {
         onOpenChange={setShowMovimentacao}
         stocks={items}
         onSuccess={reloadAfterMovement}
+      />
+
+      <BloquearLoteModal
+        open={!!blockTarget}
+        onClose={() => setBlockTarget(null)}
+        moduloOrigem="industrializacao"
+        item={blockTarget ? {
+          ...blockTarget,
+          produto: blockTarget.mp_name,
+          lote: blockTarget.lot,
+          quantidade: blockTarget.current_stock,
+          unidade: blockTarget.unit,
+          quantidadeLabel: `${fmtNumber(blockTarget.current_stock)} ${blockTarget.unit || ''}`.trim(),
+        } : null}
+        onSuccess={(result) => {
+          const id = blockTarget?.id;
+          if (id) {
+            setItems((prev) => (prev || []).map((row) => (
+              row.id === id
+                ? {
+                  ...row,
+                  bloqueado: true,
+                  bloqueio_motivo: result?.motivo || null,
+                  bloqueado_em: result?.bloqueado_em || new Date().toISOString(),
+                  bloqueado_por_id: result?.usuario_id || null,
+                  bloqueado_por_nome: result?.usuario_nome || null,
+                  estoque_produtos_id: result?.estoque_produtos_id ?? row.estoque_produtos_id,
+                }
+                : row
+            )));
+          }
+          toast({ title: 'Lote bloqueado com sucesso' });
+        }}
+      />
+      <DesbloquearLoteModal
+        open={!!unblockTarget}
+        onClose={() => setUnblockTarget(null)}
+        moduloOrigem="industrializacao"
+        item={unblockTarget ? {
+          ...unblockTarget,
+          produto: unblockTarget.mp_name,
+          lote: unblockTarget.lot,
+        } : null}
+        onSuccess={() => {
+          const id = unblockTarget?.id;
+          if (id) {
+            setItems((prev) => (prev || []).map((row) => (
+              row.id === id
+                ? {
+                  ...row,
+                  bloqueado: false,
+                  bloqueio_motivo: null,
+                  bloqueado_em: null,
+                  bloqueado_por_id: null,
+                  bloqueado_por_nome: null,
+                }
+                : row
+            )));
+          }
+          toast({ title: 'Lote desbloqueado com sucesso' });
+        }}
       />
 
       {/* Delete Confirmation */}
