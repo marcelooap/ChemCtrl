@@ -30,6 +30,7 @@ import {
   Files,
   FileText,
   Loader2,
+  Pencil,
   Printer,
   Undo2,
 } from "lucide-react";
@@ -76,8 +77,9 @@ import {
 } from "@transbordo/lib/saidaOrigem";
 import { resolveVasilhameDaSaida } from "@transbordo/lib/vasilhameSaidaLink";
 import {
-  isSaidaItemWmsNok,
-  WMS_ALERT_TITLE,
+  formatWmsNokAlertMessage,
+  listSaidaItemWmsNokOrigins,
+  listSaidaWmsNokOrigins,
 } from "@transbordo/lib/saidaStatusWms";
 import {
   findChecklistItemForSaidaLinha,
@@ -364,6 +366,9 @@ export default function SaidaViewDialog({
   showPrintEtiqueta = true,
   agendamento = null,
   onSaidaChange,
+  /** Admin: editar data/hora/responsável/justificativa do carregamento concluído. */
+  canEditCarregamento = false,
+  onEditCarregamento,
 }) {
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
@@ -591,13 +596,12 @@ export default function SaidaViewDialog({
 
   // Agendamentos (comercial/logística): não exibe alerta/destaque WMS NOK no modal.
   // Painel Solicitações (showWmsNokHighlight=false): só o ícone ao lado do item.
-  const hasWmsNok = useMemo(
-    () =>
-      showWmsNokHighlight &&
-      variant !== "agendamento" &&
-      displayItens.some((item) => isSaidaItemWmsNok(item, wmsCtx)),
-    [displayItens, wmsCtx, variant, showWmsNokHighlight]
-  );
+  const wmsNokOrigins = useMemo(() => {
+    if (!showWmsNokHighlight || variant === "agendamento") return [];
+    return listSaidaWmsNokOrigins({ itens: displayItens }, wmsCtx);
+  }, [displayItens, wmsCtx, variant, showWmsNokHighlight]);
+  const hasWmsNok = wmsNokOrigins.length > 0;
+  const wmsAlertMessage = formatWmsNokAlertMessage(wmsNokOrigins);
 
   if (!saida) return null;
 
@@ -895,7 +899,7 @@ export default function SaidaViewDialog({
               aria-hidden
             />
             <p className="text-xs text-amber-800 dark:text-amber-200">
-              {WMS_ALERT_TITLE}
+              {wmsAlertMessage}
             </p>
           </div>
         ) : null}
@@ -989,10 +993,12 @@ export default function SaidaViewDialog({
                       ? findChecklistItemForSaidaLinha(checklistItems, saida, item, i)
                       : null;
                   const checklistPronto = isChecklistItemRealizado(checklistItem);
-                  const wmsNok =
-                    !isAgendamento &&
-                    !aguardandoInfo &&
-                    isSaidaItemWmsNok(item, wmsCtx);
+                  const wmsNokOriginsItem =
+                    !isAgendamento && !aguardandoInfo
+                      ? listSaidaItemWmsNokOrigins(item, wmsCtx)
+                      : [];
+                  const wmsNok = wmsNokOriginsItem.length > 0;
+                  const wmsItemAlert = formatWmsNokAlertMessage(wmsNokOriginsItem);
 
                   if (aguardandoInfo) {
                     const awaitingCols =
@@ -1050,8 +1056,8 @@ export default function SaidaViewDialog({
                         {wmsNok ? (
                           <AlertTriangle
                             className="h-3.5 w-3.5 text-amber-600 shrink-0"
-                            title={WMS_ALERT_TITLE}
-                            aria-label={WMS_ALERT_TITLE}
+                            title={wmsItemAlert}
+                            aria-label={wmsItemAlert}
                           />
                         ) : null}
                       </span>
@@ -1301,6 +1307,17 @@ export default function SaidaViewDialog({
             </p>
           </div>
           <div className="flex flex-col-reverse sm:flex-row gap-2 sm:space-x-2 shrink-0">
+            {canEditCarregamento && agendamento?.status === "concluido" ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="gap-2"
+                onClick={() => onEditCarregamento?.(agendamento)}
+              >
+                <Pencil className="w-4 h-4" />
+                {t("buttons.edit")}
+              </Button>
+            ) : null}
             {checklistProntos.length > 0 ? (
               <Button
                 type="button"

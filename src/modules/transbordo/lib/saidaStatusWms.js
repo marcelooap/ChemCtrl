@@ -2,6 +2,7 @@ import { estoqueIdsFromSaidaItem } from "@painel/lib/saidaEmbaladoLotes";
 import {
   resolveEstoqueIdsFromSaidaConvencional,
 } from "@transbordo/lib/estoqueSaldo";
+import { formatEstoqueCodigo } from "@transbordo/lib/estoqueCodigo";
 import {
   TIPO_CONVENCIONAL,
   TIPO_EMBALADO,
@@ -66,6 +67,68 @@ export function resolveEstoqueIdsForSaidaItemWms(
 }
 
 /**
+ * Origens de estoque com Status WMS = NOK vinculadas ao item.
+ * Em vasilhames com composição multi-lote, lista todos os lotes ainda pendentes
+ * (não só o lote dominante exibido na coluna Lote).
+ */
+export function listSaidaItemWmsNokOrigins(
+  item,
+  { vasilhames = [], transbordos = [], estoque = [] } = {}
+) {
+  if (isTanqueVazioItem(item)) return [];
+  const ids = resolveEstoqueIdsForSaidaItemWms(item, {
+    vasilhames,
+    transbordos,
+    estoque,
+  });
+  if (ids.length === 0) return [];
+
+  const origins = [];
+  const seen = new Set();
+  for (const id of ids) {
+    const row = (estoque || []).find((e) => sameId(e?.id, id));
+    if (!row || row.status_wms) continue;
+    const key = String(row.id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    origins.push({
+      id: row.id,
+      lote: String(row.lote || "").trim(),
+      codigo_estoque: row.codigo_estoque ?? null,
+      produto_nome: row.produto_nome || "",
+    });
+  }
+  return origins;
+}
+
+/** Rótulo curto de uma origem NOK (ex.: "BRAC904703 (#683)"). */
+export function formatWmsNokOriginLabel(origin) {
+  if (!origin) return "";
+  const lote = String(origin.lote || "").trim();
+  const codigo =
+    origin.codigo_estoque != null && origin.codigo_estoque !== ""
+      ? formatEstoqueCodigo(origin.codigo_estoque)
+      : "";
+  if (lote && codigo) return `${lote} (#${codigo})`;
+  if (lote) return lote;
+  if (codigo) return `#${codigo}`;
+  return "estoque sem lote";
+}
+
+/** Texto do alerta com os lotes/códigos ainda NOK. */
+export function formatWmsNokAlertMessage(origins = []) {
+  const list = Array.isArray(origins) ? origins : [];
+  if (list.length === 0) return WMS_ALERT_TITLE;
+  const labels = list.map(formatWmsNokOriginLabel).filter(Boolean);
+  if (labels.length === 0) return WMS_ALERT_TITLE;
+  const detalhe =
+    labels.length === 1
+      ? `Origem pendente: ${labels[0]}`
+      : `Origens pendentes: ${labels.join(", ")}`;
+  return `${WMS_ALERT_TITLE}. ${detalhe}`;
+}
+
+/**
  * True quando algum estoque de origem do item está com Status WMS = NOK.
  * Sem vínculo resolvido, não sinaliza (evita falso positivo).
  */
@@ -73,19 +136,8 @@ export function isSaidaItemWmsNok(
   item,
   { vasilhames = [], transbordos = [], estoque = [] } = {}
 ) {
-  if (isTanqueVazioItem(item)) return false;
-  const ids = resolveEstoqueIdsForSaidaItemWms(item, {
-    vasilhames,
-    transbordos,
-    estoque,
-  });
-  if (ids.length === 0) return false;
-
-  return ids.some((id) => {
-    const row = (estoque || []).find((e) => sameId(e?.id, id));
-    if (!row) return false;
-    return !row.status_wms;
-  });
+  return listSaidaItemWmsNokOrigins(item, { vasilhames, transbordos, estoque })
+    .length > 0;
 }
 
 /** True se a saída tem ao menos um item embalado/vasilhame com WMS NOK. */
@@ -96,6 +148,28 @@ export function saidaTemItemWmsNok(
   return (saida?.itens || []).some((item) =>
     isSaidaItemWmsNok(item, { vasilhames, transbordos, estoque })
   );
+}
+
+/** Todas as origens NOK da saída (deduplicadas por id de estoque). */
+export function listSaidaWmsNokOrigins(
+  saida,
+  { vasilhames = [], transbordos = [], estoque = [] } = {}
+) {
+  const seen = new Set();
+  const out = [];
+  for (const item of saida?.itens || []) {
+    for (const origin of listSaidaItemWmsNokOrigins(item, {
+      vasilhames,
+      transbordos,
+      estoque,
+    })) {
+      const key = String(origin.id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(origin);
+    }
+  }
+  return out;
 }
 
 export { WMS_ALERT_TITLE };

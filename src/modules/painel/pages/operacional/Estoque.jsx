@@ -34,6 +34,10 @@ import {
   buildVasilhameReservaRows,
   loadIndustrializacaoVasilhames,
 } from '@painel/lib/vasilhameReservas';
+import {
+  buildMateriaPrimaIndex,
+  isMateriaPrimaProduto,
+} from '@transbordo/lib/estoqueEnvioVasilhames';
 import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
 import { PAINEL_RT } from '@painel/lib/realtimeSources';
 
@@ -59,6 +63,9 @@ export default function Estoque() {
   const [clientes, setClientes] = useState([]);
   const [transbordos, setTransbordos] = useState([]);
   const [unifiedTankas, setUnifiedTankas] = useState([]);
+  const [materiaPrimaIndex, setMateriaPrimaIndex] = useState(() =>
+    buildMateriaPrimaIndex()
+  );
   const [search, setSearch] = useState('');
   const [clienteFilter, setClienteFilter] = useState('');
   const [viewRow, setViewRow] = useState(null);
@@ -149,6 +156,13 @@ export default function Estoque() {
         });
 
       setRows(aggregateEstoqueByLote(estoqueWithSaldo, reservasList || [], saics || []));
+      // MP (ex.: DOWSIL 9902) não entra em Vasilhames — só PA do pátio.
+      setMateriaPrimaIndex(
+        buildMateriaPrimaIndex({
+          indStock: indStock || [],
+          indRecipes: indPack.recipes || [],
+        })
+      );
       setVasilhameRows(
         buildVasilhameReservaRows({
           vasilhames: vascs || [],
@@ -228,12 +242,16 @@ export default function Estoque() {
     const q = search.trim().toLowerCase();
     return vasilhameRows.filter((row) => {
       if (!matchesCliente(row.clienteNome)) return false;
+      // Matéria-prima (ex.: DOWSIL 9902) não aparece em Vasilhames.
+      if (isMateriaPrimaProduto(row.codigo, row.produto, materiaPrimaIndex)) {
+        return false;
+      }
       if (!q) return true;
       const hay = `${row.displayId} ${row.placa} ${row.barril} ${row.clienteNome} ${row.codigo} ${row.produto} ${row.lote}`
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [vasilhameRows, search, matchesCliente]);
+  }, [vasilhameRows, search, matchesCliente, materiaPrimaIndex]);
 
   const filteredTankas = useMemo(() => {
     const q = search.trim().toLowerCase();

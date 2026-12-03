@@ -45,9 +45,9 @@ import { resolveVasilhameDaSaida } from "@transbordo/lib/vasilhameSaidaLink";
 import {
   applyEstoqueStatusWmsPatch,
   ESTOQUE_STATUS_WMS_EVENT,
-  isSaidaItemWmsNok,
-  saidaTemItemWmsNok,
-  WMS_ALERT_TITLE,
+  formatWmsNokAlertMessage,
+  listSaidaItemWmsNokOrigins,
+  listSaidaWmsNokOrigins,
 } from "@transbordo/lib/saidaStatusWms";
 
 const EMPTY = "—";
@@ -302,7 +302,12 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
     }),
     [vasilhames, transbordos, entradas]
   );
-  const hasWmsNok = saidaTemItemWmsNok(saida, wmsCtx);
+  const wmsNokOrigins = useMemo(
+    () => listSaidaWmsNokOrigins(saida, wmsCtx),
+    [saida, wmsCtx]
+  );
+  const hasWmsNok = wmsNokOrigins.length > 0;
+  const wmsAlertMessage = formatWmsNokAlertMessage(wmsNokOrigins);
 
   const handleFiscalToggle = async (checked) => {
     if (!saida?.id) return;
@@ -492,7 +497,7 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
             aria-hidden
           />
           <p className="text-xs text-amber-800 dark:text-amber-200">
-            {WMS_ALERT_TITLE}
+            {wmsAlertMessage}
           </p>
         </div>
       ) : null}
@@ -531,7 +536,13 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
                 </tr>
               ) : (
                 saida.itens.map((item, i) => {
-                  const wmsNok = isSaidaItemWmsNok(item, wmsCtx);
+                  const wmsNokOriginsItem = listSaidaItemWmsNokOrigins(
+                    item,
+                    wmsCtx
+                  );
+                  const wmsNok = wmsNokOriginsItem.length > 0;
+                  const wmsItemAlert =
+                    formatWmsNokAlertMessage(wmsNokOriginsItem);
                   const vasilhame = resolveVasilhameDaSaida(item, vasilhames);
                   return (
                   <tr
@@ -576,8 +587,8 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
                         {wmsNok ? (
                           <AlertTriangle
                             className="h-3.5 w-3.5 text-amber-600 shrink-0"
-                            title={WMS_ALERT_TITLE}
-                            aria-label={WMS_ALERT_TITLE}
+                            title={wmsItemAlert}
+                            aria-label={wmsItemAlert}
                           />
                         ) : null}
                       </span>

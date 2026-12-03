@@ -548,17 +548,22 @@ export default function Transbordo() {
       t.produto_nome?.toLowerCase().includes(q) ||
       t.produto_codigo?.toLowerCase().includes(q) ||
       t.cliente_nome?.toLowerCase().includes(q) ||
+      t.lote?.toLowerCase().includes(q) ||
       (t.operadores || []).some((op) => op.toLowerCase().includes(q)) ||
       (t.destinos || []).some(
         (d) =>
           d.tanka_codigo?.toLowerCase().includes(q) ||
-          d.placa?.toLowerCase().includes(q)
+          d.placa?.toLowerCase().includes(q) ||
+          d.lote?.toLowerCase().includes(q)
       ) ||
       (t.origens || []).some(
         (o) =>
           (o.tipo_origem === "tanka" &&
             o.entrada_codigo?.toLowerCase().includes(q)) ||
-          o.lote?.toLowerCase().includes(q)
+          o.lote?.toLowerCase().includes(q) ||
+          (o.lotes_retirados || []).some((l) =>
+            l.lote?.toLowerCase().includes(q)
+          )
       );
 
     const matchCliente =
@@ -729,7 +734,7 @@ export default function Transbordo() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por tanka, produto ou cliente..."
+              placeholder="Buscar por lote, tanka, produto ou cliente..."
               className="pl-10 bg-card"
             />
           </div>

@@ -39,8 +39,10 @@ export default function AgendamentoJustificativaAtrasoModal({
   pendingPayload,
   permissionPrefix = 'painel_logistica_agendamentos',
   onConfirm,
+  mode = 'concluir',
 }) {
   const { t } = useTranslation();
+  const isEdit = mode === 'edit';
   const [responsavel, setResponsavel] = useState('');
   const [motivo, setMotivo] = useState('');
   const [error, setError] = useState('');
@@ -64,8 +66,22 @@ export default function AgendamentoJustificativaAtrasoModal({
 
   useEffect(() => {
     if (!open) return;
-    setResponsavel('');
-    setMotivo('');
+    const initialResponsavel = String(
+      pendingPayload?.justificativa?.responsavel ||
+        booking?.justificativa_atraso_responsavel ||
+        ''
+    ).trim();
+    const initialMotivo = toMotivoAtrasoInput(
+      pendingPayload?.justificativa?.motivo ||
+        booking?.justificativa_atraso_motivo ||
+        ''
+    );
+    setResponsavel(
+      isEdit && JUSTIFICATIVA_ATRASO_RESPONSAVEIS.some((o) => o.value === initialResponsavel)
+        ? initialResponsavel
+        : ''
+    );
+    setMotivo(isEdit ? initialMotivo : '');
     setError('');
     setSaving(false);
     savingRef.current = false;
@@ -81,7 +97,17 @@ export default function AgendamentoJustificativaAtrasoModal({
     return () => {
       cancelled = true;
     };
-  }, [open, booking?.id, pendingPayload?.horaCarregamento, pendingPayload?.dataCarregamento]);
+  }, [
+    open,
+    booking?.id,
+    booking?.justificativa_atraso_responsavel,
+    booking?.justificativa_atraso_motivo,
+    pendingPayload?.horaCarregamento,
+    pendingPayload?.dataCarregamento,
+    pendingPayload?.justificativa?.responsavel,
+    pendingPayload?.justificativa?.motivo,
+    isEdit,
+  ]);
 
   if (!booking || !pendingPayload) return null;
 
@@ -129,7 +155,9 @@ export default function AgendamentoJustificativaAtrasoModal({
             {t('painel.comercial.agendamentos.justificativa.title')}
           </DialogTitle>
           <p className="text-sm text-muted-foreground">
-            {t('painel.comercial.agendamentos.justificativa.subtitle')}
+            {isEdit
+              ? t('painel.logistica.carregamentos.editJustificativaSubtitle')
+              : t('painel.comercial.agendamentos.justificativa.subtitle')}
           </p>
           <p className="text-sm text-muted-foreground">
             {t('painel.comercial.agendamentos.modal.slotLabel', {
@@ -229,13 +257,21 @@ export default function AgendamentoJustificativaAtrasoModal({
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               {t('buttons.cancel')}
             </Button>
-            <Can anyOf={[`${permissionPrefix}.edit`, `${permissionPrefix}.view`]}>
+            {isEdit ? (
               <Button type="submit" disabled={saving || !responsavel || !normalizeMotivoAtraso(motivo)}>
                 {saving
                   ? t('painel.comercial.agendamentos.saving')
-                  : t('painel.comercial.agendamentos.justificativa.confirm')}
+                  : t('buttons.save')}
               </Button>
-            </Can>
+            ) : (
+              <Can anyOf={[`${permissionPrefix}.edit`, `${permissionPrefix}.view`]}>
+                <Button type="submit" disabled={saving || !responsavel || !normalizeMotivoAtraso(motivo)}>
+                  {saving
+                    ? t('painel.comercial.agendamentos.saving')
+                    : t('painel.comercial.agendamentos.justificativa.confirm')}
+                </Button>
+              </Can>
+            )}
           </DialogFooter>
         </form>
       </DialogContent>

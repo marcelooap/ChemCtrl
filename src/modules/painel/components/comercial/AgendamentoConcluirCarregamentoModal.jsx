@@ -19,11 +19,23 @@ import {
   formatDateBR,
   isCarregamentoAtrasado,
   normalizeBookings,
+  normalizeHoraHHMM,
   nowBrasiliaHHMM,
   summarizeSlotBookings,
   todayISO,
 } from '@painel/lib/agendamentosCarregamento';
 import { listOperadoresAtivos } from '@transbordo/lib/operadoresCadastro';
+
+function resolveInitialOperadorId(booking, operadores) {
+  const id = String(booking?.operador_conclusao_id || '').trim();
+  if (id && operadores.some((op) => op.id === id)) return id;
+  const nome = String(booking?.operador_conclusao_nome || '').trim().toLowerCase();
+  if (!nome) return '';
+  const byName = operadores.find(
+    (op) => String(op.nome || '').trim().toLowerCase() === nome
+  );
+  return byName?.id || '';
+}
 
 export default function AgendamentoConcluirCarregamentoModal({
   open,
@@ -32,8 +44,10 @@ export default function AgendamentoConcluirCarregamentoModal({
   permissionPrefix = 'painel_logistica_agendamentos',
   onConfirm,
   onNeedsJustificativa,
+  mode = 'concluir',
 }) {
   const { t } = useTranslation();
+  const isEdit = mode === 'edit';
   const [horaCarregamento, setHoraCarregamento] = useState('');
   const [dataCarregamento, setDataCarregamento] = useState('');
   const [operadores, setOperadores] = useState([]);
@@ -51,8 +65,12 @@ export default function AgendamentoConcluirCarregamentoModal({
 
   useEffect(() => {
     if (!open) return;
-    setHoraCarregamento(nowBrasiliaHHMM());
-    setDataCarregamento(todayISO());
+    const initialHora =
+      (isEdit && normalizeHoraHHMM(booking?.hora_carregamento)) || nowBrasiliaHHMM();
+    const initialData =
+      (isEdit && String(booking?.data_carregamento || '').slice(0, 10)) || todayISO();
+    setHoraCarregamento(initialHora);
+    setDataCarregamento(/^\d{4}-\d{2}-\d{2}$/.test(initialData) ? initialData : todayISO());
     setOperadorId('');
     setError('');
     setSaving(false);
@@ -62,7 +80,12 @@ export default function AgendamentoConcluirCarregamentoModal({
     setLoadingOperadores(true);
     listOperadoresAtivos({ setor: 'Logística' })
       .then((rows) => {
-        if (!cancelled) setOperadores(rows || []);
+        if (cancelled) return;
+        const listOps = rows || [];
+        setOperadores(listOps);
+        if (isEdit) {
+          setOperadorId(resolveInitialOperadorId(booking, listOps));
+        }
       })
       .catch(() => {
         if (!cancelled) setOperadores([]);
@@ -74,7 +97,7 @@ export default function AgendamentoConcluirCarregamentoModal({
     return () => {
       cancelled = true;
     };
-  }, [open, cargaKey]);
+  }, [open, cargaKey, isEdit, booking?.id, booking?.hora_carregamento, booking?.data_carregamento, booking?.operador_conclusao_id, booking?.operador_conclusao_nome]);
 
   if (!booking) return null;
 
@@ -125,7 +148,10 @@ export default function AgendamentoConcluirCarregamentoModal({
       onClose();
     } catch (err) {
       setError(
-        err?.message || t('painel.comercial.agendamentos.errors.concluirFailed')
+        err?.message ||
+          (isEdit
+            ? t('painel.logistica.carregamentos.editErrorDescription')
+            : t('painel.comercial.agendamentos.errors.concluirFailed'))
       );
     } finally {
       savingRef.current = false;
@@ -135,12 +161,24 @@ export default function AgendamentoConcluirCarregamentoModal({
 
   const canLiberar = Boolean(selectedOperador?.nome) && !saving;
 
+  const submitButton = (
+    <Button type="submit" disabled={!canLiberar}>
+      {saving
+        ? t('painel.comercial.agendamentos.saving')
+        : isEdit
+          ? t('buttons.save')
+          : t('painel.comercial.agendamentos.concluir.confirm')}
+    </Button>
+  );
+
   return (
     <Dialog open={open} onOpenChange={(v) => !v && !saving && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {t('painel.comercial.agendamentos.concluir.title')}
+            {isEdit
+              ? t('painel.logistica.carregamentos.editTitle')
+              : t('painel.comercial.agendamentos.concluir.title')}
           </DialogTitle>
           <p className="text-sm text-muted-foreground">
             {t('painel.comercial.agendamentos.modal.slotLabel', {
@@ -182,7 +220,9 @@ export default function AgendamentoConcluirCarregamentoModal({
             </div>
           </div>
           <p className="text-xs text-muted-foreground">
-            {t('painel.comercial.agendamentos.concluir.dataHoraHint')}
+            {isEdit
+              ? t('painel.logistica.carregamentos.editDataHoraHint')
+              : t('painel.comercial.agendamentos.concluir.dataHoraHint')}
           </p>
 
           <div className="space-y-2">
@@ -234,13 +274,13 @@ export default function AgendamentoConcluirCarregamentoModal({
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
               {t('buttons.cancel')}
             </Button>
-            <Can anyOf={[`${permissionPrefix}.edit`, `${permissionPrefix}.view`]}>
-              <Button type="submit" disabled={!canLiberar}>
-                {saving
-                  ? t('painel.comercial.agendamentos.saving')
-                  : t('painel.comercial.agendamentos.concluir.confirm')}
-              </Button>
-            </Can>
+            {isEdit ? (
+              submitButton
+            ) : (
+              <Can anyOf={[`${permissionPrefix}.edit`, `${permissionPrefix}.view`]}>
+                {submitButton}
+              </Can>
+            )}
           </DialogFooter>
         </form>
       </DialogContent>

@@ -44,8 +44,9 @@ import {
 import {
   applyEstoqueStatusWmsPatch,
   ESTOQUE_STATUS_WMS_EVENT,
+  formatWmsNokAlertMessage,
+  listSaidaWmsNokOrigins,
   saidaTemItemWmsNok,
-  WMS_ALERT_TITLE,
 } from "@transbordo/lib/saidaStatusWms";
 import {
   saidaHasIndustrializacaoItems,
@@ -1169,6 +1170,11 @@ export default function Saida({
                       : isValidated);
                   const isNova = trackNewFromPainel && isNew(s.id);
                   const wmsNok = saidaTemItemWmsNok(s, wmsCtx);
+                  const wmsAlert = wmsNok
+                    ? formatWmsNokAlertMessage(
+                        listSaidaWmsNokOrigins(s, wmsCtx)
+                      )
+                    : "";
                   const next = pagedFiltered[i + 1];
                   const isLastNova =
                     isNova &&
@@ -1199,8 +1205,8 @@ export default function Saida({
                         {wmsNok ? (
                           <AlertTriangle
                             className="h-3.5 w-3.5 text-amber-600 shrink-0"
-                            title={WMS_ALERT_TITLE}
-                            aria-label={WMS_ALERT_TITLE}
+                            title={wmsAlert}
+                            aria-label={wmsAlert}
                           />
                         ) : null}
                         {trackNewFromPainel && isNew(s.id) ? (

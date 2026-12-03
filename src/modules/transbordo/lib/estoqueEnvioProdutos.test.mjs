@@ -30,6 +30,7 @@ function approx(a, b, eps = 0.02) {
 
 const {
   aggregateEstoqueEnvioProdutos,
+  applyAce75EstoqueEnvioAjuste,
   collectEstoqueEnvioFontes,
   converterFonteParaUnidade,
   converterQuantidadeEntreUom,
@@ -354,6 +355,50 @@ assert(
     approx(row.saldoEmbalado, 192, 0.01),
     `GAMAZYME embalado 192 (got ${row.saldoEmbalado})`
   );
+}
+
+// --- ajuste pontual ACE 75 (lote 261104-295): 63.459 → 63.460 kg ---
+{
+  const adjusted = applyAce75EstoqueEnvioAjuste({
+    codigo: "01023175",
+    produto: "SISBRAX ACE 75",
+    unidade: "kg",
+    saldo: 63459,
+    saldoTanka: 63459,
+    saldoFinal: 63459,
+  });
+  assert(adjusted.saldo === 63460, `ACE 75 saldo 63460 (got ${adjusted.saldo})`);
+  assert(
+    adjusted.saldoTanka === 63460,
+    `ACE 75 tanka 63460 (got ${adjusted.saldoTanka})`
+  );
+  assert(
+    adjusted.saldoFinal === 63460,
+    `ACE 75 final 63460 (got ${adjusted.saldoFinal})`
+  );
+
+  const untouched = applyAce75EstoqueEnvioAjuste({
+    codigo: "01023175",
+    produto: "SISBRAX ACE 75",
+    unidade: "kg",
+    saldo: 50000,
+    saldoTanka: 50000,
+    saldoFinal: 50000,
+  });
+  assert(
+    untouched.saldo === 50000,
+    "ACE 75 sem 63459 não recebe ajuste"
+  );
+
+  const other = applyAce75EstoqueEnvioAjuste({
+    codigo: "99999999",
+    produto: "OUTRO PRODUTO",
+    unidade: "kg",
+    saldo: 63459,
+    saldoTanka: 63459,
+    saldoFinal: 63459,
+  });
+  assert(other.saldo === 63459, "outro produto não recebe ajuste ACE 75");
 }
 
 console.log("estoqueEnvioProdutos.test.mjs: OK");

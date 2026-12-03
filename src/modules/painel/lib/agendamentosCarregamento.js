@@ -1037,6 +1037,92 @@ export async function concluirCarregamento({
   await Promise.all(ids.map((id) => entities.agendamentosCarregamento.update(id, patch)));
 }
 
+/**
+ * Atualiza data/hora/operador/justificativa de um carregamento já concluído.
+ * Não altera status nem reserva de estoque.
+ */
+export async function atualizarDadosCarregamento({
+  bookings,
+  horaCarregamento,
+  dataCarregamento,
+  justificativa,
+  operador,
+  user,
+  t,
+}) {
+  const list = normalizeBookings(bookings);
+  const ids = list.map((row) => row.id).filter(Boolean);
+  if (ids.length === 0) throw new Error('Agendamento inválido.');
+
+  const notConcluido = list.find((row) => row.status !== 'concluido');
+  if (notConcluido) {
+    throw new Error(
+      t?.('painel.logistica.carregamentos.editNotConcluido') ||
+        'Só é possível editar carregamentos já concluídos.'
+    );
+  }
+
+  const hora = normalizeHoraHHMM(horaCarregamento);
+  if (!hora) {
+    throw new Error(
+      t?.('painel.comercial.agendamentos.errors.horaCarregamento') ||
+        'Informe um horário de carregamento válido.'
+    );
+  }
+
+  const dataIso = String(dataCarregamento || list[0]?.data || todayISO()).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dataIso)) {
+    throw new Error(
+      t?.('painel.comercial.agendamentos.errors.dataCarregamento') ||
+        'Informe uma data de carregamento válida.'
+    );
+  }
+
+  const operadorNome = String(operador?.nome || '').trim();
+  const operadorId = String(operador?.id || '').trim();
+  if (!operadorNome) {
+    throw new Error(
+      t?.('painel.comercial.agendamentos.concluir.operadorRequired') ||
+        'Selecione o operador responsável pelo carregamento.'
+    );
+  }
+
+  const dataAgendada = String(list[0]?.data || '').slice(0, 10);
+  const atrasado = isCarregamentoAtrasado({
+    horarioAgendado: list[0]?.horario,
+    horaCarregamento: hora,
+    dataAgendada,
+    dataCarregamento: dataIso,
+  });
+
+  let justificativaResponsavel = null;
+  let justificativaMotivo = null;
+  if (atrasado) {
+    const responsavel = String(justificativa?.responsavel || '').trim();
+    const motivo = normalizeMotivoAtraso(justificativa?.motivo);
+    const responsavelOk = JUSTIFICATIVA_ATRASO_RESPONSAVEIS.some((o) => o.value === responsavel);
+    if (!responsavelOk || !motivo) {
+      throw new Error(
+        t?.('painel.comercial.agendamentos.justificativa.required') ||
+          'Informe a justificativa do atraso.'
+      );
+    }
+    justificativaResponsavel = responsavel;
+    justificativaMotivo = motivo;
+  }
+
+  const patch = {
+    hora_carregamento: hora,
+    data_carregamento: dataIso,
+    operador_conclusao_id: operadorId || toUserIdText(user?.id),
+    operador_conclusao_nome: operadorNome,
+    justificativa_atraso_responsavel: justificativaResponsavel,
+    justificativa_atraso_motivo: justificativaMotivo,
+  };
+  await Promise.all(ids.map((id) => entities.agendamentosCarregamento.update(id, patch)));
+  return patch;
+}
+
 export async function submitCarregamentoChecklist({ bookings, respostas, user, t }) {
   // Aceita payload v2 ({ version, items }) ou array legado
   const payload =

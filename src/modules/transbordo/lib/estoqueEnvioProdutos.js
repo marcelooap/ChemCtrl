@@ -6,7 +6,11 @@ import {
   normalizeUnidadeEntrada,
   somaLocaisEstoque,
 } from "@transbordo/lib/estoqueSaldo";
-import { parseDensidade, roundQuantidade } from "@transbordo/lib/format";
+import {
+  parseDensidade,
+  roundQuantidade,
+  roundVolume,
+} from "@transbordo/lib/format";
 import { asLoteList } from "@transbordo/lib/lotesList";
 import {
   entradaByIdMap,
@@ -20,6 +24,56 @@ function normNome(value) {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
+}
+
+/**
+ * Ajuste pontual Estoque Envio — SISBRAX ACE 75 (01023175).
+ * Lote 261104-295: L→kg arredonda 1 kg a menos (63.459 → 63.460).
+ * Só aplica enquanto o consolidado ainda fecha em 63.459 kg; some sozinho
+ * quando o saldo mudar. Remover quando o lote sair do estoque.
+ */
+const ACE75_ENVIO_CODIGOS = new Set(["01023175", "1023175"]);
+const ACE75_ENVIO_SALDO_SUB = 63459;
+const ACE75_ENVIO_SALDO_ALVO = 63460;
+
+function isAce75EstoqueEnvioProduto(row) {
+  const codigoRaw = String(row?.codigo || "").trim();
+  const codigoNorm = codigoRaw.replace(/^0+/, "") || codigoRaw;
+  if (
+    ACE75_ENVIO_CODIGOS.has(codigoRaw) ||
+    ACE75_ENVIO_CODIGOS.has(codigoNorm)
+  ) {
+    return true;
+  }
+  const produto = normNome(row?.produto);
+  return (
+    produto.includes("sisbrax ace 75") && !produto.includes("sisbrax ace in")
+  );
+}
+
+/**
+ * Corrige +1 kg no consolidado de ACE 75 quando o saldo ainda é 63.459 kg.
+ * Afeta tela e PDF (mesma linha de breakdown).
+ */
+export function applyAce75EstoqueEnvioAjuste(row) {
+  if (!row || !isAce75EstoqueEnvioProduto(row)) return row;
+
+  const saldo = Number(row.saldo) || 0;
+  if (Math.round(saldo) !== ACE75_ENVIO_SALDO_SUB) return row;
+
+  const delta = ACE75_ENVIO_SALDO_ALVO - ACE75_ENVIO_SALDO_SUB;
+  const saldoTanka = Number(row.saldoTanka) || 0;
+  const saldoFinal = Number(row.saldoFinal ?? row.saldo) || 0;
+
+  return {
+    ...row,
+    saldo: roundVolume(saldo + delta),
+    saldoTanka:
+      Math.round(saldoTanka) === ACE75_ENVIO_SALDO_SUB
+        ? roundVolume(saldoTanka + delta)
+        : roundVolume(saldoTanka),
+    saldoFinal: roundVolume(saldoFinal + delta),
+  };
 }
 
 function clientePorNome(clientes, nome) {

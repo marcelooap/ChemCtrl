@@ -11,6 +11,8 @@ import { useToast } from '@shared/components/ui/use-toast';
 import { ServerPaginationBar } from '@shared/components/ServerPaginationBar';
 import { DEFAULT_PAGE_SIZE, LIST_PROJECTIONS } from '@shared/lib/pagination';
 import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
+import { useInternalAuth } from '@/lib/InternalAuthContext';
+import { isAdminUser } from '@industrializacao/lib/permissions';
 import { loadTransbordoWorkspaceLists } from '@transbordo/services/transbordoWorkspace';
 import {
   Dialog,
@@ -36,6 +38,8 @@ import {
   SelectValue,
 } from '@shared/components/ui/select';
 import SaidaViewDialog from '@transbordo/components/saida/SaidaViewDialog';
+import AgendamentoConcluirCarregamentoModal from '@painel/components/comercial/AgendamentoConcluirCarregamentoModal';
+import AgendamentoJustificativaAtrasoModal from '@painel/components/comercial/AgendamentoJustificativaAtrasoModal';
 import PontualidadeStatsCard, {
   computePontualidadeStats,
 } from '@painel/components/logistica/PontualidadeStatsCard';
@@ -44,7 +48,9 @@ import AtrasoResponsavelStatsCard, {
 } from '@painel/components/logistica/AtrasoResponsavelStatsCard';
 import {
   ENCAIXE_HORARIO,
+  atualizarDadosCarregamento,
   formatDateBR,
+  getStatusPontualidade,
   groupCarregamentosConcluidos,
   listAgendamentosConcluidos,
   normalizeBookings,
@@ -111,7 +117,9 @@ function defaultConcluidosRange() {
 export default function LogisticaCarregamentos() {
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
+  const { user } = useInternalAuth();
   const [searchParams] = useSearchParams();
+  const canEditCarregamento = isAdminUser(user);
 
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState([]);
@@ -139,6 +147,8 @@ export default function LogisticaCarregamentos() {
   const [revertTarget, setRevertTarget] = useState(null);
   const [reverting, setReverting] = useState(false);
   const [statsMonth, setStatsMonth] = useState(currentMonthKey);
+  const [editBookings, setEditBookings] = useState(null);
+  const [editJustificativaState, setEditJustificativaState] = useState(null);
 
   useEffect(() => {
     const fromQuery =
@@ -335,6 +345,116 @@ export default function LogisticaCarregamentos() {
       return;
     }
     setViewPicker(list);
+  };
+
+  const resolveEditBookings = useCallback(
+    (booking) => {
+      if (!booking?.id) return normalizeBookings(booking);
+      const group = rows.find((row) =>
+        normalizeBookings(row.bookings).some((b) => String(b.id) === String(booking.id))
+      );
+      return normalizeBookings(group?.bookings || booking);
+    },
+    [rows]
+  );
+
+  const applyEditPatchToState = useCallback((bookings, patch) => {
+    const ids = new Set(
+      normalizeBookings(bookings)
+        .map((b) => String(b.id))
+        .filter(Boolean)
+    );
+    if (ids.size === 0) return;
+
+    setViewAgendamento((prev) =>
+      prev && ids.has(String(prev.id)) ? { ...prev, ...patch } : prev
+    );
+    setRows((prev) =>
+      prev.map((row) => {
+        const list = normalizeBookings(row.bookings);
+        if (!list.some((b) => ids.has(String(b.id)))) return row;
+        const nextBookings = list.map((b) =>
+          ids.has(String(b.id)) ? { ...b, ...patch } : b
+        );
+        const first = nextBookings[0] || row;
+        const dataCarregamento =
+          (first.data_carregamento && String(first.data_carregamento).slice(0, 10)) ||
+          row.data_carregamento;
+        return {
+          ...row,
+          bookings: nextBookings,
+          hora_carregamento: first.hora_carregamento,
+          data_carregamento: dataCarregamento,
+          operador_nome:
+            first.operador_conclusao_nome || first.usuario_nome || row.operador_nome,
+          pontualidade: getStatusPontualidade(
+            first.horario || row.horario,
+            first.hora_carregamento,
+            {
+              dataAgendada: String(first.data || row.data || '').slice(0, 10),
+              dataCarregamento,
+            }
+          ),
+        };
+      })
+    );
+  }, []);
+
+  const handleEditCarregamento = useCallback(
+    (booking) => {
+      if (!canEditCarregamento) return;
+      const list = resolveEditBookings(booking);
+      if (list.length === 0) return;
+      setEditJustificativaState(null);
+      setEditBookings(list);
+    },
+    [canEditCarregamento, resolveEditBookings]
+  );
+
+  const handleSaveEditCarregamento = async ({
+    horaCarregamento,
+    dataCarregamento,
+    justificativa,
+    operador,
+  }) => {
+    const list = normalizeBookings(
+      editJustificativaState?.bookings || editBookings
+    );
+    if (list.length === 0) return;
+    const patch = await atualizarDadosCarregamento({
+      bookings: list,
+      horaCarregamento,
+      dataCarregamento,
+      justificativa,
+      operador: operador || editJustificativaState?.operador || null,
+      user,
+      t,
+    });
+    applyEditPatchToState(list, patch);
+    setEditJustificativaState(null);
+    setEditBookings(null);
+    toast({ title: t('painel.logistica.carregamentos.editSuccess') });
+    await loadData({ silent: true });
+  };
+
+  const handleEditNeedsJustificativa = ({
+    horaCarregamento,
+    dataCarregamento,
+    operador,
+  }) => {
+    const list = normalizeBookings(editBookings);
+    if (list.length === 0) return;
+    const first = list[0];
+    setEditJustificativaState({
+      bookings: list,
+      horaCarregamento,
+      dataCarregamento,
+      operador,
+      justificativa: {
+        responsavel: first?.justificativa_atraso_responsavel || '',
+        motivo: first?.justificativa_atraso_motivo || '',
+      },
+    });
   };
 
   const handleRevert = async () => {
@@ -689,6 +809,8 @@ export default function LogisticaCarregamentos() {
         showPrintEtiqueta={false}
         showRelatorioSaida={false}
         agendamento={viewAgendamento}
+        canEditCarregamento={canEditCarregamento}
+        onEditCarregamento={handleEditCarregamento}
         onClose={() => {
           setViewSaida(null);
           setViewAgendamento(null);
@@ -704,6 +826,27 @@ export default function LogisticaCarregamentos() {
           );
         }}
       />
+
+      {canEditCarregamento ? (
+        <>
+          <AgendamentoConcluirCarregamentoModal
+            open={!!editBookings}
+            bookings={editBookings}
+            mode="edit"
+            onClose={() => setEditBookings(null)}
+            onConfirm={handleSaveEditCarregamento}
+            onNeedsJustificativa={handleEditNeedsJustificativa}
+          />
+          <AgendamentoJustificativaAtrasoModal
+            open={!!editJustificativaState}
+            bookings={editJustificativaState?.bookings}
+            pendingPayload={editJustificativaState}
+            mode="edit"
+            onClose={() => setEditJustificativaState(null)}
+            onConfirm={handleSaveEditCarregamento}
+          />
+        </>
+      ) : null}
     </div>
   );
 }
