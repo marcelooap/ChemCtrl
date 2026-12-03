@@ -382,8 +382,37 @@ export function sumExcepcionalNoForm(itens, index, chave) {
 }
 
 /**
+ * Quantidades já gravadas na saída em edição (por reserva / por chave sem reserva).
+ * Usado para validar só o delta — add de item não recompete pelo saldo antigo.
+ */
+function qtdsJaGravadasNaSaida(saida) {
+  const porReserva = new Map();
+  const porChaveExc = new Map();
+  for (const item of saida?.itens || []) {
+    if (item?.tipo !== TIPO_EMBALADO || item.reserva_abatida) continue;
+    const qtd = roundQty(
+      item.quantidade_carregada != null && item.quantidade_carregada !== ''
+        ? item.quantidade_carregada
+        : item.quantidade_solicitada
+    );
+    if (qtd <= 0) continue;
+    if (item.reserva_id && item.sem_reserva !== true) {
+      const id = String(item.reserva_id);
+      porReserva.set(id, (porReserva.get(id) || 0) + qtd);
+      continue;
+    }
+    const chave = item.reserva_chave || chaveReservaItem(saida, item);
+    if (!chave) continue;
+    porChaveExc.set(chave, (porChaveExc.get(chave) || 0) + qtd);
+  }
+  return { porReserva, porChaveExc };
+}
+
+/**
  * Valida itens embalados no cliente, antes do RPC.
  * Lança Error com mensagem para o formulário.
+ * Em edição, quantidades já gravadas são preservadas — só o aumento
+ * (ou item novo no mesmo lote) exige saldo disponível.
  */
 export function validarItensEmbalado({
   itens = [],
@@ -393,10 +422,25 @@ export function validarItensEmbalado({
   clienteId,
   clienteNome,
   excludeSaidaId,
+  /** Snapshot dos itens já persistidos (edição) — preferível à lista em cache. */
+  itensAnteriores = null,
+  saidaAnterior = null,
   buildChave,
 }) {
   const acumuladoReserva = new Map();
   const acumuladoExc = new Map();
+  const saidaAtual =
+    saidaAnterior ||
+    (excludeSaidaId
+      ? (saidas || []).find((s) => String(s?.id) === String(excludeSaidaId))
+      : null);
+  const baseline =
+    Array.isArray(itensAnteriores)
+      ? { ...saidaAtual, itens: itensAnteriores }
+      : saidaAtual;
+  const { porReserva: oldReserva, porChaveExc: oldExc } =
+    qtdsJaGravadasNaSaida(baseline);
+  const pendente = !baseline?.id || isSaidaPendenteBaixa(baseline);
 
   itens.forEach((item, index) => {
     if (item?.tipo !== TIPO_EMBALADO || item.reserva_abatida) return;
@@ -420,16 +464,23 @@ export function validarItensEmbalado({
       if (!reserva) {
         throw new Error(`Item ${index + 1}: a reserva selecionada não está mais ativa.`);
       }
-      const usado = acumuladoReserva.get(reserva.id) || 0;
-      const disp =
-        saldoDisponivelReserva(reserva, saidas, [], -1, excludeSaidaId) - usado;
-      if (qtd > disp) {
+      const reservaKey = String(reserva.id);
+      const usado = acumuladoReserva.get(reservaKey) || 0;
+      const payload = usado + qtd;
+      const oldQty = oldReserva.get(reservaKey) || 0;
+      acumuladoReserva.set(reservaKey, payload);
+      if (payload <= oldQty) return;
+
+      const newQty = payload - oldQty;
+      let disp =
+        saldoDisponivelReserva(reserva, saidas, [], -1, excludeSaidaId);
+      if (pendente) disp -= oldQty;
+      if (newQty > disp) {
         const nome = reserva.solicitante || reserva.cliente_nome || 'reserva';
         throw new Error(
-          `Item ${index + 1}: a quantidade solicitada excede o saldo da reserva ${nome} (${formatQtyReserva(Math.max(disp, 0), unidade)}).`
+          `Item ${index + 1}: a quantidade solicitada excede o saldo da reserva ${nome} (${formatQtyReserva(Math.max(disp + (pendente ? oldQty : 0), 0), unidade)}).`
         );
       }
-      acumuladoReserva.set(reserva.id, usado + qtd);
       return;
     }
 
@@ -469,17 +520,25 @@ export function validarItensEmbalado({
       clienteNome,
     });
     const usado = acumuladoExc.get(chave) || 0;
-    const disp = saldoExcepcionalDisponivel({
+    const payload = usado + qtd;
+    const oldQty = oldExc.get(chave) || 0;
+    acumuladoExc.set(chave, payload);
+    if (payload <= oldQty) return;
+
+    const newQty = payload - oldQty;
+    const livre = saldoExcepcionalDisponivel({
       saldoFisico: fisico,
       reservadoAtivo: reservado,
       bloqueioPendente: bloqueio,
-    }) - usado;
-    if (qtd > disp) {
+    });
+    // Pendente: físico ainda “carrega” o saldo da própria saída.
+    // Baixada: físico já líquido — o livre é só a sobra real.
+    const disp = pendente ? livre - oldQty : livre;
+    if (newQty > disp) {
       throw new Error(
-        `Item ${index + 1}: a quantidade solicitada excede o saldo disponível para saída sem reserva (${formatQtyReserva(Math.max(disp, 0), unidade)}).`
+        `Item ${index + 1}: a quantidade solicitada excede o saldo disponível para saída sem reserva (${formatQtyReserva(Math.max(disp + oldQty, 0), unidade)}).`
       );
     }
-    acumuladoExc.set(chave, usado + qtd);
   });
 }
 
@@ -494,7 +553,7 @@ export function isMissingRpcError(error) {
 }
 
 const RPC_SETUP_MESSAGE =
-  'Execute o script 063_t_assert_saida_reservas_cliente_chave.sql no SQL Editor do ChemFlow para garantir o saldo de reservas com usuários simultâneos.';
+  'Execute o script 071_t_assert_saida_reservas_delta_edicao.sql no SQL Editor do ChemFlow para garantir o saldo de reservas com usuários simultâneos.';
 
 async function callRpc(fn, args, { required = false } = {}) {
   if (!isChemFlowConfigured || !chemflowSupabase) {

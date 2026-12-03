@@ -103,6 +103,8 @@ begin
 end;
 $$;
 
+-- Preferir 071_t_assert_saida_reservas_delta_edicao.sql (mesmo corpo).
+-- Mantido aqui para quem reaplicar este script não perder a regra de delta.
 create or replace function t_assert_saida_reservas(
   p_saida_id uuid,
   p_cliente_id uuid,
@@ -121,8 +123,10 @@ declare
   v_fisico numeric;
   v_reservado numeric;
   v_bloqueio numeric;
-  v_ja_baixado numeric;
+  v_old_qty numeric;
   v_payload numeric;
+  v_new_qty numeric;
+  v_pendente boolean;
   v_nome text;
   v_old t_saidas;
 begin
@@ -147,6 +151,15 @@ begin
   v_old := null;
   if p_saida_id is not null then
     select * into v_old from t_saidas where id = p_saida_id for update;
+  end if;
+
+  v_pendente := true;
+  if v_old.id is not null then
+    v_pendente := t_saida_pendente_baixa(
+      v_old.validacao_modulos,
+      v_old.enviado_ao_fiscal,
+      v_old.status
+    );
   end if;
 
   for v_item in select value from jsonb_array_elements(p_itens) loop
@@ -189,12 +202,66 @@ begin
         and coalesce(it->>'tipo', '') = 'embalado'
         and not coalesce((it->>'reserva_abatida')::boolean, false);
 
+      v_old_qty := 0;
+      if v_old.id is not null then
+        select coalesce(round(sum(coalesce(nullif(it->>'quantidade_solicitada', '')::numeric, 0))), 0)
+          into v_old_qty
+        from jsonb_array_elements(coalesce(v_old.itens, '[]'::jsonb)) it
+        where it->>'reserva_id' = v_reserva_id::text
+          and coalesce(it->>'tipo', '') = 'embalado'
+          and not coalesce((it->>'reserva_abatida')::boolean, false)
+          and not coalesce((it->>'sem_reserva')::boolean, false);
+      end if;
+
+      if v_payload <= v_old_qty then
+        continue;
+      end if;
+
+      v_new_qty := v_payload - v_old_qty;
       v_disp := v_disp - t_comprometido_reserva(v_reserva_id, p_saida_id);
-      if v_payload > v_disp then
+      if v_pendente then
+        v_disp := v_disp - v_old_qty;
+      end if;
+      if v_new_qty > v_disp then
         raise exception 'A quantidade solicitada (%) excede o saldo da reserva % (%).',
-          v_payload, v_nome, greatest(v_disp, 0);
+          v_payload, v_nome, greatest(v_disp + case when v_pendente then v_old_qty else 0 end, 0);
       end if;
     else
+      select coalesce(round(sum(coalesce(nullif(it->>'quantidade_solicitada', '')::numeric, 0))), 0)
+        into v_payload
+      from jsonb_array_elements(p_itens) it
+      where coalesce(it->>'tipo', '') = 'embalado'
+        and coalesce(it->>'reserva_chave', '') = v_chave
+        and (
+          coalesce((it->>'sem_reserva')::boolean, false)
+          or coalesce(it->>'reserva_id', '') = ''
+        )
+        and not coalesce((it->>'reserva_abatida')::boolean, false);
+
+      v_old_qty := 0;
+      if v_old.id is not null then
+        select coalesce(round(sum(
+          case
+            when coalesce(it->>'quantidade_carregada', '') <> '' then (it->>'quantidade_carregada')::numeric
+            else coalesce(nullif(it->>'quantidade_solicitada', '')::numeric, 0)
+          end
+        )), 0)
+          into v_old_qty
+        from jsonb_array_elements(coalesce(v_old.itens, '[]'::jsonb)) it
+        where coalesce(it->>'tipo', '') = 'embalado'
+          and coalesce(it->>'reserva_chave', '') = v_chave
+          and (
+            coalesce((it->>'sem_reserva')::boolean, false)
+            or coalesce(it->>'reserva_id', '') = ''
+          )
+          and not coalesce((it->>'reserva_abatida')::boolean, false);
+      end if;
+
+      if v_payload <= v_old_qty then
+        continue;
+      end if;
+
+      v_new_qty := v_payload - v_old_qty;
       v_fisico := t_fisico_embalado_por_chave(
         v_chave,
         v_item->>'produto_codigo',
@@ -205,36 +272,16 @@ begin
       );
       v_reservado := t_reservas_ativas_chave(v_chave);
       v_bloqueio := t_bloqueio_pendente_chave(v_chave, p_saida_id);
-      v_ja_baixado := 0;
 
-      if v_old.id is not null
-         and not t_saida_pendente_baixa(v_old.validacao_modulos, v_old.enviado_ao_fiscal, v_old.status) then
-        select coalesce(sum(
-          case
-            when coalesce(it->>'quantidade_carregada', '') <> '' then (it->>'quantidade_carregada')::numeric
-            else coalesce(nullif(it->>'quantidade_solicitada', '')::numeric, 0)
-          end
-        ), 0)
-          into v_ja_baixado
-        from jsonb_array_elements(coalesce(v_old.itens, '[]'::jsonb)) it
-        where coalesce(it->>'tipo', '') = 'embalado'
-          and coalesce(it->>'reserva_chave', '') = v_chave;
+      if v_pendente then
+        v_disp := v_fisico - v_reservado - v_bloqueio - v_old_qty;
+      else
+        v_disp := v_fisico - v_reservado - v_bloqueio;
       end if;
 
-      select coalesce(round(sum(coalesce(nullif(it->>'quantidade_solicitada', '')::numeric, 0))), 0)
-        into v_payload
-      from jsonb_array_elements(p_itens) it
-      where coalesce(it->>'tipo', '') = 'embalado'
-        and coalesce(it->>'reserva_chave', '') = v_chave
-        and (
-          coalesce((it->>'sem_reserva')::boolean, false)
-          or coalesce(it->>'reserva_id', '') = ''
-        );
-
-      v_disp := v_fisico + coalesce(v_ja_baixado, 0) - v_reservado - v_bloqueio;
-      if v_payload > v_disp then
+      if v_new_qty > v_disp then
         raise exception 'A quantidade solicitada (%) excede o saldo disponível para saída sem reserva (%).',
-          v_payload, greatest(round(v_disp), 0);
+          v_payload, greatest(round(v_disp + v_old_qty), 0);
       end if;
     end if;
   end loop;

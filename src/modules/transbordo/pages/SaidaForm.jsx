@@ -955,46 +955,47 @@ export default function SaidaForm({
         return Boolean(original && itemFoiBaixado(original, editingSaida));
       };
 
-      if (isFiscal) {
-        (editingSaida.itens || []).forEach((item) => {
-          if (!itemFoiBaixado(item, editingSaida)) return;
-          if (item.tipo === TIPO_EMBALADO && item.entrada_id) {
-            if (
-              Array.isArray(item.estoque_alocacoes) &&
-              item.estoque_alocacoes.length > 0
-            ) {
-              item.estoque_alocacoes.forEach((aloc) => {
-                if (!aloc?.entrada_id) return;
-                entradaSaldos[aloc.entrada_id] =
-                  (entradaSaldos[aloc.entrada_id] || 0) +
-                  (Number(aloc.quantidade) || 0);
-              });
-            } else {
-              entradaSaldos[item.entrada_id] =
-                (entradaSaldos[item.entrada_id] || 0) +
-                (item.quantidade_solicitada || 0);
-            }
-          } else if (item.tipo === TIPO_CONVENCIONAL && item.vasilhame_id) {
-            vasilhameVolumes[item.vasilhame_id] =
-              (vasilhameVolumes[item.vasilhame_id] || 0) +
-              (item.volume_solicitado || 0);
-          } else if (item.tipo === TIPO_IND_VASILHAME && item.container_id) {
-            containerVolumes[item.container_id] =
-              (containerVolumes[item.container_id] || 0) +
-              (item.volume_solicitado || 0);
-            affectedContainers.add(item.container_id);
-          } else if (
-            item.tipo === TIPO_IND_RETORNO_MP &&
-            item.stock_id &&
-            !item.movement_id
+      // Devolve ao saldo de trabalho o que esta saída já consumiu, para
+      // realocar os mesmos itens sem exigir estoque “extra”. Cobre saída
+      // validada e item ainda baixado após desvalidação parcial.
+      (editingSaida?.itens || []).forEach((item) => {
+        if (!itemFoiBaixado(item, editingSaida)) return;
+        if (item.tipo === TIPO_EMBALADO && item.entrada_id) {
+          if (
+            Array.isArray(item.estoque_alocacoes) &&
+            item.estoque_alocacoes.length > 0
           ) {
-            stockSaldos[item.stock_id] =
-              (stockSaldos[item.stock_id] || 0) +
+            item.estoque_alocacoes.forEach((aloc) => {
+              if (!aloc?.entrada_id) return;
+              entradaSaldos[aloc.entrada_id] =
+                (entradaSaldos[aloc.entrada_id] || 0) +
+                (Number(aloc.quantidade) || 0);
+            });
+          } else {
+            entradaSaldos[item.entrada_id] =
+              (entradaSaldos[item.entrada_id] || 0) +
               (item.quantidade_solicitada || 0);
-            affectedStocks.add(item.stock_id);
           }
-        });
-      }
+        } else if (item.tipo === TIPO_CONVENCIONAL && item.vasilhame_id) {
+          vasilhameVolumes[item.vasilhame_id] =
+            (vasilhameVolumes[item.vasilhame_id] || 0) +
+            (item.volume_solicitado || 0);
+        } else if (item.tipo === TIPO_IND_VASILHAME && item.container_id) {
+          containerVolumes[item.container_id] =
+            (containerVolumes[item.container_id] || 0) +
+            (item.volume_solicitado || 0);
+          affectedContainers.add(item.container_id);
+        } else if (
+          item.tipo === TIPO_IND_RETORNO_MP &&
+          item.stock_id &&
+          !item.movement_id
+        ) {
+          stockSaldos[item.stock_id] =
+            (stockSaldos[item.stock_id] || 0) +
+            (item.quantidade_solicitada || 0);
+          affectedStocks.add(item.stock_id);
+        }
+      });
 
       // Mantém linhas em branco adicionadas no formulário (placeholders
       // "Aguardando Informações") na mesma ordem — só aloca estoque nas preenchidas.
@@ -1266,6 +1267,8 @@ export default function SaidaForm({
         clienteId: clienteIdSalvo,
         clienteNome: clienteNomeSalvo,
         excludeSaidaId: editingSaida?.id || null,
+        saidaAnterior: editingSaida || null,
+        itensAnteriores: editingSaida?.itens || null,
         buildChave: buildReservaChave,
       });
 
@@ -1278,7 +1281,7 @@ export default function SaidaForm({
         createdSaida = salvo.data;
       } else if (itensPersistidos.some((item) => item.tipo === TIPO_EMBALADO)) {
         throw new Error(
-          "Execute o script 063_t_assert_saida_reservas_cliente_chave.sql no SQL Editor do ChemFlow para gravar a saída com controle de reserva."
+          "Execute o script 071_t_assert_saida_reservas_delta_edicao.sql no SQL Editor do ChemFlow para gravar a saída com controle de reserva."
         );
       } else if (editingSaida) {
         await entities.saidas.update(editingSaida.id, data);
