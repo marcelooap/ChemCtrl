@@ -28,6 +28,31 @@ function asPayload(value) {
   return typeof value === "object" ? value : null;
 }
 
+/** Normaliza lote para comparação (ex.: "0591 / 26E" ≡ "0591/26E"). */
+export function normalizeLoteKey(lote) {
+  return String(lote || "")
+    .trim()
+    .replace(/\s*\/\s*/g, "/")
+    .replace(/\s+/g, " ")
+    .toUpperCase();
+}
+
+function notaFiscalFromValidacao(row) {
+  const payload = asPayload(row?.entrada_payload);
+  return String(
+    payload?.nota_fiscal ||
+      payload?.lotes?.[0]?.nota_fiscal ||
+      row?.nota_fiscal ||
+      ""
+  ).trim();
+}
+
+function notaFiscalFromEntrada(entrada) {
+  return String(
+    entrada?.nota_fiscal || entrada?.lotes?.[0]?.nota_fiscal || ""
+  ).trim();
+}
+
 export function parseTankEntries(value) {
   if (Array.isArray(value)) return value;
   if (typeof value === "string") {
@@ -112,12 +137,29 @@ export function pickValidacaoRowForEntrada(entrada, rows = [], mpIds = []) {
     if (byMp) return byMp;
   }
 
+  const nf = notaFiscalFromEntrada(entrada);
+  if (nf) {
+    const byNf = list.filter((row) => notaFiscalFromValidacao(row) === nf);
+    if (byNf.length === 1) return byNf[0];
+  }
+
+  const loteKey = normalizeLoteKey(
+    entrada?.lote || entrada?.lotes?.[0]?.lote || ""
+  );
+  const byLoteNorm =
+    loteKey.length > 0
+      ? list.filter((row) => normalizeLoteKey(row?.lote) === loteKey)
+      : list;
+
   if (qty > 0) {
-    const byQty = list.filter(
+    const pool = byLoteNorm.length > 0 ? byLoteNorm : list;
+    const byQty = pool.filter(
       (row) => Math.abs(validacaoQuantidade(row) - qty) < 1
     );
     if (byQty.length === 1) return byQty[0];
   }
+
+  if (byLoteNorm.length === 1) return byLoteNorm[0];
 
   const byProdCliente = list.filter(
     (row) =>

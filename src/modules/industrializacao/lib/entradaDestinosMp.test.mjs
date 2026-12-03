@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   destinosFromTankEntries,
+  normalizeLoteKey,
   pickValidacaoRowForEntrada,
 } from "./entradaDestinosMp.js";
 
@@ -124,5 +125,43 @@ describe("pickValidacaoRowForEntrada", () => {
       ),
       null
     );
+  });
+
+  it("casa lote com espaços (0591 / 26E ≡ 0591/26E) via NF ou quantidade", () => {
+    assert.equal(normalizeLoteKey("0591 / 26E"), "0591/26E");
+    const entrada = {
+      id: "ent-752",
+      id_entrada: "E752",
+      produto_codigo: "1023021",
+      cliente_nome: "VIBRA ENERGIA",
+      lote: "0591/26E",
+      nota_fiscal: "159373",
+      quantidade: 33230,
+    };
+    const rows = [
+      {
+        id: "val-other",
+        entrada_id: null,
+        lote: "0591/26E",
+        produto_codigo: "1023021",
+        cliente_nome: "VIBRA ENERGIA",
+        quantidade: 33390,
+        entrada_payload: { nota_fiscal: "159319", granel_ticket: "02992" },
+      },
+      {
+        id: "val-752",
+        entrada_id: null,
+        lote: "0591 / 26E",
+        produto_codigo: "1023021",
+        cliente_nome: "VIBRA ENERGIA",
+        quantidade: 33230,
+        entrada_payload: {
+          nota_fiscal: "159373",
+          granel_ticket: "03010",
+          granel_peso_liquido: 33100,
+        },
+      },
+    ];
+    assert.equal(pickValidacaoRowForEntrada(entrada, rows)?.id, "val-752");
   });
 });

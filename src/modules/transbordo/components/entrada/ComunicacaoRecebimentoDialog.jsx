@@ -211,6 +211,7 @@ export default function ComunicacaoRecebimentoDialog({
               <table className="w-full border border-border rounded overflow-hidden">
                 <thead>
                   <tr>
+                    <th className={thClass}>Ticket</th>
                     <th className={thClass}>Peso Bruto (kg)</th>
                     <th className={thClass}>Peso Líquido (kg)</th>
                     <th className={thClass}>Tara (kg)</th>
@@ -222,6 +223,7 @@ export default function ComunicacaoRecebimentoDialog({
                 </thead>
                 <tbody>
                   <tr>
+                    <td className={tdClass}>{pesagem.ticket}</td>
                     <td className={`${tdClass} tabular-nums`}>{pesagem.pesoBruto}</td>
                     <td
                       className={`${tdClass} tabular-nums ${

@@ -630,6 +630,7 @@ export async function efetivarValidacaoIndustrializacao({ id, validadoPor = null
 
     let persisted = null;
     try {
+      const pesagem = granelPesagemFields(granel);
       persisted = await persistOperacaoFromValidacao({
         tipo: locked.tipo,
         granelPayload: granel
@@ -639,11 +640,16 @@ export async function efetivarValidacaoIndustrializacao({ id, validadoPor = null
         existingMpRows: mpRows,
       });
       // Estoque unificado: MP já é a entrada — não cria espelho nem relinka.
+      // createEntradaFromMpRows ainda espelha a pesagem granel no recebimento.
+      const mpComPesagem = pesagem
+        ? mpRows.map((row) => ({ ...row, ...pesagem }))
+        : mpRows;
       if (persisted?.entradaId) {
-        await linkExistingEntradaToMp(persisted.entradaId, mpRows);
-      } else {
-        await createEntradaFromMpRows(mpRows);
+        await linkExistingEntradaToMp(persisted.entradaId, mpComPesagem);
       }
+      await createEntradaFromMpRows(mpComPesagem, {
+        entradaIdHint: persisted?.entradaId || null,
+      });
 
       // Atualiza Containers Ind — soma se mesmo produto; substitui se produto diferente.
       await applyTankagemDestinosToIndContainers(

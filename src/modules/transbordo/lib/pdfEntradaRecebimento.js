@@ -83,16 +83,21 @@ export async function buildEntradaRecebimentoPdfDoc(input = {}) {
   if (view.pesagem) {
     const p = view.pesagem;
     y = drawSectionTitle(doc, y, "Pesagem");
-    const pesHeaders = ["Peso Bruto (kg)", "Peso Líquido (kg)", "Tara (kg)"];
-    const pesWidths = [38, 38, 38];
-    const pesRow = [p.pesoBruto, p.pesoLiquido, p.tara];
+    const pesHeaders = [
+      "Ticket",
+      "Peso Bruto (kg)",
+      "Peso Líquido (kg)",
+      "Tara (kg)",
+    ];
+    const pesWidths = [28, 34, 34, 30];
+    const pesRow = [p.ticket || "—", p.pesoBruto, p.pesoLiquido, p.tara];
     if (p.showDiferencaCol) {
       pesHeaders.push("Diferença");
-      pesWidths.push(38);
+      pesWidths.push(30);
       pesRow.push(p.diferenca);
     }
     pesHeaders.push("Margem");
-    pesWidths.push(38);
+    pesWidths.push(34);
     pesRow.push(p.margem);
 
     y = drawSoftTable(doc, y, {

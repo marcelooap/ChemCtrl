@@ -433,6 +433,9 @@ export function buildEntradaRecebimentoViewModel({
     })),
     pesagem: hasPesagem
       ? {
+          ticket: entrada.granel_ticket
+            ? String(entrada.granel_ticket).trim()
+            : "—",
           pesoBruto: formatMass(entrada.granel_peso_bruto, { empty: "-" }),
           pesoLiquido: formatMass(entrada.granel_peso_liquido, { empty: "-" }),
           tara: diferenca == null ? "-" : formatMass(diferenca, { empty: "-" }),
