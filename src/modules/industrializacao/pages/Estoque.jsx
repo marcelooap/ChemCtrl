@@ -62,6 +62,19 @@ const DEST_COLORS = {
   'Retorno de MP Não Aplicada': 'bg-yellow-100 text-yellow-800 dark:bg-yellow-950/40 dark:text-yellow-300',
 };
 
+function mpProductFilterKey(row) {
+  const code = String(row?.mp_code ?? '').trim();
+  const name = String(row?.mp_name ?? '').trim();
+  return code || name;
+}
+
+function mpProductFilterLabel(row) {
+  const code = String(row?.mp_code ?? '').trim();
+  const name = String(row?.mp_name ?? '').trim();
+  if (code && name) return `${code} — ${name}`;
+  return code || name;
+}
+
 export default function Estoque() {
   const { t, i18n } = useTranslation();
   const { user, isReadOnly } = useOutletContext();
@@ -88,6 +101,7 @@ export default function Estoque() {
   const [stockFilter, setStockFilter] = useState('todas');
   const [typeFilter, setTypeFilter] = useState('todos');
   const [clientFilter, setClientFilter] = useState('todos');
+  const [productFilter, setProductFilter] = useState('todos');
   const [showForm, setShowForm] = useState(false);
   const [showView, setShowView] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -169,6 +183,20 @@ export default function Estoque() {
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }, [items, movements]);
 
+  const productOptions = useMemo(() => {
+    const byKey = new Map();
+    const addRow = (row) => {
+      const key = mpProductFilterKey(row);
+      if (!key) return;
+      if (!byKey.has(key)) byKey.set(key, mpProductFilterLabel(row));
+    };
+    items.forEach(addRow);
+    movements.forEach(addRow);
+    return Array.from(byKey.entries())
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+  }, [items, movements]);
+
   const filtered = useMemo(() => {
     const q = debouncedSearch.toLowerCase();
     return items
@@ -177,10 +205,12 @@ export default function Estoque() {
         const hasStock = (i.current_stock || 0) > 0;
         const matchesFilter = stockFilter === 'todas' || (stockFilter === 'com_saldo' && hasStock) || (stockFilter === 'sem_saldo' && !hasStock);
         const matchesClient = clientFilter === 'todos' || (i.client || '') === clientFilter;
-        return matchesSearch && matchesFilter && matchesClient;
+        const matchesProduct =
+          productFilter === 'todos' || mpProductFilterKey(i) === productFilter;
+        return matchesSearch && matchesFilter && matchesClient && matchesProduct;
       })
       .sort(compareMpEntryIdDesc);
-  }, [items, debouncedSearch, stockFilter, clientFilter]);
+  }, [items, debouncedSearch, stockFilter, clientFilter, productFilter]);
 
   const filteredMovements = useMemo(() => {
     const q = debouncedSearch.toLowerCase();
@@ -189,9 +219,11 @@ export default function Estoque() {
         .some((v) => (v || '').toLowerCase().includes(q));
       const matchesClient = clientFilter === 'todos' || (m.client || '') === clientFilter;
       const matchesType = typeFilter === 'todos' || m.destination === typeFilter;
-      return matchesSearch && matchesClient && matchesType;
+      const matchesProduct =
+        productFilter === 'todos' || mpProductFilterKey(m) === productFilter;
+      return matchesSearch && matchesClient && matchesType && matchesProduct;
     });
-  }, [movements, debouncedSearch, clientFilter, typeFilter]);
+  }, [movements, debouncedSearch, clientFilter, typeFilter, productFilter]);
 
   const totalQty = filtered.reduce((s, i) => s + (i.current_stock || 0), 0);
   const totalCost = filtered.reduce((s, i) => s + (i.current_stock || 0) * (i.unit_price || 0), 0);
@@ -648,6 +680,19 @@ export default function Estoque() {
               </SelectContent>
             </Select>
           )}
+          <Select value={productFilter} onValueChange={setProductFilter}>
+            <SelectTrigger className="w-56">
+              <SelectValue placeholder={t('rawMaterialStock.filters.product')} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="todos">{t('rawMaterialStock.filters.allProducts')}</SelectItem>
+              {productOptions.map((p) => (
+                <SelectItem key={p.value} value={p.value}>
+                  {p.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Select value={clientFilter} onValueChange={setClientFilter}>
             <SelectTrigger className="w-48"><SelectValue placeholder={t('common.client')} /></SelectTrigger>
             <SelectContent>

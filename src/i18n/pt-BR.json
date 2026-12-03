@@ -4148,6 +4148,8 @@
       "all": "Todas",
       "withBalance": "Com saldo",
       "withoutBalance": "Sem saldo",
+      "product": "Produto",
+      "allProducts": "Todos os produtos",
       "allClients": "Todos os clientes",
       "allTypes": "Todos os tipos"
     },

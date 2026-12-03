@@ -4228,6 +4228,8 @@
       "all": "All",
       "withBalance": "With balance",
       "withoutBalance": "No balance",
+      "product": "Product",
+      "allProducts": "All products",
       "allClients": "All clients",
       "allTypes": "All types"
     },

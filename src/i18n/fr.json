@@ -3556,6 +3556,8 @@
       "all": "Toutes",
       "withBalance": "Avec solde",
       "withoutBalance": "Sans solde",
+      "product": "Produit",
+      "allProducts": "Tous les produits",
       "allClients": "Tous les clients",
       "allTypes": "Tous les types"
     },
