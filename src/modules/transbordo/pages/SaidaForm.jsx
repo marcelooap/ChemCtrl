@@ -88,6 +88,7 @@ import {
 } from "@painel/lib/saidaClientes";
 import {
   computeEstoqueSaldo,
+  createEstoqueSaldoContext,
   hydrateEstoqueFiscal,
 } from "@transbordo/lib/estoqueSaldo";
 import { resolveTipoRecebimentoEstoque } from "@transbordo/lib/tipoRecebimento";
@@ -286,8 +287,15 @@ export default function SaidaForm({
       });
     };
 
-    const hydrateEstoqueRows = (ents, transList, saics, vascs) =>
-      (ents || []).map((e) => {
+    const hydrateEstoqueRows = (ents, transList, saics, vascs) => {
+      const saldoCtx = createEstoqueSaldoContext(
+        transList || [],
+        saics || [],
+        vascs || [],
+        [],
+        ents || []
+      );
+      return (ents || []).map((e) => {
         const hydrated = hydrateEstoqueFiscal(e);
         const isEmbalado =
           resolveTipoRecebimentoEstoque(hydrated) === "embalado";
@@ -298,10 +306,12 @@ export default function SaidaForm({
             hydrated,
             transList || [],
             saics || [],
-            vascs || []
+            vascs || [],
+            saldoCtx
           ),
         };
       });
+    };
 
     const load = async () => {
       try {
@@ -350,7 +360,9 @@ export default function SaidaForm({
           await Promise.all([
             loadTransbordoWorkspaceLists(),
             entities.clientes.list().catch(() => []),
-            entities.materialReservas.list("-created_at").catch(() => []),
+            entities.materialReservas
+              .filter({ status: "ativa" })
+              .catch(() => []),
             listHistoricoTanquePendentes().catch(() => []),
           ]);
         if (cancelled) return;
@@ -366,6 +378,8 @@ export default function SaidaForm({
         setReservas(reservasList || []);
         setHistoricoPendentes(historicoList || []);
         setClientes(uniqueClientesByNome(cliens));
+        // Formulário liberado sem esperar Industrialização (containers/stocks).
+        if (!cancelled) setLoading(false);
 
         if (loadIndData) {
           try {

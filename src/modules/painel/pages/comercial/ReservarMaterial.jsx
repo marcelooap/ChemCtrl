@@ -17,6 +17,11 @@ import {
 import { listAllAjustesManuais } from '@transbordo/lib/estoqueAjusteManual';
 import { isEstoqueEmbalagemUnitaria } from '@transbordo/lib/transbordoEmbalado';
 import { resolveTipoRecebimentoEstoque } from '@transbordo/lib/tipoRecebimento';
+import {
+  invalidateTransbordoWorkspaceCache,
+  loadTransbordoWorkspaceLists,
+  peekTransbordoWorkspaceLists,
+} from '@transbordo/services/transbordoWorkspace';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
 import { Can } from '@industrializacao/lib/rbac/Can';
 import ReservaEditModal from '@painel/components/comercial/ReservaEditModal';
@@ -38,6 +43,24 @@ import { PAINEL_RT } from '@painel/lib/realtimeSources';
 const TAB_TRIGGER_CLASS =
   'gap-2 px-5 py-2.5 text-sm font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md';
 
+const EMPTY_IND_PACK = {
+  containers: [],
+  recipes: [],
+  productions: [],
+  transfers: [],
+};
+
+/** Cede o frame para a transição de rota pintar antes do cálculo pesado. */
+function yieldToPaint() {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => setTimeout(resolve, 0));
+    } else {
+      setTimeout(resolve, 0);
+    }
+  });
+}
+
 export default function ReservarMaterial() {
   const { t } = useTranslation();
   const { toast } = useToast();
@@ -56,56 +79,15 @@ export default function ReservarMaterial() {
   const [viewRow, setViewRow] = useState(null);
   const [patioScope, setPatioScope] = useState('patio');
   const snapshotRef = useRef({ rows: [], reservas: [] });
+  const loadSeqRef = useRef(0);
 
-  const loadData = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) setLoading(true);
-    try {
-      const settled = await Promise.allSettled([
-        entities.estoque.list('-created_date', { skipTankHydration: true }),
-        entities.transbordos.list(),
-        entities.saidas.list(),
-        entities.vasilhames.list(),
-        entities.clientes.list(),
-        loadIndustrializacaoVasilhames(),
-        entities.materialReservas.list('-created_at'),
-        // Ledger de ajuste manual — mesma fonte da tela de Estoque.
-        listAllAjustesManuais().catch(() => []),
-      ]);
-
-      const valueOf = (index, fallback) =>
-        settled[index].status === 'fulfilled' ? settled[index].value : fallback;
-
-      const failures = settled
-        .map((r, i) => (r.status === 'rejected' ? { i, reason: r.reason } : null))
-        .filter(Boolean);
-      if (failures.length > 0) {
-        const first = failures[0].reason;
-        console.error('[ReservarMaterial] loadData partial:', failures);
-        toast({
-          title: t('painel.comercial.reservarMaterial.loadErrorTitle'),
-          description:
-            first?.message || t('painel.comercial.reservarMaterial.loadErrorDescription'),
-          variant: 'destructive',
-        });
-        // Reload silencioso: preserva snapshot anterior se a fonte crítica falhou.
-        if (silent && failures.some((f) => f.i <= 3)) {
-          return snapshotRef.current;
-        }
-      }
-
-      const ests = valueOf(0, []);
-      const trans = valueOf(1, []);
-      const saics = valueOf(2, []);
-      const vascs = valueOf(3, []);
-      const cliens = valueOf(4, []);
-      const indPack = valueOf(5, {
-        containers: [],
-        recipes: [],
-        productions: [],
-        transfers: [],
-      });
-      const reservasList = valueOf(6, []);
-      const ajustes = valueOf(7, []);
+  const applyWorkspaceView = useCallback(
+    (workspace, cliens, indPack, reservasList, ajustes) => {
+      const ests = workspace?.estoque || [];
+      const trans = workspace?.transbordos || [];
+      const saics = workspace?.saidas || [];
+      const vascs = workspace?.vasilhames || [];
+      const ind = indPack || EMPTY_IND_PACK;
 
       // Sem saldoCtx o ajuste manual é ignorado e o saldo volta ao inicial
       // (ex.: item 323 DESCALEX: Estoque 100 kg vs Reserva 500 − 125 = 375).
@@ -117,7 +99,7 @@ export default function ReservarMaterial() {
         ests
       );
 
-      const estoqueWithSaldo = (ests || [])
+      const estoqueWithSaldo = ests
         .filter(
           (e) =>
             !isEstoqueEmbalagemUnitaria(e) &&
@@ -145,45 +127,146 @@ export default function ReservarMaterial() {
           };
         });
 
-      const aggregated = aggregateEstoqueByLote(estoqueWithSaldo, reservasList || [], saics || []);
+      const aggregated = aggregateEstoqueByLote(
+        estoqueWithSaldo,
+        reservasList || [],
+        saics
+      );
       setRows(aggregated);
       setVasilhameRows(
         buildVasilhameReservaRows({
-          vasilhames: vascs || [],
-          containers: indPack.containers,
+          vasilhames: vascs,
+          containers: ind.containers,
           reservas: reservasList || [],
-          recipes: indPack.recipes,
-          productions: indPack.productions,
-          transfers: indPack.transfers,
+          recipes: ind.recipes,
+          productions: ind.productions,
+          transfers: ind.transfers,
           includeSaidos: true,
-          saidas: saics || [],
-          transbordos: trans || [],
-          estoque: ests || [],
+          saidas: saics,
+          transbordos: trans,
+          estoque: ests,
         })
       );
       setReservas(reservasList || []);
       setClientes(cliens || []);
       snapshotRef.current = { rows: aggregated, reservas: reservasList || [] };
       return snapshotRef.current;
-    } catch (err) {
-      console.error('[ReservarMaterial] loadData:', err);
-      toast({
-        title: t('painel.comercial.reservarMaterial.loadErrorTitle'),
-        description:
-          err?.message || t('painel.comercial.reservarMaterial.loadErrorDescription'),
-        variant: 'destructive',
-      });
-      if (!silent) {
+    },
+    []
+  );
+
+  const loadData = useCallback(
+    async ({ silent = false } = {}) => {
+      const seq = ++loadSeqRef.current;
+      const isCurrent = () => seq === loadSeqRef.current;
+
+      // Reload silencioso (realtime / pós-save): limpa cache para forçar fresco.
+      if (silent) invalidateTransbordoWorkspaceCache();
+
+      const cached = silent ? null : peekTransbordoWorkspaceLists();
+      // Extras críticos (sem Ind): a Ind é pesada e só afeta a aba Vasilhames.
+      const criticalLightPromise = Promise.all([
+        entities.clientes.list().catch(() => []),
+        // Só reservas ativas — removidas só crescem e não entram no cálculo.
+        entities.materialReservas.filter({ status: 'ativa' }).catch(() => []),
+        listAllAjustesManuais().catch(() => []),
+      ]);
+      const indPromise = loadIndustrializacaoVasilhames();
+      const workspacePromise = loadTransbordoWorkspaceLists({ force: true });
+
+      let paintedFromCache = false;
+
+      // Stale-while-revalidate: pinta embalados com o workspace em memória +
+      // extras leves, sem esperar o refetch pesado nem a Industrialização.
+      if (cached && !silent) {
+        try {
+          const [cliens, reservasList, ajustes] = await criticalLightPromise;
+          if (!isCurrent()) return snapshotRef.current;
+          await yieldToPaint();
+          if (!isCurrent()) return snapshotRef.current;
+          applyWorkspaceView(
+            cached,
+            cliens,
+            EMPTY_IND_PACK,
+            reservasList,
+            ajustes
+          );
+          setLoading(false);
+          paintedFromCache = true;
+        } catch (err) {
+          console.warn('[ReservarMaterial] cache paint failed:', err);
+        }
+      } else if (!silent) {
+        setLoading(true);
+      }
+
+      try {
+        // Workspace + extras críticos primeiro — Ind completa a aba Vasilhames depois.
+        const [workspace, criticalLight] = await Promise.all([
+          workspacePromise,
+          criticalLightPromise,
+        ]);
+        if (!isCurrent()) return snapshotRef.current;
+
+        const [cliens, reservasList, ajustes] = criticalLight;
+
+        if (!paintedFromCache || workspace !== cached) {
+          await yieldToPaint();
+          if (!isCurrent()) return snapshotRef.current;
+          applyWorkspaceView(
+            workspace,
+            cliens,
+            EMPTY_IND_PACK,
+            reservasList,
+            ajustes
+          );
+          setLoading(false);
+        }
+
+        const indPack = await indPromise;
+        if (!isCurrent()) return snapshotRef.current;
+        // Só monta a aba Vasilhames — evita recalcular saldo de embalados.
+        const ind = indPack || EMPTY_IND_PACK;
+        setVasilhameRows(
+          buildVasilhameReservaRows({
+            vasilhames: workspace?.vasilhames || [],
+            containers: ind.containers,
+            reservas: reservasList || [],
+            recipes: ind.recipes,
+            productions: ind.productions,
+            transfers: ind.transfers,
+            includeSaidos: true,
+            saidas: workspace?.saidas || [],
+            transbordos: workspace?.transbordos || [],
+            estoque: workspace?.estoque || [],
+          })
+        );
+        setLoading(false);
+        return snapshotRef.current;
+      } catch (err) {
+        console.error('[ReservarMaterial] loadData:', err);
+        if (!silent) {
+          toast({
+            title: t('painel.comercial.reservarMaterial.loadErrorTitle'),
+            description:
+              err?.message ||
+              t('painel.comercial.reservarMaterial.loadErrorDescription'),
+            variant: 'destructive',
+          });
+        }
+        // Reload silencioso: preserva snapshot se a rede falhou.
+        if (silent || paintedFromCache) return snapshotRef.current;
         setRows([]);
         setVasilhameRows([]);
         setReservas([]);
         snapshotRef.current = { rows: [], reservas: [] };
+        return snapshotRef.current;
+      } finally {
+        if (!silent && isCurrent()) setLoading(false);
       }
-      return snapshotRef.current;
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, [t, toast]);
+    },
+    [applyWorkspaceView, t, toast]
+  );
 
   useEffect(() => {
     loadData();

@@ -24,13 +24,11 @@ export default function SolicitacaoSaidaForm() {
   const [confirmAgendarSaida, setConfirmAgendarSaida] = useState(null);
   const [saidaParaAgendar, setSaidaParaAgendar] = useState(null);
   const [skipBusy, setSkipBusy] = useState(false);
-  const [checkingExpedicao, setCheckingExpedicao] = useState(!!id);
 
+  // Verifica expedição em paralelo com o carregamento do formulário —
+  // não bloqueia a abertura da tela.
   useEffect(() => {
-    if (!id) {
-      setCheckingExpedicao(false);
-      return undefined;
-    }
+    if (!id) return undefined;
 
     let cancelled = false;
     (async () => {
@@ -39,12 +37,9 @@ export default function SolicitacaoSaidaForm() {
         if (cancelled) return;
         if (isSaidaExpedida(id, expedidasIds)) {
           navigate(BASE_PATH, { replace: true });
-          return;
         }
       } catch (err) {
         console.error('[Painel] Falha ao verificar expedição da saída:', err);
-      } finally {
-        if (!cancelled) setCheckingExpedicao(false);
       }
     })();
 
@@ -72,8 +67,6 @@ export default function SolicitacaoSaidaForm() {
     // Sem agendamento: data_programada permanece vazia → listas mostram "Aguardando".
     navigate(BASE_PATH);
   };
-
-  if (checkingExpedicao) return null;
 
   return (
     <>
