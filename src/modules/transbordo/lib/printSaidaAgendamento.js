@@ -509,16 +509,13 @@ export async function printSaidaAgendamento(
   const transportadora = transporteField(agendamento?.transportadora);
   const motorista = transporteField(agendamento?.motorista);
   const placa = transporteField(agendamento?.placa);
-  const horaCarregamento = String(agendamento?.hora_carregamento || '').trim();
-  const dataCarregamentoRaw = agendamento?.data_carregamento
-    ? String(agendamento.data_carregamento).slice(0, 10)
-    : '';
-  const dataCarregamento = dataCarregamentoRaw
-    ? formatDate(dataCarregamentoRaw)
-    : '';
-  const carregamentoQuando = [horaCarregamento, dataCarregamento !== '—' ? dataCarregamento : '']
-    .filter(Boolean)
-    .join(' · ') || '—';
+  const horarioRaw = String(agendamento?.horario || '').trim().toLowerCase();
+  const horarioAgendado =
+    !horarioRaw
+      ? '—'
+      : horarioRaw === 'encaixe'
+        ? 'Encaixe'
+        : String(agendamento.horario).trim();
 
   const html = `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -558,11 +555,47 @@ export async function printSaidaAgendamento(
     overflow: visible;
   }
   .sheet-body { flex: 1 0 auto; min-width: 0; overflow: visible; }
+  .header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 10px;
+  }
   h1 {
     font-size: 15px;
-    margin: 0 0 10px;
+    margin: 0;
     line-height: 1.25;
     overflow-wrap: anywhere;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .horario-agendado {
+    flex: 0 0 auto;
+    text-align: right;
+    padding: 6px 12px;
+    border: 2px solid #1d4ed8;
+    border-radius: 6px;
+    background: #eff6ff;
+    min-width: 112px;
+  }
+  .horario-agendado p {
+    margin: 0;
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #1d4ed8;
+  }
+  .horario-agendado strong {
+    display: block;
+    margin-top: 2px;
+    font-size: 22px;
+    line-height: 1.1;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: #1e3a8a;
+    white-space: nowrap;
   }
   .meta { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
   .meta p { margin: 0; font-size: 9px; color: #6b7280; }
@@ -575,7 +608,7 @@ export async function printSaidaAgendamento(
   }
   .transporte {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     margin-bottom: 12px;
     padding: 6px 8px;
@@ -699,7 +732,13 @@ export async function printSaidaAgendamento(
 <body>
   <div class="sheet">
   <div class="sheet-body">
-  <h1>${escapeHtml(title)}</h1>
+  <div class="header">
+    <h1>${escapeHtml(title)}</h1>
+    <div class="horario-agendado">
+      <p>Horário agendado</p>
+      <strong>${escapeHtml(horarioAgendado)}</strong>
+    </div>
+  </div>
   <div class="meta">
     <div><p>Cliente</p><strong>${escapeHtml(saida.cliente_nome || '—')}</strong></div>
     <div><p>Destino</p><strong>${escapeHtml(saida.destino || '—')}</strong></div>
@@ -711,7 +750,6 @@ export async function printSaidaAgendamento(
     <div><p>Transportadora</p><strong>${escapeHtml(transportadora)}</strong></div>
     <div><p>Motorista</p><strong>${escapeHtml(motorista)}</strong></div>
     <div><p>Placa</p><strong>${escapeHtml(placa)}</strong></div>
-    <div><p>Horário de carregamento</p><strong>${escapeHtml(carregamentoQuando)}</strong></div>
   </div>
   ${
     saida.observacoes
