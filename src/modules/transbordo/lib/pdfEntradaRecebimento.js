@@ -80,6 +80,38 @@ export async function buildEntradaRecebimentoPdfDoc(input = {}) {
     ]),
   });
 
+  if (view.tanques) {
+    y = drawSectionTitle(doc, y, "Tanques Recebidos");
+    const tanqueRows = view.tanques.rows.map((r) => [
+      r.tanque,
+      r.volume,
+      r.pesoLiquido,
+      r.pesoBruto,
+      r.lacres,
+    ]);
+    if (view.tanques.rows.length > 1) {
+      tanqueRows.push([
+        "Total",
+        view.tanques.totalVolume,
+        view.tanques.totalPesoLiquido,
+        view.tanques.totalPesoBruto,
+        "",
+      ]);
+    }
+    y = drawSoftTable(doc, y, {
+      ...TABLE_HEADER,
+      headers: [
+        "Nº do Tanque",
+        "Volume (L)",
+        "Peso Líq. (kg)",
+        "Peso Bruto (kg)",
+        "Lacres",
+      ],
+      widths: [40, 28, 32, 34, 48],
+      rows: tanqueRows,
+    });
+  }
+
   if (view.pesagem) {
     const p = view.pesagem;
     y = drawSectionTitle(doc, y, "Pesagem");

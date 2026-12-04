@@ -15,8 +15,81 @@ import {
   kgToLoteUnidade,
 } from "@transbordo/lib/conversao";
 import { formatEtiquetaEmbalagemPlaca } from "@transbordo/lib/etiquetaConfig";
+import { resolveTipoRecebimento } from "@transbordo/lib/tipoRecebimento";
 
 export { alignDestinosMassaToQuantidade } from "@transbordo/lib/format";
+
+function resolvePesoLiquidoVasilhame(lote) {
+  if (lote?.peso_liquido != null && lote.peso_liquido !== "") {
+    return Number(lote.peso_liquido);
+  }
+  const volume = Number(lote?.volume);
+  const dens =
+    parseFloat(String(lote?.densidade ?? "").replace(",", ".")) || 0;
+  if (!(volume > 0) || !(dens > 0)) return null;
+  return roundMass(volume * dens);
+}
+
+function resolvePesoBrutoVasilhame(lote, pesoLiquido) {
+  if (lote?.peso_bruto != null && lote.peso_bruto !== "") {
+    return Number(lote.peso_bruto);
+  }
+  const tara = Number(lote?.tara);
+  const liquido =
+    pesoLiquido != null && Number.isFinite(pesoLiquido)
+      ? pesoLiquido
+      : resolvePesoLiquidoVasilhame(lote);
+  if (!(tara > 0) || liquido == null || !Number.isFinite(liquido)) return null;
+  return roundMass(tara + liquido);
+}
+
+function buildTanquesRecebimento(lotes) {
+  const vasilhames = (lotes || []).filter(
+    (l) => resolveTipoRecebimento(l) === "vasilhame"
+  );
+  if (vasilhames.length === 0) return null;
+
+  let totalVolume = 0;
+  let totalPesoLiquido = 0;
+  let totalPesoBruto = 0;
+  let hasPesoLiquido = false;
+  let hasPesoBruto = false;
+
+  const rows = vasilhames.map((l) => {
+    const volumeNum = Number(l.volume);
+    const pesoLiquidoNum = resolvePesoLiquidoVasilhame(l);
+    const pesoBrutoNum = resolvePesoBrutoVasilhame(l, pesoLiquidoNum);
+
+    if (Number.isFinite(volumeNum) && volumeNum > 0) totalVolume += volumeNum;
+    if (pesoLiquidoNum != null && Number.isFinite(pesoLiquidoNum)) {
+      totalPesoLiquido += pesoLiquidoNum;
+      hasPesoLiquido = true;
+    }
+    if (pesoBrutoNum != null && Number.isFinite(pesoBrutoNum)) {
+      totalPesoBruto += pesoBrutoNum;
+      hasPesoBruto = true;
+    }
+
+    return {
+      tanque: formatEtiquetaEmbalagemPlaca(l.placa, l.barril) || "-",
+      volume: formatVolume(l.volume, { empty: "-" }),
+      pesoLiquido: formatMass(pesoLiquidoNum, { empty: "-" }),
+      pesoBruto: formatMass(pesoBrutoNum, { empty: "-" }),
+      lacres: String(l.lacres || "").trim() || "-",
+    };
+  });
+
+  return {
+    rows,
+    totalVolume: formatVolume(totalVolume, { empty: "-" }),
+    totalPesoLiquido: hasPesoLiquido
+      ? formatMass(totalPesoLiquido, { empty: "-" })
+      : "-",
+    totalPesoBruto: hasPesoBruto
+      ? formatMass(totalPesoBruto, { empty: "-" })
+      : "-",
+  };
+}
 
 export function formatDateEntrada(dateStr) {
   if (!dateStr) return "-";
@@ -431,6 +504,7 @@ export function buildEntradaRecebimentoViewModel({
       }),
       densidade: formatDensidade(resolveDensidade(l, produtosById)),
     })),
+    tanques: buildTanquesRecebimento(lotes),
     pesagem: hasPesagem
       ? {
           ticket: entrada.granel_ticket

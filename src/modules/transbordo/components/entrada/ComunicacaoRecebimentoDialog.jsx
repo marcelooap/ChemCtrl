@@ -106,7 +106,7 @@ export default function ComunicacaoRecebimentoDialog({
           </DialogTitle>
         </DialogHeader>
 
-        <div className="flex-1 min-h-0 px-5 pb-3 space-y-2.5 bg-card overflow-hidden">
+        <div className="flex-1 min-h-0 px-5 pb-3 space-y-2.5 bg-card overflow-y-auto">
           <div className="grid grid-cols-2 gap-4 rounded-md border border-border bg-muted/30 px-3 py-2">
             <div>
               <p className="text-[10px] text-muted-foreground uppercase tracking-wide">
@@ -205,6 +205,67 @@ export default function ComunicacaoRecebimentoDialog({
               </tbody>
             </table>
           </CompactSection>
+
+          {view.tanques && (
+            <CompactSection title="Tanques Recebidos">
+              <table className="w-full border border-border rounded overflow-hidden">
+                <thead>
+                  <tr>
+                    <th className={thClass}>Nº do Tanque</th>
+                    <th className={`${thClass} text-right`}>Volume (L)</th>
+                    <th className={`${thClass} text-right`}>Peso Líq. (kg)</th>
+                    <th className={`${thClass} text-right`}>Peso Bruto (kg)</th>
+                    <th className={thClass}>Lacres</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {view.tanques.rows.map((r, i) => (
+                    <tr key={i}>
+                      <td className={tdClass}>{r.tanque}</td>
+                      <td className={`${tdClass} text-right tabular-nums`}>
+                        {r.volume}
+                      </td>
+                      <td className={`${tdClass} text-right tabular-nums`}>
+                        {r.pesoLiquido}
+                      </td>
+                      <td className={`${tdClass} text-right tabular-nums`}>
+                        {r.pesoBruto}
+                      </td>
+                      <td
+                        className={`${tdClass} whitespace-normal break-words max-w-[220px]`}
+                        title={r.lacres !== "-" ? r.lacres : undefined}
+                      >
+                        {r.lacres}
+                      </td>
+                    </tr>
+                  ))}
+                  {view.tanques.rows.length > 1 ? (
+                    <tr className="bg-muted/40">
+                      <td className={`${tdClass} font-semibold border-b-0`}>
+                        Total
+                      </td>
+                      <td
+                        className={`${tdClass} text-right tabular-nums font-semibold border-b-0`}
+                      >
+                        {view.tanques.totalVolume}
+                      </td>
+                      <td
+                        className={`${tdClass} text-right tabular-nums font-semibold border-b-0`}
+                      >
+                        {view.tanques.totalPesoLiquido}
+                      </td>
+                      <td
+                        className={`${tdClass} text-right tabular-nums font-semibold border-b-0`}
+                      >
+                        {view.tanques.totalPesoBruto}
+                      </td>
+                      <td className={`${tdClass} border-b-0`} />
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </CompactSection>
+          )}
 
           {pesagem && (
             <CompactSection title="Pesagem">
