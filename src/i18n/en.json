@@ -1297,9 +1297,23 @@
       "kpis": {
         "movEntrada": "Inbound handling",
         "movSaida": "Outbound handling",
+        "movimentacao": "Handling",
+        "movIbc": "IBC handling",
+        "movPalete": "Pallet handling",
         "armazenagem": "Storage",
+        "armazenagemPatio": "Yard storage",
+        "armazenagemTenda": "Tent storage",
         "total": "Billing total",
         "pendencias": "{{count}} configuration issue(s)"
+      },
+      "export": {
+        "excel": "Export Excel",
+        "exporting": "Exporting…",
+        "success": "Spreadsheet exported",
+        "error": "Could not export the spreadsheet",
+        "sheetName": "Packaged Billing",
+        "period": "Filtered period",
+        "summaryTitle": "Billing summary"
       },
       "table": {
         "title": "Billing records",
@@ -1370,7 +1384,6 @@
           "local_armazenagem": "Storage location missing or invalid",
           "qtd_embalagem_por_palete": "Packages per pallet not set on the product",
           "quantidade_embalagens": "Outbound package quantity missing or invalid",
-          "paletes_excedem_entrada": "Outbound pallets exceed inbound balance",
           "estoque_nao_encontrado": "Source stock not found"
         }
       },

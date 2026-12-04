@@ -1298,9 +1298,23 @@
       "kpis": {
         "movEntrada": "Movimentação de entrada",
         "movSaida": "Movimentação de saída",
+        "movimentacao": "Movimentação",
+        "movIbc": "Movimentação IBC",
+        "movPalete": "Movimentação palete",
         "armazenagem": "Armazenagem",
+        "armazenagemPatio": "Armazenagem pátio",
+        "armazenagemTenda": "Armazenagem tenda",
         "total": "Total do faturamento",
         "pendencias": "{{count}} pendência(s) de configuração"
+      },
+      "export": {
+        "excel": "Exportar Excel",
+        "exporting": "Exportando…",
+        "success": "Planilha exportada",
+        "error": "Não foi possível exportar a planilha",
+        "sheetName": "Faturamento Embalado",
+        "period": "Período filtrado",
+        "summaryTitle": "Resumo do faturamento"
       },
       "table": {
         "title": "Registros de faturamento",
@@ -1371,7 +1385,6 @@
           "local_armazenagem": "Local de armazenagem ausente ou inválido",
           "qtd_embalagem_por_palete": "Capacidade de embalagens por palete não cadastrada no produto",
           "quantidade_embalagens": "Quantidade de embalagens da saída ausente ou inválida",
-          "paletes_excedem_entrada": "Paletes da saída excedem o saldo da entrada",
           "estoque_nao_encontrado": "Estoque de origem não encontrado"
         }
       },

@@ -1176,34 +1176,83 @@ export async function reverterCarregamento({ bookings }) {
   await Promise.all(ids.map((id) => entities.agendamentosCarregamento.update(id, patch)));
 }
 
+/** Colunas mínimas para apuração de faturamento embalados. */
+export const FATURAMENTO_AGENDAMENTO_SELECT =
+  'id,status,saida_id,data,data_carregamento,updated_at,hora_carregamento';
+
+const CONCLUIDOS_PAGE_SIZE = 1000;
+const CONCLUIDOS_MAX_PAGES = 50;
+const SAIDA_ID_IN_BATCH = 80;
+
 /**
- * Lista agendamentos concluídos.
- * Prefira passar `from`/`to` (YYYY-MM-DD) para evitar download ilimitado.
- * @param {{ from?: string, to?: string, select?: string }} [options]
+ * Lista agendamentos concluídos (paginado).
+ * Prefira passar `from`/`to` (YYYY-MM-DD) e/ou `saidaIds` para evitar timeout.
+ * @param {{
+ *   from?: string,
+ *   to?: string,
+ *   select?: string,
+ *   saidaIds?: Array<string|number>,
+ * }} [options]
  */
 export async function listAgendamentosConcluidos(options = {}) {
   assertConfigured('t_agendamentos_carregamento.listConcluidos');
   const from = String(options.from || '').slice(0, 10);
   const to = String(options.to || '').slice(0, 10);
   const select = options.select || '*';
-  let builder = chemflowSupabase
-    .from('t_agendamentos_carregamento')
-    .select(select)
-    .eq('status', 'concluido')
-    .order('data', { ascending: false })
-    .order('hora_carregamento', { ascending: false });
-  // Filtra pela data do slot (coluna indexada); a UI ainda pode refinar por data_carregamento.
-  if (from) builder = builder.gte('data', from);
-  if (to) builder = builder.lte('data', to);
+  const saidaIds = [
+    ...new Set(
+      (options.saidaIds || [])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    ),
+  ];
 
-  const { data, error } = await builder;
+  if (options.saidaIds && saidaIds.length === 0) return [];
 
-  if (error) {
-    throw new Error(
-      `[ChemFlow:t_agendamentos_carregamento.listConcluidos] ${error.message || 'Erro desconhecido'}`
-    );
+  const fetchPage = async (extraFilter) => {
+    const rows = [];
+    for (let page = 0; page < CONCLUIDOS_MAX_PAGES; page += 1) {
+      const start = page * CONCLUIDOS_PAGE_SIZE;
+      let builder = chemflowSupabase
+        .from('t_agendamentos_carregamento')
+        .select(select)
+        .eq('status', 'concluido')
+        .order('data', { ascending: false })
+        .order('hora_carregamento', { ascending: false })
+        .range(start, start + CONCLUIDOS_PAGE_SIZE - 1);
+
+      // Filtra pela data do slot (coluna indexada); a UI ainda pode refinar por data_carregamento.
+      if (from) builder = builder.gte('data', from);
+      if (to) builder = builder.lte('data', to);
+      if (typeof extraFilter === 'function') {
+        builder = extraFilter(builder);
+      }
+
+      const { data, error } = await builder;
+      if (error) {
+        throw new Error(
+          `[ChemFlow:t_agendamentos_carregamento.listConcluidos] ${error.message || 'Erro desconhecido'}`
+        );
+      }
+      const chunk = data || [];
+      rows.push(...chunk);
+      if (chunk.length < CONCLUIDOS_PAGE_SIZE) break;
+    }
+    return rows;
+  };
+
+  if (saidaIds.length === 0) {
+    return fetchPage();
   }
-  return data || [];
+
+  // PostgREST limita o tamanho da URL — consulta em lotes de saida_id.
+  const rows = [];
+  for (let i = 0; i < saidaIds.length; i += SAIDA_ID_IN_BATCH) {
+    const batch = saidaIds.slice(i, i + SAIDA_ID_IN_BATCH);
+    const part = await fetchPage((builder) => builder.in('saida_id', batch));
+    rows.push(...part);
+  }
+  return rows;
 }
 
 /**

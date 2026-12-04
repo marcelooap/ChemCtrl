@@ -142,16 +142,18 @@ export default function Estoque() {
           const hydrated = hydrateEstoqueFiscal(e);
           const quantidade = getEstoqueQuantidade(hydrated);
           const unidade_medida = getEstoqueUnidade(hydrated);
+          const saldoRecalc = computeEstoqueSaldo(
+            { ...hydrated, quantidade },
+            trans,
+            saics,
+            vascs
+          );
           return {
             ...hydrated,
             quantidade,
             unidade_medida,
-            saldo_atual: computeEstoqueSaldo(
-              { ...hydrated, quantidade },
-              trans,
-              saics,
-              vascs
-            ),
+            saldo_final: saldoRecalc,
+            saldo_atual: saldoRecalc,
           };
         });
 

@@ -23,7 +23,6 @@ export const PENDENCIA = Object.freeze({
   LOCAL: 'local_armazenagem',
   CAPACIDADE: 'qtd_embalagem_por_palete',
   EMBALAGENS: 'quantidade_embalagens',
-  OVERSHIP: 'paletes_excedem_entrada',
   ESTOQUE: 'estoque_nao_encontrado',
 });
 
@@ -101,6 +100,28 @@ function localRateKey(local) {
   if (v === 'tenda') return 'armazenagem_tenda';
   if (v === 'patio') return 'armazenagem_patio';
   return null;
+}
+
+/** Produto IBC: nome contém "ibc" (case-insensitive). */
+export function isProdutoIbc(nome) {
+  return String(nome || '')
+    .toLowerCase()
+    .includes('ibc');
+}
+
+export function emptyFaturamentoTotals() {
+  return {
+    movEntradaCents: 0,
+    movSaidaCents: 0,
+    movimentacaoCents: 0,
+    movIbcCents: 0,
+    movPaleteCents: 0,
+    armazenagemCents: 0,
+    armazenagemPatioCents: 0,
+    armazenagemTendaCents: 0,
+    totalCents: 0,
+    pendencias: 0,
+  };
 }
 
 /** Local cadastrado no estoque (sem default — ausente fica em branco + pendência). */
@@ -517,13 +538,7 @@ export function apurarFaturamentoEmbalados({
   if (!from || !to || from > to) {
     return {
       rows: [],
-      totals: {
-        movEntradaCents: 0,
-        movSaidaCents: 0,
-        armazenagemCents: 0,
-        totalCents: 0,
-        pendencias: 0,
-      },
+      totals: emptyFaturamentoTotals(),
       error: 'period_invalid',
     };
   }
@@ -588,11 +603,8 @@ export function apurarFaturamentoEmbalados({
         // Saídas após o período ainda estavam em estoque durante a apuração.
         const exitInOrBeforePeriod = Boolean(exitDate && exitDate <= to);
         const exitInPeriod = Boolean(exitDate && exitDate >= from && exitDate <= to);
+        // Overship é permitido; o ledger só consome até o remanescente.
         const consumed = exitInOrBeforePeriod ? Math.min(remaining, requested) : 0;
-
-        if (exitInOrBeforePeriod && requested > remaining) {
-          ev.pendencias = unique([...(ev.pendencias || []), PENDENCIA.OVERSHIP]);
-        }
 
         if (exitInOrBeforePeriod && consumed > 0) {
           paletesSaidaAteFimPeriodo += consumed;
@@ -853,13 +865,7 @@ export function apurarFaturamentoEmbalados({
     return String(a.id).localeCompare(String(b.id));
   });
 
-  const totals = {
-    movEntradaCents: 0,
-    movSaidaCents: 0,
-    armazenagemCents: 0,
-    totalCents: 0,
-    pendencias: 0,
-  };
+  const totals = emptyFaturamentoTotals();
 
   for (const r of rows) {
     if (r.pendencias?.length) totals.pendencias += 1;
@@ -869,11 +875,26 @@ export function apurarFaturamentoEmbalados({
     if (r.origem === ORIGEM_SAIDA && r.movimentacaoCents) {
       totals.movSaidaCents += r.movimentacaoCents;
     }
+    if (r.movimentacaoCents) {
+      if (isProdutoIbc(r.produto)) {
+        totals.movIbcCents += r.movimentacaoCents;
+      } else {
+        totals.movPaleteCents += r.movimentacaoCents;
+      }
+    }
     // Armazenagem de saída + estoque remanescente (sem duplicidade).
-    if (r.armazenagemCents) totals.armazenagemCents += r.armazenagemCents;
+    if (r.armazenagemCents) {
+      totals.armazenagemCents += r.armazenagemCents;
+      const rateKey = localRateKey(r.local);
+      if (rateKey === 'armazenagem_patio') {
+        totals.armazenagemPatioCents += r.armazenagemCents;
+      } else if (rateKey === 'armazenagem_tenda') {
+        totals.armazenagemTendaCents += r.armazenagemCents;
+      }
+    }
   }
-  totals.totalCents =
-    totals.movEntradaCents + totals.movSaidaCents + totals.armazenagemCents;
+  totals.movimentacaoCents = totals.movEntradaCents + totals.movSaidaCents;
+  totals.totalCents = totals.movimentacaoCents + totals.armazenagemCents;
 
   return { rows, totals, error: null };
 }
@@ -887,4 +908,5 @@ export const __test__ = {
   diffDays,
   addDays,
   localRateKey,
+  isProdutoIbc,
 };

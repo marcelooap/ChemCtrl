@@ -3,7 +3,10 @@ import { useTranslation } from 'react-i18next';
 import { useToast } from '@shared/components/ui/use-toast';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
 import { entities } from '@transbordo/services/entities';
-import { listAgendamentosConcluidos } from '@painel/lib/agendamentosCarregamento';
+import {
+  FATURAMENTO_AGENDAMENTO_SELECT,
+  listAgendamentosConcluidos,
+} from '@painel/lib/agendamentosCarregamento';
 import {
   apurarFaturamentoEmbalados,
 } from '@painel/lib/faturamentoEmbalados';
@@ -23,6 +26,19 @@ import FaturamentoTabela from '@painel/components/faturamento/FaturamentoTabela'
 import FaturamentoDetalheModal from '@painel/components/faturamento/FaturamentoDetalheModal';
 import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
 import { PAINEL_RT } from '@painel/lib/realtimeSources';
+
+/** Saídas com item embalado (necessário para mapear carregamentos da apuração). */
+function collectSaidaIdsEmbalados(saidas = []) {
+  const ids = [];
+  for (const saida of saidas) {
+    if (!saida?.id) continue;
+    const hasEmbalado = (saida.itens || []).some(
+      (item) => item && item.tipo === 'embalado' && item.entrada_id
+    );
+    if (hasEmbalado) ids.push(saida.id);
+  }
+  return ids;
+}
 
 export default function Faturamento() {
   const { t } = useTranslation();
@@ -51,21 +67,30 @@ export default function Faturamento() {
     async ({ silent = false } = {}) => {
       if (!silent) setLoading(true);
       try {
-        const [estoqueList, saidasList, agendamentosList, produtosList, clientesList, tarifasList] =
+        // 1) Base em paralelo — sem puxar todos os agendamentos concluídos.
+        const [estoqueList, saidasList, produtosList, clientesList, tarifasList] =
           await Promise.all([
             entities.estoque.list('-created_date'),
             entities.saidas.list('-created_date'),
-            listAgendamentosConcluidos(),
             entities.produtos.list(),
             entities.clientes.list(),
             listFaturamentoTarifas().catch(() => []),
           ]);
+
         setEstoque(estoqueList || []);
         setSaidas(saidasList || []);
-        setAgendamentos(agendamentosList || []);
         setProdutos(produtosList || []);
         setClientes(uniqueClientesByNome(clientesList || []));
         setTarifas(tarifasList || []);
+
+        // 2) Só carregamentos das saídas embaladas (select enxuto + paginação).
+        //    A query antiga (select * sem filtro) estourava statement timeout.
+        const saidaIds = collectSaidaIdsEmbalados(saidasList || []);
+        const agendamentosList = await listAgendamentosConcluidos({
+          saidaIds,
+          select: FATURAMENTO_AGENDAMENTO_SELECT,
+        });
+        setAgendamentos(agendamentosList || []);
       } catch (err) {
         console.error('[Faturamento] loadData:', err);
         toast({
@@ -222,7 +247,13 @@ export default function Faturamento() {
           />
         </div>
 
-        <FaturamentoTabela rows={apuracao.rows} onView={setViewRow} />
+        <FaturamentoTabela
+          rows={apuracao.rows}
+          totals={apuracao.totals}
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+          onView={setViewRow}
+        />
       </div>
 
       <FaturamentoDetalheModal

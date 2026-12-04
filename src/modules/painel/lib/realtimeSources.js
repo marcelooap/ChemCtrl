@@ -65,6 +65,7 @@ export const PAINEL_RT = Object.freeze({
       't_vasilhames',
       't_clientes',
       't_material_reservas',
+      't_estoque_ajustes_manuais',
       'estoque_produtos',
     ],
     entities: ['Container', 'Production', 'Recipe', 'Transfer'],

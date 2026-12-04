@@ -9,10 +9,12 @@ import SearchableSelect from '@transbordo/components/cadastro/SearchableSelect';
 import { entities } from '@transbordo/services/entities';
 import {
   computeEstoqueSaldo,
+  createEstoqueSaldoContext,
   getEstoqueQuantidade,
   getEstoqueUnidade,
   hydrateEstoqueFiscal,
 } from '@transbordo/lib/estoqueSaldo';
+import { listAllAjustesManuais } from '@transbordo/lib/estoqueAjusteManual';
 import { isEstoqueEmbalagemUnitaria } from '@transbordo/lib/transbordoEmbalado';
 import { resolveTipoRecebimentoEstoque } from '@transbordo/lib/tipoRecebimento';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
@@ -66,6 +68,8 @@ export default function ReservarMaterial() {
         entities.clientes.list(),
         loadIndustrializacaoVasilhames(),
         entities.materialReservas.list('-created_at'),
+        // Ledger de ajuste manual — mesma fonte da tela de Estoque.
+        listAllAjustesManuais().catch(() => []),
       ]);
 
       const valueOf = (index, fallback) =>
@@ -101,6 +105,17 @@ export default function ReservarMaterial() {
         transfers: [],
       });
       const reservasList = valueOf(6, []);
+      const ajustes = valueOf(7, []);
+
+      // Sem saldoCtx o ajuste manual é ignorado e o saldo volta ao inicial
+      // (ex.: item 323 DESCALEX: Estoque 100 kg vs Reserva 500 − 125 = 375).
+      const saldoCtx = createEstoqueSaldoContext(
+        trans,
+        saics,
+        vascs,
+        ajustes || [],
+        ests
+      );
 
       const estoqueWithSaldo = (ests || [])
         .filter(
@@ -112,16 +127,21 @@ export default function ReservarMaterial() {
           const hydrated = hydrateEstoqueFiscal(e);
           const quantidade = getEstoqueQuantidade(hydrated);
           const unidade_medida = getEstoqueUnidade(hydrated);
+          // getEstoqueSaldoEntrada prioriza saldo_final — precisa espelhar o
+          // recalculado (senão a agregação usa o 500 persistido no banco).
+          const saldoRecalc = computeEstoqueSaldo(
+            { ...hydrated, quantidade },
+            trans,
+            saics,
+            vascs,
+            saldoCtx
+          );
           return {
             ...hydrated,
             quantidade,
             unidade_medida,
-            saldo_atual: computeEstoqueSaldo(
-              { ...hydrated, quantidade },
-              trans,
-              saics,
-              vascs
-            ),
+            saldo_final: saldoRecalc,
+            saldo_atual: saldoRecalc,
           };
         });
 

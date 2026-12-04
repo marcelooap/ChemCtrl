@@ -1,10 +1,19 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Eye, AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  Eye,
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Loader2,
+} from 'lucide-react';
 import { Button } from '@shared/components/ui/button';
 import { RowActionButton } from '@shared/components/ui/RowActionButton';
+import { useToast } from '@shared/components/ui/use-toast';
 import { formatCurrency } from '@transbordo/lib/format';
 import { ORIGEM_ENTRADA, ORIGEM_ESTOQUE } from '@painel/lib/faturamentoEmbalados';
+import { exportFaturamentoEmbaladosExcel } from '@painel/lib/exportFaturamentoEmbaladosExcel';
 
 const PAGE_SIZE = 25;
 
@@ -51,11 +60,19 @@ function formatDateBR(iso) {
   return `${d}/${m}/${y}`;
 }
 
-export default function FaturamentoTabela({ rows = [], onView }) {
+export default function FaturamentoTabela({
+  rows = [],
+  totals,
+  dateFrom,
+  dateTo,
+  onView,
+}) {
   const { t } = useTranslation();
+  const { toast } = useToast();
   const [page, setPage] = useState(1);
   const [sortKey, setSortKey] = useState('data');
   const [sortDir, setSortDir] = useState('desc');
+  const [exporting, setExporting] = useState(false);
 
   const sorted = useMemo(() => {
     const list = [...rows];
@@ -81,6 +98,28 @@ export default function FaturamentoTabela({ rows = [], onView }) {
     });
     return list;
   }, [rows, sortKey, sortDir]);
+
+  const handleExportExcel = async () => {
+    setExporting(true);
+    try {
+      await exportFaturamentoEmbaladosExcel({
+        rows: sorted,
+        totals,
+        dateFrom,
+        dateTo,
+      });
+      toast({ title: t('painel.faturamento.export.success') });
+    } catch (err) {
+      console.error('[Faturamento] exportExcel:', err);
+      toast({
+        title: t('painel.faturamento.export.error'),
+        description: err?.message,
+        variant: 'destructive',
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -112,13 +151,32 @@ export default function FaturamentoTabela({ rows = [], onView }) {
 
   return (
     <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden flex flex-col">
-      <div className="shrink-0 px-5 py-3 border-b border-border">
-        <h2 className="text-sm font-semibold text-foreground">
-          {t('painel.faturamento.table.title')}
-        </h2>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          {t('painel.faturamento.table.count', { count: rows.length })}
-        </p>
+      <div className="shrink-0 px-5 py-3 border-b border-border flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-sm font-semibold text-foreground">
+            {t('painel.faturamento.table.title')}
+          </h2>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {t('painel.faturamento.table.count', { count: rows.length })}
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={exporting || rows.length === 0}
+          onClick={handleExportExcel}
+          className="gap-1.5 shrink-0"
+        >
+          {exporting ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Download className="h-3.5 w-3.5" />
+          )}
+          {exporting
+            ? t('painel.faturamento.export.exporting')
+            : t('painel.faturamento.export.excel')}
+        </Button>
       </div>
 
       <div className="overflow-x-auto">
