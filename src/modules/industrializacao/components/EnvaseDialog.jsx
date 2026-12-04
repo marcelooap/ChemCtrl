@@ -40,6 +40,7 @@ import {
 } from '@industrializacao/lib/envaseCompletion';
 import { useSubmitGuard } from '@industrializacao/hooks/useSubmitGuard';
 import { normProdutoKey } from '@transbordo/lib/cadastroProdutosCentral';
+import { syncSaidaVolumeDoContainer } from '@transbordo/lib/saidaIndContainer';
 
 const supabase = createSupabaseEntities();
 
@@ -450,6 +451,16 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       || complementTarget.lot
       || '';
 
+    const previousVolume = baseVol;
+    const updatedContainer = {
+      ...complementTarget,
+      volume: newVolume,
+      net_weight: net,
+      gross_weight: gross,
+      is_fractional: newVolume > 0.001,
+      status: 'No Pátio',
+      lot: dominantLot,
+    };
     await supabase.Container.update(complementTarget.id, {
       volume: newVolume,
       net_weight: net,
@@ -467,6 +478,17 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       operatorName,
       existingOrigins,
     );
+
+    try {
+      await syncSaidaVolumeDoContainer(complementTarget.id, updatedContainer, {
+        previousVolume,
+      });
+    } catch (err) {
+      console.error(
+        '[Ind] Falha ao alinhar saídas após complementar embalagem:',
+        err
+      );
+    }
 
     await finalizeProductionAfterEnvase(supabase, production, {
       operatorName,

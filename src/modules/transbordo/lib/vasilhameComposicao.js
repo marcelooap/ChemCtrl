@@ -27,6 +27,7 @@ import {
   calcSaidaQuantidadeTotal,
   saidaItemQuantidadeKg,
 } from "@transbordo/lib/saidaOrigem";
+import { containerAsVolumeSource } from "@transbordo/lib/containerVolumeSource";
 
 /** Rótulo sintético — só quando há residual sem lote real atribuível. */
 export const LOTE_APORTE_ANTERIOR = "Aporte anterior";
@@ -2751,10 +2752,12 @@ export function alignSaidaItemMassaFromVolume(
 
 /**
  * Alinha volumes de saídas pendentes ao volume real dos tanques.
+ * Aceita `containers` (Industrialização) para itens `ind_vasilhame`.
  */
 export async function healSaidaVolumesFromVasilhames({
   saidas = [],
   vasilhames = [],
+  containers = [],
   transbordos = [],
   entitiesApi,
 } = {}) {
@@ -2777,13 +2780,26 @@ export async function healSaidaVolumesFromVasilhames({
     if (nextPatio && !prevPatio) byPlaca.set(p, v);
   }
 
+  const containerById = new Map();
+  for (const c of containers || []) {
+    if (!c?.id) continue;
+    containerById.set(String(c.id), containerAsVolumeSource(c));
+  }
+
   const updates = [];
   const nextSaidas = [];
 
   for (const saida of saidas || []) {
     let changed = false;
     const itens = (saida.itens || []).map((item) => {
+      const tipo = String(item?.tipo || "");
+      const isInd = tipo === "ind_vasilhame" || tipo === "Vasilhame";
+      const fromContainer =
+        isInd && item?.container_id
+          ? containerById.get(String(item.container_id))
+          : null;
       const v =
+        fromContainer ||
         (item.vasilhame_id ? byId.get(String(item.vasilhame_id)) : null) ||
         byPlaca.get(
           String(item.vasilhame_placa || "").trim().toUpperCase()
@@ -2807,6 +2823,7 @@ export async function healSaidaVolumesFromVasilhames({
     const quantidade_total = calcSaidaQuantidadeTotal(itens, {
       vasilhames,
       transbordos,
+      containersById: containerById,
     });
     updates.push({ id: saida.id, itens, quantidade_total });
     nextSaidas.push({ ...saida, itens, quantidade_total });

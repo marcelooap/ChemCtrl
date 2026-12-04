@@ -27,6 +27,7 @@ import { getLatestRecipeForProduct } from '@industrializacao/lib/recipeRevisions
 import { usePermissions } from '@industrializacao/lib/rbac/PermissionProvider';
 import { useSubmitGuard } from '@industrializacao/hooks/useSubmitGuard';
 import { allocateTbNumber } from '@transbordo/lib/allocateBusinessCodes';
+import { syncSaidaVolumeDoContainer } from '@transbordo/lib/saidaIndContainer';
 
 const emptyDest = () => ({
   type: 'Transbordo', placa: '', barril: '', volume: 0, mass: 0,
@@ -589,10 +590,21 @@ export default function Transbordo() {
         if (d.min_test_date) updates.min_test_date = d.min_test_date;
         if (d.packaging_type) updates.type = d.packaging_type;
 
+        const previousVolume = parseFloat(existingPatio.volume) || 0;
         await base44.entities.Container.update(existingPatio.id, updates);
         await createOriginsFromSlices(base44.entities, existingPatio.id, scaledSlices, operatorName);
 
         Object.assign(existingPatio, updates);
+        try {
+          await syncSaidaVolumeDoContainer(existingPatio.id, existingPatio, {
+            previousVolume,
+          });
+        } catch (err) {
+          console.error(
+            '[Ind] Falha ao alinhar saídas após top-up no transbordo:',
+            err
+          );
+        }
         continue;
       }
 

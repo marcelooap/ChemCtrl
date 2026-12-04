@@ -76,6 +76,7 @@ import {
   isSaidaModuloPainel,
 } from "@transbordo/lib/saidaOrigem";
 import { resolveVasilhameDaSaida } from "@transbordo/lib/vasilhameSaidaLink";
+import { containerAsVolumeSource } from "@transbordo/lib/containerVolumeSource";
 import {
   formatWmsNokAlertMessage,
   listSaidaItemWmsNokOrigins,
@@ -343,7 +344,8 @@ function resolveEmbalagemSource(item, vasilhames, containersById) {
   const vasilhame = resolveVasilhameDaSaida(item, vasilhames);
   if (vasilhame) return vasilhame;
   if (!item?.container_id) return null;
-  return containersById.get(String(item.container_id)) || null;
+  const container = containersById.get(String(item.container_id)) || null;
+  return containerAsVolumeSource(container);
 }
 
 export default function SaidaViewDialog({
@@ -398,15 +400,18 @@ export default function SaidaViewDialog({
     setDevalidando(false);
   }, [open, saida?.id]);
 
-  // Persiste volume do tanque nas saídas abertas (ex.: 4.999 → 5.000 L).
+  // Persiste volume do tanque nas saídas abertas (ex.: 4.648 → 5.000 L),
+  // incluindo containers da Industrialização já carregados no diálogo.
   useEffect(() => {
     if (!open || !saida?.id) return undefined;
     let cancelled = false;
     (async () => {
       try {
+        const containers = [...containersById.values()];
         const healed = await healSaidaVolumesFromVasilhames({
           saidas: [saida],
           vasilhames,
+          containers,
           transbordos,
           entitiesApi: entities,
         });
@@ -424,9 +429,9 @@ export default function SaidaViewDialog({
     return () => {
       cancelled = true;
     };
-    // Heal uma vez por abertura da saída; snapshot atual vem do closure.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- open/id only
-  }, [open, saida?.id]);
+    // Heal ao abrir e quando os containers da Ind. chegarem (volume atualizado).
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- open/id/containers
+  }, [open, saida?.id, containersById]);
 
   useEffect(() => {
     if (!open || !saida) {

@@ -24,6 +24,8 @@ import {
 } from "@transbordo/lib/pdfReportLayout";
 import { healLinkedLotes } from "@transbordo/lib/cascadeEntradaUpdate";
 import { healSaidaVolumesFromVasilhames } from "@transbordo/lib/vasilhameComposicao";
+import { loadContainersForSaidas } from "@transbordo/lib/saidaIndContainer";
+import { base44 } from "@industrializacao/api/base44Client";
 import {
   applySaidaFiscalToggle,
   reconcileValidatedSaidaEmbalagens,
@@ -243,9 +245,14 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
           console.error("[Transbordo] Falha ao alinhar lote da saída:", err);
         }
         try {
+          const indContainers = await loadContainersForSaidas(
+            saidaRow ? [saidaRow] : [],
+            base44.entities.Container
+          );
           const volHealed = await healSaidaVolumesFromVasilhames({
             saidas: saidaRow ? [saidaRow] : [],
             vasilhames: vasRows,
+            containers: indContainers,
             transbordos: trans || [],
             entitiesApi: entities,
           });

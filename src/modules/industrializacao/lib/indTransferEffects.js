@@ -9,6 +9,7 @@ import {
 import { getLatestRecipeForProduct } from "@industrializacao/lib/recipeRevisions";
 import { allocateTbNumber } from "@transbordo/lib/allocateBusinessCodes";
 import { normTankName, zeroOutTankaStock } from "@industrializacao/lib/tankUtils";
+import { syncSaidaVolumeDoContainer } from "@transbordo/lib/saidaIndContainer";
 
 export const emptyDest = (type = "Transbordo") => ({
   type,
@@ -336,6 +337,7 @@ export async function applyTransferEffects({
       if (d.min_test_date) updates.min_test_date = d.min_test_date;
       if (d.packaging_type) updates.type = d.packaging_type;
 
+      const previousVolume = parseFloat(existingPatio.volume) || 0;
       await base44.entities.Container.update(existingPatio.id, updates);
       await createOriginsFromSlices(
         base44.entities,
@@ -345,6 +347,16 @@ export async function applyTransferEffects({
       );
 
       Object.assign(existingPatio, updates);
+      try {
+        await syncSaidaVolumeDoContainer(existingPatio.id, existingPatio, {
+          previousVolume,
+        });
+      } catch (err) {
+        console.error(
+          "[Ind] Falha ao alinhar saídas após top-up no transbordo:",
+          err
+        );
+      }
       continue;
     }
 

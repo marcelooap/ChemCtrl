@@ -77,6 +77,7 @@ import {
 } from "@transbordo/lib/saidaValidacaoHistoricoTanque";
 import { isDestinoEmbalagemUnitaria } from "@transbordo/lib/tiposEmbalagem";
 import { isUnitPackagingType } from "@industrializacao/lib/packagingTypes";
+import { healSaidaVolumesFromVasilhames } from "@transbordo/lib/vasilhameComposicao";
 import { useSubmitGuard } from "@/shared/hooks/useSubmitGuard";
 import {
   buildSaidaClienteOptions,
@@ -392,6 +393,38 @@ export default function SaidaForm({
             setContainersInd(Array.isArray(containers) ? containers : []);
             setStocksInd(Array.isArray(stocks) ? stocks : []);
             setMovementsInd(Array.isArray(movements) ? movements : []);
+
+            // Alinha volume das linhas Ind. ao tanque atual (ex.: 4.648 → 5.000 L).
+            if (id && !cancelled) {
+              try {
+                const current =
+                  (await entities.saidas.get(id).catch(() => null)) ||
+                  null;
+                if (current && !cancelled) {
+                  const healed = await healSaidaVolumesFromVasilhames({
+                    saidas: [current],
+                    vasilhames: vascs || [],
+                    containers: Array.isArray(containers) ? containers : [],
+                    transbordos: transList || [],
+                    entitiesApi: entities,
+                  });
+                  const next = (healed.saidas || [])[0];
+                  if (next && (healed.updates || []).length > 0 && !cancelled) {
+                    setEditingSaida(next);
+                    const itensHealed = mapItensEdicao(next);
+                    setFormData((prev) => ({
+                      ...prev,
+                      itens: itensHealed,
+                    }));
+                  }
+                }
+              } catch (err) {
+                console.error(
+                  "[SaidaForm] Falha ao alinhar volume dos containers:",
+                  err
+                );
+              }
+            }
           } catch {
             if (!cancelled) {
               setContainersInd([]);

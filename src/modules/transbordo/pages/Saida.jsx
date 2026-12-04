@@ -87,8 +87,10 @@ import {
   healSaidaVolumesFromVasilhames,
   repairVolumeFromDestinosPatch,
 } from "@transbordo/lib/vasilhameComposicao";
+import { loadContainersForSaidas } from "@transbordo/lib/saidaIndContainer";
 import { healTransbordoDensidadeMassaPatch } from "@transbordo/lib/densidadeOperacional";
 import { loadTransbordoWorkspaceLists } from "@transbordo/services/transbordoWorkspace";
+import { base44 } from "@industrializacao/api/base44Client";
 
 const STATUS_OPTIONS_VALIDACAO = [
   { value: "all", label: "Todos" },
@@ -331,9 +333,14 @@ export default function Saida({
           console.error("[Transbordo] Falha ao alinhar volume dos vasilhames:", err);
         }
         try {
+          const indContainers = await loadContainersForSaidas(
+            nextList,
+            base44.entities.Container
+          );
           const volHealed = await healSaidaVolumesFromVasilhames({
             saidas: nextList,
             vasilhames: vasilhamesAlinhados,
+            containers: indContainers,
             transbordos: transbordosAlinhados,
             entitiesApi: entities,
           });

@@ -28,6 +28,7 @@ import { matchesSearchText, normalizeSearchKey } from '@shared/lib/utils';
 import {
   buildContainerYardRestorePatch,
   collectIndVasilhameItemsForContainer,
+  syncSaidaVolumeDoContainer,
 } from '@transbordo/lib/saidaIndContainer';
 import { reconcileValidatedSaidaEmbalagens } from '@transbordo/lib/saidaFiscal';
 import AddTankDialog from '@industrializacao/components/vasilhames/AddTankDialog';
@@ -308,6 +309,20 @@ export default function Vasilhames() {
             editing.departure_date || todayDateInputValue();
         }
         await base44.entities.Container.update(editing.id, updates);
+        const prevVol = parseFloat(original.volume) || 0;
+        const nextVol = parseFloat(updates.volume) || 0;
+        if (Math.abs(nextVol - prevVol) > 0.001) {
+          try {
+            await syncSaidaVolumeDoContainer(editing.id, updates, {
+              previousVolume: prevVol,
+            });
+          } catch (err) {
+            console.error(
+              '[Ind] Falha ao alinhar saídas após editar volume do vasilhame:',
+              err
+            );
+          }
+        }
       }
       if ((editing.type || '').toLowerCase().includes('tank') && editing.container_number) {
         await zeroOutTankaStock(editing.container_number);

@@ -3,7 +3,23 @@ import {
   isUnitPackagingType,
   formatAggregatedContainerLabel,
 } from "@industrializacao/lib/packagingTypes";
-import { TIPO_IND_VASILHAME } from "@transbordo/lib/saidaOrigem";
+import {
+  calcSaidaQuantidadeTotal,
+  TIPO_IND_VASILHAME,
+} from "@transbordo/lib/saidaOrigem";
+import {
+  alignSaidaItemVolumeToVasilhame,
+  refreshSaidaItemMassaFromVasilhame,
+} from "@transbordo/lib/vasilhameComposicao";
+import { containerAsVolumeSource } from "@transbordo/lib/containerVolumeSource";
+import { entities } from "@transbordo/services/entities";
+import {
+  parseStoredChecklist,
+  patchChecklistItemFromSaidaLinha,
+} from "@painel/lib/carregamentoChecklistConfig";
+import { invalidateChemflowSaidasCache } from "@industrializacao/lib/chemflowSaidasCache";
+
+export { containerAsVolumeSource } from "@transbordo/lib/containerVolumeSource";
 
 function parseDensidade(value) {
   return parseFloat(String(value || "0").replace(",", ".")) || 0;
@@ -11,6 +27,42 @@ function parseDensidade(value) {
 
 function round3(n) {
   return Math.round((Number(n) || 0) * 1000) / 1000;
+}
+
+function sameText(a, b) {
+  return String(a ?? "").trim() === String(b ?? "").trim();
+}
+
+function isIndVasilhameItem(item) {
+  const tipo = String(item?.tipo || "");
+  return tipo === TIPO_IND_VASILHAME || tipo === "Vasilhame";
+}
+
+/**
+ * IDs de containers da Industrialização referenciados nas saídas.
+ */
+export function collectContainerIdsFromSaidas(saidas = []) {
+  const ids = new Set();
+  for (const saida of saidas || []) {
+    for (const item of saida.itens || []) {
+      if (!isIndVasilhameItem(item) || !item?.container_id) continue;
+      ids.add(String(item.container_id));
+    }
+  }
+  return [...ids];
+}
+
+/**
+ * Carrega containers referenciados pelas saídas (para heal de volume).
+ */
+export async function loadContainersForSaidas(saidas = [], containerApi) {
+  if (!containerApi?.get) return [];
+  const ids = collectContainerIdsFromSaidas(saidas);
+  if (ids.length === 0) return [];
+  const rows = await Promise.all(
+    ids.map((id) => containerApi.get(id).catch(() => null))
+  );
+  return rows.filter((row) => row?.id);
 }
 
 /**
@@ -27,6 +79,143 @@ export function collectIndVasilhameItemsForContainer(saidas = [], containerId) {
     }
   }
   return items;
+}
+
+async function syncChecklistMetricsForContainerSaidaUpdates(
+  saidaUpdates,
+  containerSource
+) {
+  if (!saidaUpdates?.length) return;
+  const bySaidaId = new Map(
+    saidaUpdates.map((u) => [String(u.id), u])
+  );
+  let bookings = [];
+  try {
+    bookings = (await entities.agendamentosCarregamento.list()) || [];
+  } catch (err) {
+    console.error(
+      "[Ind] Falha ao listar agendamentos para sync do checklist:",
+      err
+    );
+    return;
+  }
+
+  const bookingUpdates = [];
+  for (const booking of bookings) {
+    const update = bySaidaId.get(String(booking?.saida_id || ""));
+    if (!update) continue;
+    const parsed = parseStoredChecklist(booking.checklist_respostas);
+    if (!parsed.items?.length) continue;
+
+    const linhaByContainer = new Map();
+    for (const linha of update.itens || []) {
+      if (linha?.container_id) {
+        linhaByContainer.set(String(linha.container_id), linha);
+      }
+    }
+
+    let changed = false;
+    const items = parsed.items.map((it) => {
+      const linha = it?.container_id
+        ? linhaByContainer.get(String(it.container_id))
+        : null;
+      if (!linha) return it;
+      const next = patchChecklistItemFromSaidaLinha(
+        it,
+        linha,
+        containerSource
+      );
+      if (
+        next.quantidade !== it.quantidade ||
+        Number(next.peso_liquido) !== Number(it.peso_liquido) ||
+        Number(next.volume_solicitado) !== Number(it.volume_solicitado) ||
+        Number(next.peso_bruto) !== Number(it.peso_bruto) ||
+        !sameText(next.lote, it.lote) ||
+        !sameText(next.vasilhame_placa, it.vasilhame_placa) ||
+        !sameText(next.vasilhame_barril, it.vasilhame_barril) ||
+        next.label !== it.label
+      ) {
+        changed = true;
+      }
+      return next;
+    });
+    if (!changed) continue;
+
+    bookingUpdates.push({
+      id: booking.id,
+      checklist_respostas: {
+        ...parsed,
+        version: 2,
+        items,
+        saved_at: new Date().toISOString(),
+      },
+    });
+  }
+
+  if (bookingUpdates.length > 0) {
+    await entities.agendamentosCarregamento.bulkUpdate(bookingUpdates);
+  }
+}
+
+/**
+ * Propaga volume/peso do container (Industrialização) para saídas abertas
+ * desse tanque (solicitação de saída / checklist).
+ * Não altera saídas já enviadas ao fiscal.
+ *
+ * Cobre o caso típico: tanque solicitado com volume parcial (ex.: 4.648 L)
+ * e depois completado para 5.000 L — a linha pendente acompanha o tanque.
+ */
+export async function syncSaidaVolumeDoContainer(
+  containerId,
+  container,
+  { previousVolume } = {}
+) {
+  if (!containerId || !container) return [];
+  const source = containerAsVolumeSource(container);
+  if (!source) return [];
+
+  const saidas = await entities.saidas.list();
+  const updates = [];
+  const alignOpts = { previousVolume };
+  for (const saida of saidas || []) {
+    if (saida?.enviado_ao_fiscal || saida?.status === "enviado_fiscal") {
+      continue;
+    }
+    let changed = false;
+    const itens = (saida.itens || []).map((item) => {
+      if (item?.tipo !== TIPO_IND_VASILHAME) return item;
+      if (String(item?.container_id || "") !== String(containerId)) {
+        return item;
+      }
+      let next = alignSaidaItemVolumeToVasilhame(
+        item,
+        source,
+        [],
+        alignOpts
+      );
+      next = refreshSaidaItemMassaFromVasilhame(next, source, []);
+      if (next !== item) changed = true;
+      return next;
+    });
+    if (!changed) continue;
+    const quantidade_total = calcSaidaQuantidadeTotal(itens, {
+      containersById: new Map([[String(containerId), source]]),
+    });
+    updates.push({ id: saida.id, itens, quantidade_total });
+  }
+
+  if (updates.length === 0) return [];
+  await entities.saidas.bulkUpdate(updates);
+  invalidateChemflowSaidasCache();
+  try {
+    await syncChecklistMetricsForContainerSaidaUpdates(updates, source);
+  } catch (err) {
+    console.error(
+      "[Ind] Falha ao sincronizar checklist após ajuste de volume do container:",
+      err
+    );
+  }
+  return updates;
 }
 
 /**
