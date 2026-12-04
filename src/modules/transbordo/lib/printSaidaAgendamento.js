@@ -509,6 +509,16 @@ export async function printSaidaAgendamento(
   const transportadora = transporteField(agendamento?.transportadora);
   const motorista = transporteField(agendamento?.motorista);
   const placa = transporteField(agendamento?.placa);
+  const horaCarregamento = String(agendamento?.hora_carregamento || '').trim();
+  const dataCarregamentoRaw = agendamento?.data_carregamento
+    ? String(agendamento.data_carregamento).slice(0, 10)
+    : '';
+  const dataCarregamento = dataCarregamentoRaw
+    ? formatDate(dataCarregamentoRaw)
+    : '';
+  const carregamentoQuando = [horaCarregamento, dataCarregamento !== '—' ? dataCarregamento : '']
+    .filter(Boolean)
+    .join(' · ') || '—';
 
   const html = `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -565,7 +575,7 @@ export async function printSaidaAgendamento(
   }
   .transporte {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 8px;
     margin-bottom: 12px;
     padding: 6px 8px;
@@ -701,6 +711,7 @@ export async function printSaidaAgendamento(
     <div><p>Transportadora</p><strong>${escapeHtml(transportadora)}</strong></div>
     <div><p>Motorista</p><strong>${escapeHtml(motorista)}</strong></div>
     <div><p>Placa</p><strong>${escapeHtml(placa)}</strong></div>
+    <div><p>Horário de carregamento</p><strong>${escapeHtml(carregamentoQuando)}</strong></div>
   </div>
   ${
     saida.observacoes
