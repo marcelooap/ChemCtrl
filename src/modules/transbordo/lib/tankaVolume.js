@@ -404,13 +404,29 @@ function drainTankaLayersFifoRecording(layers, volume) {
   return takes;
 }
 
-/** Chave de destino vasilhame para atribuição FIFO tanka→pátio. */
-export function tankaFifoDestinoShareKey(transbordoId, destino) {
+/**
+ * Chave de destino vasilhame para atribuição FIFO tanka→pátio.
+ * Inclui o índice do destino no OP para não colidir quando a mesma placa
+ * aparece em duas linhas (ex.: T425 1210142010 com 3.172 L + 1.828 L).
+ *
+ * @param {string} transbordoId
+ * @param {object} destino
+ * @param {number|string|null} [destinoIndex]
+ */
+export function tankaFifoDestinoShareKey(
+  transbordoId,
+  destino,
+  destinoIndex = null
+) {
   if (!transbordoId || !destino) return "";
   const placa = normPlaca(destino.placa || destino.tanka_codigo || "");
   const barril = String(destino.barril || "").trim();
   if (!placa && !destino.vasilhame_existente_id) return "";
-  return `${transbordoId}|${destino.vasilhame_existente_id || ""}|${placa}|${barril}`;
+  const idxPart =
+    destinoIndex != null && destinoIndex !== ""
+      ? String(destinoIndex)
+      : "";
+  return `${transbordoId}|${destino.vasilhame_existente_id || ""}|${placa}|${barril}|${idxPart}`;
 }
 
 /** @type {WeakMap<Array, Map<string, Map<string, number>>>} */
@@ -523,7 +539,7 @@ export function computeTankaFifoVasilhameShares(transbordos = []) {
           }
           return;
         }
-        const destinoKey = tankaFifoDestinoShareKey(t.id, d);
+        const destinoKey = tankaFifoDestinoShareKey(t.id, d, idx);
         if (!destinoKey) return;
         for (const c of destinoCompositions[idx] || []) {
           const estId = virtualOrigens[c.origem_index]?.estoque_id || null;
@@ -560,15 +576,21 @@ export function computeTankaFifoVasilhameShares(transbordos = []) {
 
 /**
  * Litros deste estoque em um destino de OP, segundo o FIFO real da tanka.
+ * @param {Map<string, Map<string, number>>} shares
+ * @param {string} transbordoId
+ * @param {object} destino
+ * @param {string} estoqueId
+ * @param {number|string|null} [destinoIndex]
  */
 export function getTankaFifoShareForDestino(
   shares,
   transbordoId,
   destino,
-  estoqueId
+  estoqueId,
+  destinoIndex = null
 ) {
   if (!shares || !transbordoId || !destino || !estoqueId) return 0;
-  const key = tankaFifoDestinoShareKey(transbordoId, destino);
+  const key = tankaFifoDestinoShareKey(transbordoId, destino, destinoIndex);
   if (!key) return 0;
   const byEst = shares.get(key);
   if (!byEst) return 0;

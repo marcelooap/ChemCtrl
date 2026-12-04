@@ -291,7 +291,8 @@ function createChannel(tableName) {
         dispatchToCallbacks(
           tableName,
           {
-            eventType:'REFRESH'
+            eventType: 'REFRESH',
+            reason: 'subscribed',
           }
         );
 

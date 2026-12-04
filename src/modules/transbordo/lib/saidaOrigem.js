@@ -346,14 +346,26 @@ export function saidaItemChave(item) {
 /**
  * O estoque deste item já foi baixado (status atual).
  * `validado: false` é pendente (novo item ou desvalidado).
+ * `validado: true` só conta se o módulo/saída ainda estiver validado —
+ * desvalidar a saída remove a baixa do histórico e do saldo.
  * Sem a flag, vale a validação do módulo (saídas antigas).
  */
 export function itemFoiBaixado(item, saida) {
   if (!item || isItemSaidaVazio(item)) return false;
   if (item.validado === false) return false;
-  if (item.validado === true) return true;
-  if (!saida) return false;
-  return isSaidaValidadaNoModulo(saida, resolveItemOrigem(item));
+  if (!saida) return item.validado === true;
+  // Sem validação do módulo não há baixa efetiva (saldo / histórico / Expedido).
+  if (!isSaidaValidadaNoModulo(saida, resolveItemOrigem(item))) return false;
+  return true;
+}
+
+/**
+ * Item com flag operacional de validação ainda ligada, mesmo se o módulo
+ * já estiver pendente (estado órfão após desvalidação incompleta).
+ * Usado só para selecionar o que limpar ao desvalidar de novo.
+ */
+export function itemTemFlagValidadoOrfao(item) {
+  return Boolean(item && !isItemSaidaVazio(item) && item.validado === true);
 }
 
 /**

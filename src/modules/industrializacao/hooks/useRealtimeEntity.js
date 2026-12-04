@@ -15,6 +15,8 @@ import { onEntityChange } from '@industrializacao/lib/entityEvents';
 
 const POLL_INTERVAL_MS = 30000;
 const HEALTHY_STATUS = 'connected';
+/** Janela em que REFRESH da 1ª assinatura (SUBSCRIBED) é ignorado — o mount já fez o fetch. */
+const SKIP_SUBSCRIBED_MS = 2500;
 
 export function useRealtimeEntity(entityName, fetchFn, deps = [], transform = (x) => x) {
   const [data, setData] = useState([]);
@@ -28,6 +30,7 @@ export function useRealtimeEntity(entityName, fetchFn, deps = [], transform = (x
   const inFlightRef = useRef(null);
   const mountedRef = useRef(true);
   const abortRef = useRef(null);
+  const mountedAtRef = useRef(0);
 
   const reload = useCallback(() => {
     if (abortRef.current) {
@@ -75,6 +78,16 @@ export function useRealtimeEntity(entityName, fetchFn, deps = [], transform = (x
     const { eventType, new: newRecord, old: oldRecord } = payload;
 
     if (eventType === 'REFRESH') {
+      // SUBSCRIBED dispara REFRESH em cada canal; ignorar na janela do mount
+      // evita dobrar o fan-out logo após o fetch inicial (igual Painel).
+      const mountedAt = mountedAtRef.current;
+      if (
+        mountedAt &&
+        Date.now() - mountedAt < SKIP_SUBSCRIBED_MS &&
+        (payload?.reason === 'subscribed' || payload?.reason == null)
+      ) {
+        return;
+      }
       silentReload();
       return;
     }
@@ -115,6 +128,7 @@ export function useRealtimeEntity(entityName, fetchFn, deps = [], transform = (x
 
   useEffect(() => {
     mountedRef.current = true;
+    mountedAtRef.current = Date.now();
     reload();
 
     const unsubWS = subscribeToTable(entityName, handleChange);

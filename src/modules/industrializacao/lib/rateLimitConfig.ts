@@ -19,10 +19,12 @@ export const LOGIN_RETRY_AFTER_SEC = 15 * 60;
 // `limit` = tokens renovados por minuto (regime permanente).
 // `burst` = tokens disponíveis de imediato, sem esperar refill (evita bloqueio artificial).
 // ---------------------------------------------------------------------------
+// Burst precisa caber o fan-out de uma tela (várias entidades em paralelo) +
+// navegação rápida entre páginas, sem bloquear artificialmente o uso normal.
 export const READ_LIMITS_BY_ROLE: Record<UserRole, { limit: number; burst: number }> = {
-  administrador: { limit: 200, burst: 40 },
-  supervisor: { limit: 150, burst: 30 },
-  operacional: { limit: 100, burst: 20 },
+  administrador: { limit: 300, burst: 80 },
+  supervisor: { limit: 220, burst: 60 },
+  operacional: { limit: 180, burst: 50 },
 };
 export const DEFAULT_ROLE: UserRole = 'operacional';
 
@@ -165,17 +167,33 @@ export function classifyRpc(functionName: string): RateLimitKind {
 /**
  * Lê o perfil do usuário autenticado diretamente do localStorage.
  * Não depende de React/Context — usado por módulos utilitários fora de componentes.
+ *
+ * Prioriza nivel_acesso/nivel e slug/id canônicos. Não usa perfil.nome — nomes
+ * customizados ("TI", "Qualidade") classificavam admin como operacional e
+ * aplicavam o bucket mais restritivo indevidamente.
  */
 export function getCurrentUserRole(): UserRole {
   try {
     const raw = localStorage.getItem('chemctrl_session');
     if (!raw) return DEFAULT_ROLE;
     const parsed = JSON.parse(raw);
-    const candidate = String(
-      parsed?.perfil?.slug || parsed?.perfil?.nome || parsed?.nivel_acesso || '',
-    ).toLowerCase();
-    if (candidate.startsWith('admin')) return 'administrador';
-    if (candidate.startsWith('supervisor')) return 'supervisor';
+
+    const nivel = String(parsed?.nivel_acesso || parsed?.nivel || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    if (nivel.startsWith('admin')) return 'administrador';
+    if (nivel.startsWith('supervisor')) return 'supervisor';
+
+    const slug = String(parsed?.perfil?.slug || '').toLowerCase();
+    const perfilId = String(parsed?.perfil?.id || '');
+    if (slug === 'administrador' || perfilId === 'perfil_administrador') {
+      return 'administrador';
+    }
+    if (slug === 'supervisor' || perfilId === 'perfil_supervisor') {
+      return 'supervisor';
+    }
+
     return DEFAULT_ROLE;
   } catch {
     return DEFAULT_ROLE;

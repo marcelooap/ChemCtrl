@@ -1,0 +1,277 @@
+{
+  "ops": [
+    {
+      "code": "T373",
+      "origens": [
+        {
+          "tipo": "entrada",
+          "tanka": "E604 - ALCOOL ANIDRO — Lote 50003045856",
+          "vol": 44730,
+          "lote": "50003045856",
+          "entrada_id": "9c4e5bad-1184-44b3-bdfe-64a570b75596"
+        }
+      ],
+      "destinos": [
+        {
+          "tipo": "Tankagem",
+          "placa": "TANKA 14",
+          "vol": 25239,
+          "share523": null,
+          "share571": null,
+          "allShares": null
+        },
+        {
+          "tipo": "Tankagem",
+          "placa": "TANKA 15",
+          "vol": 19491,
+          "share523": null,
+          "share571": null,
+          "allShares": null
+        }
+      ]
+    },
+    {
+      "code": "T425",
+      "origens": [
+        {
+          "tipo": "tanka",
+          "tanka": "TANKA 15 - ALCOOL ANIDRO (13.172 L)",
+          "vol": 13172,
+          "lote": "50003045856",
+          "entrada_id": "04441f26-07a2-4ae0-a39d-d5ce4b6d1fd2"
+        },
+        {
+          "tipo": "tanka",
+          "tanka": "TANKA 14 - ALCOOL ANIDRO (25.800 L)",
+          "vol": 11828,
+          "lote": "50003045856",
+          "entrada_id": "8743a864-49da-4e2d-9e64-52ee0d728430"
+        }
+      ],
+      "destinos": [
+        {
+          "tipo": "Vasilhame",
+          "placa": "10800-9",
+          "vol": 5000,
+          "share523": 5000,
+          "share571": 0,
+          "allShares": {
+            "9c4e5bad-1184-44b3-bdfe-64a570b75596": 5000
+          }
+        },
+        {
+          "tipo": "Vasilhame",
+          "placa": "108150502",
+          "vol": 5000,
+          "share523": 5000,
+          "share571": 0,
+          "allShares": {
+            "9c4e5bad-1184-44b3-bdfe-64a570b75596": 5000
+          }
+        },
+        {
+          "tipo": "Vasilhame",
+          "placa": "1210142010",
+          "vol": 3172,
+          "share523": 5000,
+          "share571": 0,
+          "allShares": {
+            "9c4e5bad-1184-44b3-bdfe-64a570b75596": 5000
+          }
+        },
+        {
+          "tipo": "Vasilhame",
+          "placa": "1210142010",
+          "vol": 1828,
+          "share523": 5000,
+          "share571": 0,
+          "allShares": {
+            "9c4e5bad-1184-44b3-bdfe-64a570b75596": 5000
+          }
+        },
+        {
+          "tipo": "Vasilhame",
+          "placa": "13215-4",
+          "vol": 5000,
+          "share523": 5000,
+          "share571": 0,
+          "allShares": {
+            "9c4e5bad-1184-44b3-bdfe-64a570b75596": 5000
+          }
+        },
+        {
+          "tipo": "Vasilhame",
+          "placa": "17656-9",
+          "vol": 5000,
+          "share523": 5000,
+          "share571": 0,
+          "allShares": {
+            "9c4e5bad-1184-44b3-bdfe-64a570b75596": 5000
+          }
+        }
+      ]
+    },
+    {
+      "code": "T429",
+      "origens": [
+        {
+          "tipo": "entrada",
+          "tanka": "E647 - ALCOOL ANIDRO — Lote 050003050191",
+          "vol": 44405,
+          "lote": "050003050191",
+          "entrada_id": "0d9658a1-97bd-48fb-a236-df511131b352"
+        }
+      ],
+      "destinos": [
+        {
+          "tipo": "Tankagem",
+          "placa": "TANKA 16",
+          "vol": 25800,
+          "share523": null,
+          "share571": null,
+          "allShares": null
+        },
+        {
+          "tipo": "Tankagem",
+          "placa": "TANKA 15",
+          "vol": 18605,
+          "share523": null,
+          "share571": null,
+          "allShares": null
+        }
+      ]
+    },
+    {
+      "code": "T512",
+      "origens": [
+        {
+          "tipo": "tanka",
+          "tanka": "TANKA 14",
+          "vol": 13411,
+          "lote": "50003045856",
+          "entrada_id": "8743a864-49da-4e2d-9e64-52ee0d728430"
+        },
+        {
+          "tipo": "tanka",
+          "tanka": "TANKA 15",
+          "vol": 1589,
+          "lote": "050003050191",
+          "entrada_id": "04441f26-07a2-4ae0-a39d-d5ce4b6d1fd2"
+        }
+      ],
+      "destinos": [
+        {
+          "tipo": "Vasilhame",
+          "placa": "118770503",
+          "vol": 5000,
+          "lote": "50003045856",
+          "share523": 5000,
+          "share571": 0,
+          "allShares": {
+            "9c4e5bad-1184-44b3-bdfe-64a570b75596": 5000
+          }
+        },
+        {
+          "tipo": "Vasilhame",
+          "placa": "1210132014",
+          "vol": 5000,
+          "lote": "50003045856",
+          "share523": 5000,
+          "share571": 0,
+          "allShares": {
+            "9c4e5bad-1184-44b3-bdfe-64a570b75596": 5000
+          }
+        },
+        {
+          "tipo": "Vasilhame",
+          "placa": "17518-3",
+          "vol": 5000,
+          "lote": "50003045856",
+          "share523": 3972,
+          "share571": 1028,
+          "allShares": {
+            "9c4e5bad-1184-44b3-bdfe-64a570b75596": 3972,
+            "0d9658a1-97bd-48fb-a236-df511131b352": 1028
+          }
+        }
+      ]
+    },
+    {
+      "code": "T549",
+      "origens": [
+        {
+          "tipo": "tanka",
+          "tanka": "TANKA 15",
+          "vol": 561,
+          "lote": "50003045856",
+          "entrada_id": "04441f26-07a2-4ae0-a39d-d5ce4b6d1fd2"
+        },
+        {
+          "tipo": "tanka",
+          "tanka": "TANKA 15",
+          "vol": 9439,
+          "lote": "050003050191",
+          "entrada_id": "04441f26-07a2-4ae0-a39d-d5ce4b6d1fd2"
+        }
+      ],
+      "destinos": [
+        {
+          "tipo": "Vasilhame",
+          "placa": "26017-5",
+          "vol": 5000,
+          "lote": "050003050191",
+          "share523": 0,
+          "share571": 5000,
+          "allShares": {
+            "0d9658a1-97bd-48fb-a236-df511131b352": 5000
+          }
+        },
+        {
+          "tipo": "Vasilhame",
+          "placa": "25657-1",
+          "vol": 5000,
+          "lote": "050003050191",
+          "share523": 0,
+          "share571": 5000,
+          "allShares": {
+            "0d9658a1-97bd-48fb-a236-df511131b352": 5000
+          }
+        }
+      ]
+    }
+  ],
+  "tankas": {
+    "TANKA 14": {
+      "rem": {},
+      "rem523": 0,
+      "rem571": 0,
+      "lotes": []
+    },
+    "TANKA 15": {
+      "rem": {
+        "0d9658a1-97bd-48fb-a236-df511131b352": 7577
+      },
+      "rem523": 0,
+      "rem571": 7577,
+      "lotes": [
+        {
+          "lote": "050003050191",
+          "qL": 7577
+        }
+      ]
+    },
+    "TANKA 16": {
+      "rem": {
+        "0d9658a1-97bd-48fb-a236-df511131b352": 25800
+      },
+      "rem523": 0,
+      "rem571": 25800,
+      "lotes": [
+        {
+          "lote": "050003050191",
+          "qL": 25800
+        }
+      ]
+    }
+  }
+}

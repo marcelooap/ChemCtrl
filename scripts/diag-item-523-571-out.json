@@ -1,0 +1,402 @@
+{
+  "generatedAt": "2026-12-04T16:13:26.524Z",
+  "items": [
+    {
+      "codigo_estoque": 523,
+      "id": "9c4e5bad-1184-44b3-bdfe-64a570b75596",
+      "db_id": 666,
+      "produto": "ALCOOL ANIDRO",
+      "cliente": "VIBRA ENERGIA",
+      "lote": "50003045856",
+      "densidade": 0.7909,
+      "unidade": "L",
+      "saldo_inicial": 44730,
+      "quantidade_op": 44730,
+      "saldo_calculado": 15758,
+      "locais": {
+        "vasilhames": 15758,
+        "tankas": 0,
+        "patio": 0,
+        "total": 15758,
+        "unidade": "L"
+      },
+      "soma_locais": 15758,
+      "grade": {
+        "embalado": 0,
+        "tanque": 15758,
+        "tanka": 0,
+        "tanque_mais_tanka": 15758
+      },
+      "historico_embalagens": {
+        "rows": 11,
+        "total_volume_exib": 44730,
+        "total_volume_raw": 44730,
+        "items": [
+          {
+            "op": "T397",
+            "transbordoId": "a994e74f-8baf-489f-9b2b-28bff4e56476",
+            "tipo": "Vasilhame",
+            "codigo": "T397",
+            "volume_raw": 758,
+            "volume_exib": 758,
+            "peso_exib": 600,
+            "destino": {
+              "tipo": "Vasilhame",
+              "placa": "06895-1",
+              "volume": 758
+            }
+          },
+          {
+            "op": "T397",
+            "transbordoId": "a994e74f-8baf-489f-9b2b-28bff4e56476",
+            "tipo": "Vasilhame",
+            "codigo": "T397",
+            "volume_raw": 5000,
+            "volume_exib": 5000,
+            "peso_exib": 3955,
+            "destino": {
+              "tipo": "Vasilhame",
+              "placa": "10709-4",
+              "volume": 5000
+            }
+          },
+          {
+            "op": "T425",
+            "transbordoId": "136f0e6b-ddcf-40e0-9bbb-a318720fdae5",
+            "tipo": "Vasilhame",
+            "codigo": "T425",
+            "volume_raw": 5000,
+            "volume_exib": 5000,
+            "peso_exib": 3955,
+            "destino": {
+              "tipo": "Vasilhame",
+              "placa": "10800-9",
+              "volume": 5000
+            }
+          },
+          {
+            "op": "T425",
+            "transbordoId": "136f0e6b-ddcf-40e0-9bbb-a318720fdae5",
+            "tipo": "Vasilhame",
+            "codigo": "T425",
+            "volume_raw": 5000,
+            "volume_exib": 5000,
+            "peso_exib": 3955,
+            "destino": {
+              "tipo": "Vasilhame",
+              "placa": "108150502",
+              "volume": 5000
+            }
+          },
+          {
+            "op": "T425",
+            "transbordoId": "136f0e6b-ddcf-40e0-9bbb-a318720fdae5",
+            "tipo": "Vasilhame",
+            "codigo": "T425",
+            "volume_raw": 3172,
+            "volume_exib": 3172,
+            "peso_exib": 2509,
+            "destino": {
+              "tipo": "Vasilhame",
+              "placa": "1210142010",
+              "volume": 3172
+            }
+          },
+          {
+            "op": "T425",
+            "transbordoId": "136f0e6b-ddcf-40e0-9bbb-a318720fdae5",
+            "tipo": "Vasilhame",
+            "codigo": "T425",
+            "volume_raw": 1828,
+            "volume_exib": 1828,
+            "peso_exib": 1446,
+            "destino": {
+              "tipo": "Vasilhame",
+              "placa": "1210142010",
+              "volume": 1828
+            }
+          },
+          {
+            "op": "T425",
+            "transbordoId": "136f0e6b-ddcf-40e0-9bbb-a318720fdae5",
+            "tipo": "Vasilhame",
+            "codigo": "T425",
+            "volume_raw": 5000,
+            "volume_exib": 5000,
+            "peso_exib": 3955,
+            "destino": {
+              "tipo": "Vasilhame",
+              "placa": "13215-4",
+              "volume": 5000
+            }
+          },
+          {
+            "op": "T425",
+            "transbordoId": "136f0e6b-ddcf-40e0-9bbb-a318720fdae5",
+            "tipo": "Vasilhame",
+            "codigo": "T425",
+            "volume_raw": 5000,
+            "volume_exib": 5000,
+            "peso_exib": 3955,
+            "destino": {
+              "tipo": "Vasilhame",
+              "placa": "17656-9",
+              "volume": 5000
+            }
+          },
+          {
+            "op": "T512",
+            "transbordoId": "b2e72001-299d-434e-abaf-fa384b11f0ea",
+            "tipo": "Vasilhame",
+            "codigo": "T512",
+            "volume_raw": 5000,
+            "volume_exib": 5000,
+            "peso_exib": 3955,
+            "destino": {
+              "tipo": "Vasilhame",
+              "placa": "118770503",
+              "volume": 5000
+            }
+          },
+          {
+            "op": "T512",
+            "transbordoId": "b2e72001-299d-434e-abaf-fa384b11f0ea",
+            "tipo": "Vasilhame",
+            "codigo": "T512",
+            "volume_raw": 5000,
+            "volume_exib": 5000,
+            "peso_exib": 3955,
+            "destino": {
+              "tipo": "Vasilhame",
+              "placa": "1210132014",
+              "volume": 5000
+            }
+          },
+          {
+            "op": "T512",
+            "transbordoId": "b2e72001-299d-434e-abaf-fa384b11f0ea",
+            "tipo": "Vasilhame",
+            "codigo": "T512",
+            "volume_raw": 3972,
+            "volume_exib": 3972,
+            "peso_exib": 3141.455,
+            "destino": {
+              "tipo": "Vasilhame",
+              "placa": "17518-3",
+              "volume": 5000
+            }
+          }
+        ]
+      },
+      "destinos_fifo": {
+        "rows": 2,
+        "total_volume_exib": 44730,
+        "items": [
+          {
+            "op": "T373",
+            "transbordoId": "86ae9183-b8ed-41e1-abac-ce5269fb3809",
+            "tipo": "Tankagem",
+            "codigo": "T373",
+            "volume_raw": 25239,
+            "volume_exib": 25239,
+            "peso_exib": 19962,
+            "destino": {
+              "tipo": "Tankagem",
+              "tanka": "TANKA 14",
+              "volume": 25239
+            }
+          },
+          {
+            "op": "T373",
+            "transbordoId": "86ae9183-b8ed-41e1-abac-ce5269fb3809",
+            "tipo": "Tankagem",
+            "codigo": "T373",
+            "volume_raw": 19491,
+            "volume_exib": 19491,
+            "peso_exib": 15415.432,
+            "destino": {
+              "tipo": "Tankagem",
+              "tanka": "TANKA 15",
+              "volume": 19491
+            }
+          }
+        ]
+      },
+      "gap_grade_vs_historico": -28972,
+      "patio_mesmo_lote": [
+        {
+          "id": "7d7bad4e-7021-4939-885f-69d5223fb304",
+          "placa": "10800-9",
+          "tipo": "Vasilhame",
+          "status": "No Pátio",
+          "volume": 5000,
+          "peso": 3955,
+          "lote": "50003045856",
+          "op": "T425",
+          "composicao": [
+            {
+              "estoque_id": null,
+              "entrada_id": null,
+              "lote": "50003045856",
+              "qL": 5000
+            }
+          ]
+        },
+        {
+          "id": "d08c5b10-f8c1-4759-80a3-b658245853cc",
+          "placa": "1210142010",
+          "tipo": "Vasilhame",
+          "status": "No Pátio",
+          "volume": 5000,
+          "peso": 3955,
+          "lote": "50003045856",
+          "op": "T425",
+          "composicao": [
+            {
+              "estoque_id": null,
+              "entrada_id": null,
+              "lote": "50003045856",
+              "qL": 3172
+            },
+            {
+              "estoque_id": null,
+              "entrada_id": null,
+              "lote": "50003045856",
+              "qL": 1828
+            }
+          ]
+        },
+        {
+          "id": "9d3d282b-fbf9-4aaa-9ad1-7cf281b7c67c",
+          "placa": "13215-4",
+          "tipo": "Vasilhame",
+          "status": "No Pátio",
+          "volume": 5000,
+          "peso": 3955,
+          "lote": "50003045856",
+          "op": "T425",
+          "composicao": [
+            {
+              "estoque_id": null,
+              "entrada_id": null,
+              "lote": "50003045856",
+              "qL": 5000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "codigo_estoque": 571,
+      "id": "0d9658a1-97bd-48fb-a236-df511131b352",
+      "db_id": 725,
+      "produto": "ALCOOL ANIDRO",
+      "cliente": "VIBRA ENERGIA",
+      "lote": "050003050191",
+      "densidade": 0.7909,
+      "unidade": "L",
+      "saldo_inicial": 44405,
+      "quantidade_op": 44405,
+      "saldo_calculado": 33377,
+      "locais": {
+        "vasilhames": 0,
+        "tankas": 33377,
+        "patio": 0,
+        "total": 33377,
+        "unidade": "L"
+      },
+      "soma_locais": 33377,
+      "grade": {
+        "embalado": 0,
+        "tanque": 0,
+        "tanka": 33377,
+        "tanque_mais_tanka": 33377
+      },
+      "historico_embalagens": {
+        "rows": 3,
+        "total_volume_exib": 11028,
+        "total_volume_raw": 11028,
+        "items": [
+          {
+            "op": "T512",
+            "transbordoId": "b2e72001-299d-434e-abaf-fa384b11f0ea",
+            "tipo": "Vasilhame",
+            "codigo": "T512",
+            "volume_raw": 1028,
+            "volume_exib": 1028,
+            "peso_exib": 813.045,
+            "destino": {
+              "tipo": "Vasilhame",
+              "placa": "17518-3",
+              "volume": 5000
+            }
+          },
+          {
+            "op": "T549",
+            "transbordoId": "1459a5a8-4ad6-461c-859f-e77446e65df9",
+            "tipo": "Vasilhame",
+            "codigo": "T549",
+            "volume_raw": 5000,
+            "volume_exib": 5000,
+            "peso_exib": 3955,
+            "destino": {
+              "tipo": "Vasilhame",
+              "placa": "26017-5",
+              "volume": 5000
+            }
+          },
+          {
+            "op": "T549",
+            "transbordoId": "1459a5a8-4ad6-461c-859f-e77446e65df9",
+            "tipo": "Vasilhame",
+            "codigo": "T549",
+            "volume_raw": 5000,
+            "volume_exib": 5000,
+            "peso_exib": 3955,
+            "destino": {
+              "tipo": "Vasilhame",
+              "placa": "25657-1",
+              "volume": 5000
+            }
+          }
+        ]
+      },
+      "destinos_fifo": {
+        "rows": 2,
+        "total_volume_exib": 44405,
+        "items": [
+          {
+            "op": "T429",
+            "transbordoId": "741c6960-867a-4a85-85d0-178ca74b09e8",
+            "tipo": "Tankagem",
+            "codigo": "T429",
+            "volume_raw": 25800,
+            "volume_exib": 25800,
+            "peso_exib": 20405.22,
+            "destino": {
+              "tipo": "Tankagem",
+              "tanka": "TANKA 16",
+              "volume": 25800
+            }
+          },
+          {
+            "op": "T429",
+            "transbordoId": "741c6960-867a-4a85-85d0-178ca74b09e8",
+            "tipo": "Tankagem",
+            "codigo": "T429",
+            "volume_raw": 18605,
+            "volume_exib": 18605,
+            "peso_exib": 14715,
+            "destino": {
+              "tipo": "Tankagem",
+              "tanka": "TANKA 15",
+              "volume": 18605
+            }
+          }
+        ]
+      },
+      "gap_grade_vs_historico": 22349,
+      "patio_mesmo_lote": []
+    }
+  ]
+}

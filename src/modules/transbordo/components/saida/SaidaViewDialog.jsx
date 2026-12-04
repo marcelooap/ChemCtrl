@@ -67,6 +67,7 @@ import {
   isSaidaCancelada,
   isItemValidadoParaExibicao,
   itemFoiBaixado,
+  itemTemFlagValidadoOrfao,
   saidaTemItemPendenteNoModulo,
   isTanqueVazioItem,
   descricaoCarregamentoGenerico,
@@ -671,6 +672,8 @@ export default function SaidaViewDialog({
   };
 
   const itemJaValidado = (item) => isItemValidadoParaExibicao(item, saida);
+  const itemPodeDesvalidar = (item) =>
+    itemFoiBaixado(item, saida) || itemTemFlagValidadoOrfao(item);
   const itemStatusAtual = (item) =>
     itemFoiBaixado(item, saida) ? "Validado" : "Pendente";
 
@@ -1160,7 +1163,7 @@ export default function SaidaViewDialog({
                           )}
                         </td>
                         <td className="px-2 py-2.5 text-center whitespace-nowrap">
-                          {!isForeignModule && itemFoiBaixado(item, saida) ? (
+                          {!isForeignModule && itemPodeDesvalidar(item) ? (
                             <button
                               type="button"
                               className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-xs font-medium text-amber-800 hover:bg-amber-50 disabled:opacity-60"

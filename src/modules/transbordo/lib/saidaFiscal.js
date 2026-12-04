@@ -26,6 +26,7 @@ import {
   allModulosRelevantesValidados,
   getModulosRelevantesSaida,
   itemFoiBaixado,
+  itemTemFlagValidadoOrfao,
   isTanqueVazioItem,
   isItemSaidaVazio,
   calcSaidaQuantidadeTotal,
@@ -99,7 +100,9 @@ function mergeValidacaoModulos(saida, moduleScope, checked, userNome) {
       ? { ...saida.validacao_modulos }
       : {};
   const hasEntries = Object.keys(prev).length > 0;
+  // Legado: só seed como validado ao CONFIRMAR validação (nunca ao desvalidar).
   if (
+    checked &&
     !hasEntries &&
     (saida?.enviado_ao_fiscal || saida?.status === "enviado_fiscal")
   ) {
@@ -107,14 +110,27 @@ function mergeValidacaoModulos(saida, moduleScope, checked, userNome) {
       prev[m] = { validado: true };
     }
   }
-  if (!moduleScope || moduleScope === "all") return prev;
-  prev[moduleScope] = checked
-    ? {
-        validado: true,
-        usuario: userNome || null,
-        data: new Date().toISOString(),
-      }
-    : { validado: false, usuario: null, data: null };
+  const entryFor = (on) =>
+    on
+      ? {
+          validado: true,
+          usuario: userNome || null,
+          data: new Date().toISOString(),
+        }
+      : { validado: false, usuario: null, data: null };
+
+  // Escopo global: aplica o toggle em todos os módulos relevantes.
+  // Antes retornava `prev` intacto e, ao desvalidar, podia deixar
+  // validacao_modulos[*].validado = true com enviado_ao_fiscal = false.
+  if (!moduleScope || moduleScope === "all") {
+    const mods = getModulosRelevantesSaida(saida);
+    if (mods.length === 0) return prev;
+    for (const m of mods) {
+      prev[m] = entryFor(checked);
+    }
+    return prev;
+  }
+  prev[moduleScope] = entryFor(checked);
   return prev;
 }
 
@@ -300,8 +316,12 @@ export async function applySaidaFiscalToggle(
   // Validar de novo só baixa o tanque incluído depois. Reverter desfaz o que já saiu.
   const somentePendentes =
     checked && !chavesFiltro && itensPendentes.length > 0 && itensJaBaixados.length > 0;
+  // Desvalidar também limpa flag órfã (validado:true com módulo já pendente),
+  // para o histórico de embalagens deixar de mostrar a saída.
   let itensMovimento = !checked
-    ? itensEscopo.filter((item) => itemFoiBaixado(item, saida))
+    ? itensEscopo.filter(
+        (item) => itemFoiBaixado(item, saida) || itemTemFlagValidadoOrfao(item)
+      )
     : somentePendentes
       ? itensPendentes
       : itensEscopo;
@@ -891,7 +911,7 @@ export async function applySaidaItemDevalidacao(saida, item, options = {}) {
   if (!chave) {
     throw new Error("Não foi possível identificar o item para desvalidar.");
   }
-  if (!itemFoiBaixado(item, saida)) {
+  if (!itemFoiBaixado(item, saida) && !itemTemFlagValidadoOrfao(item)) {
     throw new Error("Este item já está pendente de validação.");
   }
   const moduleScope =
@@ -1168,7 +1188,10 @@ function needsExpedicaoHeal(row) {
  * (falha intermitente antiga). Seguro para rodar no carregamento da lista.
  *
  * - Industrialização (`ind_vasilhame`): status Expedido + departure_date
- * - Transbordo convencional: Expedido + data_saida quando volume já está zerado
+ * - Transbordo convencional: Expedido + data_saida quando a baixa do item
+ *   esgota o tanque (saída total mantém volume no cadastro para auditoria).
+ *   Itens já validados em saída ainda Pendente (outros itens aguardando)
+ *   também são reconciliados.
  */
 export async function reconcileValidatedSaidaEmbalagens(
   saidas = [],
@@ -1249,10 +1272,17 @@ export async function reconcileValidatedSaidaEmbalagens(
     for (const [vid, meta] of vasilhameTargets) {
       const v = byId.get(vid);
       if (!v) continue;
-      const vol = Number(v.volume) || 0;
-      // Só força Expedido quando o tanque já está fisicamente vazio.
-      if (roundVolume(vol) > 0) continue;
       if (!needsExpedicaoHeal(v)) continue;
+      const vol = Number(v.volume) || 0;
+      const volTaken = Number(meta.item?.volume_solicitado) || 0;
+      // Saída total: volume pode permanecer no cadastro (auditoria).
+      // Expede se o tanque está vazio OU se o volume baixado cobre o atual.
+      const deveExpedir = isVolumeEsgotado(
+        Math.max(0, roundVolume(vol - volTaken)),
+        volTaken,
+        vol
+      );
+      if (!deveExpedir) continue;
       patches.push({
         id: vid,
         status: "Expedido",

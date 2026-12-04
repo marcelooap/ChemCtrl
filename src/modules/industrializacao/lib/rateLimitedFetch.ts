@@ -129,26 +129,32 @@ export async function rateLimitedFetch(
   };
 
   return dedupFetch(dedupKey, async () => {
+    if (!apiCircuitBreaker.canRequest()) {
+      throw new HttpError(503, RATE_LIMIT_MESSAGES.serviceUnavailable, {
+        retryAfterSec: apiCircuitBreaker.getCooldownRemainingSec(),
+        endpoint: url,
+      });
+    }
+
+    // Token cobrado uma vez por chamada lógica — retries de leitura idempotente
+    // não devem drenar o bucket (isso gerava 429 artificial em cascata).
+    const bucket = getBucket(kind);
+    if (bucket) {
+      const acquired = await bucket.removeAsync(cost, TOKEN_WAIT_MAX_MS);
+      if (!acquired) {
+        const retryAfterSec = bucket.getRetryAfterSec(cost);
+        if (!silent429) notifyTooManyRequests();
+        throw new HttpError(429, RATE_LIMIT_MESSAGES.api, { retryAfterSec, endpoint: url });
+      }
+    }
+
     let attempt = 0;
     for (;;) {
-      if (!apiCircuitBreaker.canRequest()) {
+      if (attempt > 0 && !apiCircuitBreaker.canRequest()) {
         throw new HttpError(503, RATE_LIMIT_MESSAGES.serviceUnavailable, {
           retryAfterSec: apiCircuitBreaker.getCooldownRemainingSec(),
           endpoint: url,
         });
-      }
-
-      const bucket = getBucket(kind);
-      if (bucket) {
-        // Aguarda refill em vez de falhar imediatamente — fluxos de negócio fazem
-        // dezenas de writes sequenciais (transbordo multi-destino, etc.).
-        // eslint-disable-next-line no-await-in-loop
-        const acquired = await bucket.removeAsync(cost, TOKEN_WAIT_MAX_MS);
-        if (!acquired) {
-          const retryAfterSec = bucket.getRetryAfterSec(cost);
-          if (!silent429) notifyTooManyRequests();
-          throw new HttpError(429, RATE_LIMIT_MESSAGES.api, { retryAfterSec, endpoint: url });
-        }
       }
 
       // eslint-disable-next-line no-await-in-loop
@@ -160,13 +166,15 @@ export async function rateLimitedFetch(
         apiCircuitBreaker.recordSuccess();
       }
 
-      if (resp.status === 429 && !silent429) {
-        notifyTooManyRequests();
-      }
-
       const shouldRetry =
         isRetriableKind(kind) && isRetryableHttpStatus(resp.status) && attempt < BACKOFF_MAX_RETRIES;
-      if (!shouldRetry) return resp;
+      if (!shouldRetry) {
+        // Toast só quando a chamada realmente falhou (sem retry pendente).
+        if (resp.status === 429 && !silent429) {
+          notifyTooManyRequests();
+        }
+        return resp;
+      }
 
       const retryAfterSec = parseRetryAfterHeader(resp);
       const rawBackoff = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** attempt);

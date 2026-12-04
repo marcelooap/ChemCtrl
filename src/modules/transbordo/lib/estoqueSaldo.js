@@ -27,6 +27,7 @@ import {
   isSaidaValidadaNoModulo,
   itemFoiBaixado,
   isTanqueVazioItem,
+  resolveItemOrigem,
   ORIGEM_TRANSBORDO,
 } from "@transbordo/lib/saidaOrigem";
 import {
@@ -1053,6 +1054,28 @@ export function listHistoricoTransbordosEncadeados(
       const fifoVolByDestinoIdx = new Map();
       /** OP tem mapa FIFO tanka→pátio (mesmo que a fatia deste estoque seja 0). */
       let opHasTankaFifoShares = false;
+      // Shares são por destino (já agregam todas as origens tanka). Popular
+      // uma vez — somar dentro do loop de origens duplicava o volume no
+      // histórico (ALCOOL ANIDRO 523/571: 5.000 L → 10.000 L).
+      if (saldoCtx?.tankaFifoSharesByDestinoKey) {
+        destinos.forEach((d, di) => {
+          if (!d || d.tipo_embalagem === "Tankagem") return;
+          const key = tankaFifoDestinoShareKey(t.id, d, di);
+          const byEst = key
+            ? saldoCtx.tankaFifoSharesByDestinoKey.get(key)
+            : null;
+          if (!byEst || byEst.size === 0) return;
+          opHasTankaFifoShares = true;
+          let vol = 0;
+          for (const [estId, v] of byEst) {
+            if (idsEqual(estId, id)) vol += Number(v) || 0;
+          }
+          if (vol > 0) {
+            fifoVolByDestinoIdx.set(di, roundVolume(vol));
+          }
+        });
+      }
+      const fifoHitThisEstoque = fifoVolByDestinoIdx.size > 0;
       origensFifo.forEach((o, idx) => {
         if (!origemMatchesEmbalagemKeys(o, trackedKeys, vasilhames)) return;
         if (
@@ -1065,30 +1088,7 @@ export function listHistoricoTransbordosEncadeados(
         // irmãs (E707 1.094 kg → histórico 44.000 L da TANKA 19).
         if ((o.tipo_origem || "") === "tanka") {
           const loteOk = origemCarregaLoteRastreado(o, trackedLotes);
-          let fifoHit = false;
-          if (saldoCtx?.tankaFifoSharesByDestinoKey) {
-            destinos.forEach((d, di) => {
-              if (!d || d.tipo_embalagem === "Tankagem") return;
-              const key = tankaFifoDestinoShareKey(t.id, d);
-              const byEst = key
-                ? saldoCtx.tankaFifoSharesByDestinoKey.get(key)
-                : null;
-              if (!byEst || byEst.size === 0) return;
-              opHasTankaFifoShares = true;
-              let vol = 0;
-              for (const [estId, v] of byEst) {
-                if (idsEqual(estId, id)) vol += Number(v) || 0;
-              }
-              if (vol > 0) {
-                fifoHit = true;
-                fifoVolByDestinoIdx.set(
-                  di,
-                  roundVolume((fifoVolByDestinoIdx.get(di) || 0) + vol)
-                );
-              }
-            });
-          }
-          if (fifoHit) {
+          if (fifoHitThisEstoque) {
             matchingOrigemIdx.add(idx);
             return;
           }
@@ -1144,6 +1144,10 @@ export function listHistoricoTransbordosEncadeados(
           );
         }
         if (volume <= 0) return;
+
+        // Segurança: nunca exibir mais que o volume físico do destino.
+        const destVol = roundVolume(d.volume_total || d.volume || 0);
+        if (destVol > 0 && volume > destVol) volume = destVol;
 
         // Não atribuir mais litros do que este estoque enviou no fill FIFO.
         if (fillBudgetL > 0) {
@@ -1655,22 +1659,35 @@ function indexTankaFifoVasilhameShares(transbordos = [], vasilhames = []) {
   };
 
   for (const [destinoKey, estMap] of byDestinoKey) {
-    const [transbordoId, vasExistenteId, placa, barril = ""] = String(
-      destinoKey
-    ).split("|");
+    const parts = String(destinoKey).split("|");
+    const transbordoId = parts[0] || "";
+    const vasExistenteId = parts[1] || "";
+    const placa = parts[2] || "";
+    const barril = parts[3] || "";
+    const destinoIdxRaw = parts[4];
+    // Evita somar a mesma fatia 2× no mesmo tanque (resolved + placa).
+    const mergedVasIds = new Set();
+    const mergeOnce = (vasId) => {
+      if (!vasId || mergedVasIds.has(vasId)) return;
+      mergedVasIds.add(vasId);
+      mergeInto(vasId, estMap);
+    };
+
     // Id gravado no destino (pode estar stale após recriar o tanque).
-    if (vasExistenteId) mergeInto(vasExistenteId, estMap);
+    if (vasExistenteId) mergeOnce(vasExistenteId);
 
     const t = transbordoById.get(transbordoId);
     const destino = t
-      ? (t.destinos || []).find(
-          (d) => tankaFifoDestinoShareKey(t.id, d) === destinoKey
-        )
+      ? destinoIdxRaw !== undefined && destinoIdxRaw !== ""
+        ? (t.destinos || [])[Number(destinoIdxRaw)]
+        : (t.destinos || []).find(
+            (d, di) => tankaFifoDestinoShareKey(t.id, d, di) === destinoKey
+          )
       : null;
     const resolved = destino
       ? resolveVasilhameFromDestino(destino, t, vasilhames)
       : null;
-    if (resolved?.id) mergeInto(resolved.id, estMap);
+    if (resolved?.id) mergeOnce(resolved.id);
 
     // Placa/barril: garante lookup mesmo com vasilhame_existente_id vazio
     // ou divergente (METANOL Vibra T550 — Saldo Tanque split entre irmãs).
@@ -1678,7 +1695,7 @@ function indexTankaFifoVasilhameShares(transbordos = [], vasilhames = []) {
       const pb = placaBarrilKey(placa, barril);
       if (pb !== EMPTY_PLACA_KEY) {
         for (const v of vasIdx.byPlacaKey.get(pb) || []) {
-          if (v?.id) mergeInto(v.id, estMap);
+          if (v?.id) mergeOnce(v.id);
         }
       }
       // normPlaca no key pode diferir de placaBarrilKey — tenta match frouxo.
@@ -1690,7 +1707,7 @@ function indexTankaFifoVasilhameShares(transbordos = [], vasilhames = []) {
           if (barril && String(v.barril || "").trim() !== String(barril).trim()) {
             continue;
           }
-          mergeInto(v.id, estMap);
+          mergeOnce(v.id);
         }
       }
     }
@@ -2403,8 +2420,9 @@ function sameProdutoSaidaEstoque(item, estoqueItem) {
 /**
  * Lista saídas que efetivamente baixaram o estoque
  * (embalado direto + convencional via vasilhame/transbordo).
- * Alinha com o saldo: item desvalidado ou saída pendente não entram.
- * Ao validar de novo, o registro volta a aparecer.
+ * Alinha com o saldo: só itens baixados (`itemFoiBaixado`).
+ * Saída ainda Pendente na lista (outros itens aguardando) mantém o
+ * registro dos itens já validados; some só ao desvalidar o item/módulo.
  */
 export function listSaidasHistoricoForEstoque(
   estoqueItem,
@@ -2424,6 +2442,9 @@ export function listSaidasHistoricoForEstoque(
   (saidas || []).forEach((saida) => {
     (saida.itens || []).forEach((item, idx) => {
       // Mesmo critério de calcSaidasEmbalado / baixa fiscal: só o que debitou.
+      // Saída pendente/desvalidada não aparece; volta ao validar de novo.
+      if (!isSaidaValidadaNoModulo(saida, resolveItemOrigem(item))) return;
+      if (item.validado === false) return;
       if (!itemFoiBaixado(item, saida)) return;
 
       let quantidade = 0;
@@ -2455,6 +2476,8 @@ export function listSaidasHistoricoForEstoque(
       } else if (item.tipo === "convencional" && item.vasilhame_id) {
         const v = vasilhameById.get(item.vasilhame_id);
         if (v) {
+          // Item já baixado conta mesmo com a saída ainda Pendente na lista
+          // (outros itens aguardando validação).
           const weights = getEstoqueWeightsForVasilhame(
             v,
             transbordos,
