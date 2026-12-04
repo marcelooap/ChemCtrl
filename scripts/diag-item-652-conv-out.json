@@ -1,0 +1,191 @@
+{
+  "total": 4500,
+  "calcSaidasConvencional": 3000,
+  "skippedValidation": 0,
+  "skippedPatio": 0,
+  "skippedWeight": 892,
+  "details": [
+    {
+      "saida": "S354",
+      "status": "enviado_fiscal",
+      "itemValidado": true,
+      "vasId": "f29aacd8-8d38-42ee-b8dc-5a163c99f859",
+      "placa": "04987-7",
+      "vasStatus": "Expedido",
+      "vasVol": 1500,
+      "data_saida": "2026-12-01",
+      "numero_op": "T522",
+      "volSol": 1500,
+      "qtdSol": 1605,
+      "w": 1,
+      "contrib": 1500,
+      "weights": [
+        {
+          "id": "1737f2f9-dd23-4113-83d2-a75848b7ae7b",
+          "w": 1
+        }
+      ],
+      "composicao": [
+        {
+          "estoque_id": "1737f2f9-dd23-4113-83d2-a75848b7ae7b",
+          "entrada_id": "1737f2f9-dd23-4113-83d2-a75848b7ae7b",
+          "qL": 1500,
+          "qKg": 1605,
+          "lote": "OS-2023-26",
+          "op": "T522"
+        }
+      ]
+    },
+    {
+      "saida": "S354",
+      "status": "enviado_fiscal",
+      "itemValidado": true,
+      "vasId": "fa0ffae4-2c1c-4d74-a55b-a97d6286dee7",
+      "placa": "13062-3",
+      "vasStatus": "Expedido",
+      "vasVol": 1500,
+      "data_saida": "2026-12-01",
+      "numero_op": "T522",
+      "volSol": 1500,
+      "qtdSol": 1605,
+      "w": 1,
+      "contrib": 1500,
+      "weights": [
+        {
+          "id": "1737f2f9-dd23-4113-83d2-a75848b7ae7b",
+          "w": 1
+        }
+      ],
+      "composicao": [
+        {
+          "estoque_id": "1737f2f9-dd23-4113-83d2-a75848b7ae7b",
+          "entrada_id": "1737f2f9-dd23-4113-83d2-a75848b7ae7b",
+          "qL": 1500,
+          "qKg": 1605,
+          "lote": "OS-2023-26",
+          "op": "T522"
+        }
+      ]
+    },
+    {
+      "saida": "S020",
+      "status": "enviado_fiscal",
+      "vasId": "fa0ffae4-2c1c-4d74-a55b-a97d6286dee7",
+      "placa": "13062-3",
+      "vasStatus": "Expedido",
+      "vasVol": 1500,
+      "data_saida": "2026-12-01",
+      "numero_op": "T522",
+      "volSol": 1500,
+      "qtdSol": 1605,
+      "w": 1,
+      "contrib": 1500,
+      "weights": [
+        {
+          "id": "1737f2f9-dd23-4113-83d2-a75848b7ae7b",
+          "w": 1
+        }
+      ],
+      "composicao": [
+        {
+          "estoque_id": "1737f2f9-dd23-4113-83d2-a75848b7ae7b",
+          "entrada_id": "1737f2f9-dd23-4113-83d2-a75848b7ae7b",
+          "qL": 1500,
+          "qKg": 1605,
+          "lote": "OS-2023-26",
+          "op": "T522"
+        }
+      ]
+    }
+  ],
+  "sister": {
+    "codigo": 651,
+    "id": "a03e99c4-5c60-4f5f-898c-d7eb614fafd4",
+    "qtd": 4000,
+    "saldo": 2500,
+    "lote": "OF-1509-26",
+    "nf": "11043"
+  },
+  "t522": null,
+  "vasFocus": [
+    {
+      "id": "d79f5176-8818-4c5e-b389-2e27007e8f6f",
+      "placa": "13062-3",
+      "status": "Expedido",
+      "volume": 1500,
+      "data_saida": "2026-10-13",
+      "numero_op": "T033",
+      "produto": "IDOS 143 AGA",
+      "lote": "OS-1786-26",
+      "composicao": [
+        {
+          "data": "2026-10-09",
+          "lote": "OS-1786-26",
+          "entrada_id": "d64f3c4d-0b0d-4fd3-a677-0bd5c279da9a",
+          "estoque_id": "d64f3c4d-0b0d-4fd3-a677-0bd5c279da9a",
+          "lote_manual": true,
+          "origem_index": 0,
+          "quantidade_l": 1500,
+          "data_validade": "2028-09-01",
+          "quantidade_kg": 1605,
+          "data_fabricacao": "2026-10-01",
+          "transbordo_codigo": "T033"
+        }
+      ],
+      "expedido": true
+    },
+    {
+      "id": "f29aacd8-8d38-42ee-b8dc-5a163c99f859",
+      "placa": "04987-7",
+      "status": "Expedido",
+      "volume": 1500,
+      "data_saida": "2026-12-01",
+      "numero_op": "T522",
+      "produto": "IDOS 143 AGA",
+      "lote": "OS-2023-26",
+      "composicao": [
+        {
+          "data": "2026-11-30",
+          "lote": "OS-2023-26",
+          "entrada_id": "1737f2f9-dd23-4113-83d2-a75848b7ae7b",
+          "estoque_id": "1737f2f9-dd23-4113-83d2-a75848b7ae7b",
+          "lote_manual": true,
+          "origem_index": 1,
+          "quantidade_l": 1500,
+          "data_validade": "2028-11-01",
+          "quantidade_kg": 1605,
+          "data_fabricacao": "2026-12-01",
+          "transbordo_codigo": "T522"
+        }
+      ],
+      "expedido": true
+    },
+    {
+      "id": "fa0ffae4-2c1c-4d74-a55b-a97d6286dee7",
+      "placa": "13062-3",
+      "status": "Expedido",
+      "volume": 1500,
+      "data_saida": "2026-12-01",
+      "numero_op": "T522",
+      "produto": "IDOS 143 AGA",
+      "lote": "OS-2023-26",
+      "composicao": [
+        {
+          "data": "2026-11-30",
+          "lote": "OS-2023-26",
+          "entrada_id": "1737f2f9-dd23-4113-83d2-a75848b7ae7b",
+          "estoque_id": "1737f2f9-dd23-4113-83d2-a75848b7ae7b",
+          "lote_manual": true,
+          "origem_index": 1,
+          "quantidade_l": 1500,
+          "data_validade": "2028-11-01",
+          "destino_index": 3,
+          "quantidade_kg": 1605,
+          "data_fabricacao": "2026-12-01",
+          "transbordo_codigo": "T522"
+        }
+      ],
+      "expedido": true
+    }
+  ]
+}

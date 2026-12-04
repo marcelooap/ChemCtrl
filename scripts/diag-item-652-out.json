@@ -1,0 +1,70 @@
+{
+  "generatedAt": "2026-12-04T16:55:11.796Z",
+  "item": {
+    "codigo": 652,
+    "id": "1737f2f9-dd23-4113-83d2-a75848b7ae7b",
+    "produto": "IDOS 143 AGA",
+    "quantidade": 5000,
+    "unidade": "L",
+    "embalado": true,
+    "tipo_recebimento": "embalado",
+    "nf": "11043",
+    "db_saldo": 2000
+  },
+  "breakdown": {
+    "saidoEmb": 0,
+    "saidoConv": 4500,
+    "saidoPatio": 0,
+    "saidoTotal": 4500,
+    "saldoCalculado": 500,
+    "esperadoSeSoDestinos3000": 2000
+  },
+  "fifo": [
+    {
+      "op": "T522",
+      "tipo": "Vasilhame",
+      "volume_exib": 1500,
+      "peso_exib": 1605,
+      "volume_raw": 1500,
+      "destino": {
+        "tipo": "Vasilhame",
+        "placa": "04987-7",
+        "barril": "",
+        "vasId": null,
+        "vol": 1500
+      },
+      "vas": {
+        "id": "f29aacd8-8d38-42ee-b8dc-5a163c99f859",
+        "placa": "04987-7",
+        "status": "Expedido",
+        "volume": 1500,
+        "expedido": true,
+        "data_saida": "2026-12-01"
+      }
+    },
+    {
+      "op": "T522",
+      "tipo": "Vasilhame",
+      "volume_exib": 1500,
+      "peso_exib": 1605,
+      "volume_raw": 1500,
+      "destino": {
+        "tipo": "Vasilhame",
+        "placa": "13062-3",
+        "barril": "",
+        "vasId": null,
+        "vol": 1500
+      },
+      "vas": {
+        "id": "d79f5176-8818-4c5e-b389-2e27007e8f6f",
+        "placa": "13062-3",
+        "status": "Expedido",
+        "volume": 1500,
+        "expedido": true,
+        "data_saida": "2026-10-13"
+      }
+    }
+  ],
+  "hist": [],
+  "saidasLigadas": []
+}

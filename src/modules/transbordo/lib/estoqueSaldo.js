@@ -1855,57 +1855,89 @@ export function calcSaidasConvencional(
   const vasilhameById =
     saldoCtx?.vasilhameById ?? getVasilhameIndex(vasilhames).byId;
 
-  return (saidas || []).reduce((sum, saida) => {
-    if (!isSaidaValidadaNoModulo(saida, ORIGEM_TRANSBORDO)) return sum;
-    return (
-      sum +
-      (saida.itens || []).reduce((s, item) => {
-        if (item.validado === false) return s;
-        if (item.tipo !== "convencional" || !item.vasilhame_id) return s;
-        const v = vasilhameById.get(item.vasilhame_id);
-        if (!v) return s;
-        // Tanque ainda no pátio com volume/peso → conteúdo não saiu de fato
-        const aindaNoPatio =
-          (v.status || "No Pátio") === "No Pátio" &&
-          (v.data_saida == null || String(v.data_saida).trim() === "") &&
-          ((Number(v.volume) || 0) > 0 || (Number(v.peso_liquido) || 0) > 0);
-        if (aindaNoPatio) return s;
+  /**
+   * Cap restante por vasilhame_id (conteúdo atribuível a este estoque).
+   * Evita double-count quando o mesmo tanque aparece em 2 saídas —
+   * ex.: IDOS 143 id 652, placa 13062-3 em S354 (T522) e S020 legado
+   * apontando o mesmo id → debitava 3.000 L em vez de 1.500 L.
+   * Saídas parciais legítimas do mesmo tanque ainda somam até o teto.
+   */
+  const remainingByVas = new Map();
+  let total = 0;
 
-        const w = weightForEstoqueInVasilhame(v, transbordos, estoqueItem);
-        if (w <= 0) return s;
-        // Baixa na UOM do estoque: L/gal → volume; kg/lb → massa.
-        // Embalado em kg NÃO pode preferir volume_solicitado (litros do tanque),
-        // senão 1500 L vira "1500 kg" e o saldo fica inflado (ex.: 8250−4500=3750).
-        let qtd = 0;
-        if (estoqueOperaEmLitros(estoqueItem)) {
-          qtd =
-            Number(item.volume_solicitado) ||
-            Number(item.quantidade_solicitada) ||
-            0;
-        } else if (isEstoqueEmbaladoMassa(estoqueItem)) {
-          qtd =
-            Number(item.quantidade_solicitada) ||
-            Number(item.peso_liquido) ||
-            0;
-          const vol = Number(item.volume_solicitado) || 0;
-          const dens = resolveDensidadeParaMassa(estoqueItem, {
-            vasilhame: v,
-            transbordos,
-          });
-          // Volume × dens canônico: 917 L @ 1,09 → 1.000 kg (não 999,53).
-          if (vol > 0 && dens > 0) {
-            qtd = massaKgFromLitrosOperacionais(vol, dens, qtd);
-          }
-        } else {
-          qtd =
-            Number(item.quantidade_solicitada) ||
-            Number(item.peso_liquido) ||
-            0;
+  for (const saida of saidas || []) {
+    if (!isSaidaValidadaNoModulo(saida, ORIGEM_TRANSBORDO)) continue;
+    for (const item of saida.itens || []) {
+      if (item.validado === false) continue;
+      if (item.tipo !== "convencional" || !item.vasilhame_id) continue;
+      const v = vasilhameById.get(item.vasilhame_id);
+      if (!v) continue;
+      // Tanque ainda no pátio com volume/peso → conteúdo não saiu de fato
+      const aindaNoPatio =
+        (v.status || "No Pátio") === "No Pátio" &&
+        (v.data_saida == null || String(v.data_saida).trim() === "") &&
+        ((Number(v.volume) || 0) > 0 || (Number(v.peso_liquido) || 0) > 0);
+      if (aindaNoPatio) continue;
+
+      const w = weightForEstoqueInVasilhame(v, transbordos, estoqueItem);
+      if (w <= 0) continue;
+      // Baixa na UOM do estoque: L/gal → volume; kg/lb → massa.
+      // Embalado em kg NÃO pode preferir volume_solicitado (litros do tanque),
+      // senão 1500 L vira "1500 kg" e o saldo fica inflado (ex.: 8250−4500=3750).
+      let qtd = 0;
+      if (estoqueOperaEmLitros(estoqueItem)) {
+        qtd =
+          Number(item.volume_solicitado) ||
+          Number(item.quantidade_solicitada) ||
+          0;
+      } else if (isEstoqueEmbaladoMassa(estoqueItem)) {
+        qtd =
+          Number(item.quantidade_solicitada) ||
+          Number(item.peso_liquido) ||
+          0;
+        const vol = Number(item.volume_solicitado) || 0;
+        const dens = resolveDensidadeParaMassa(estoqueItem, {
+          vasilhame: v,
+          transbordos,
+        });
+        // Volume × dens canônico: 917 L @ 1,09 → 1.000 kg (não 999,53).
+        if (vol > 0 && dens > 0) {
+          qtd = massaKgFromLitrosOperacionais(vol, dens, qtd);
         }
-        return s + qtd * w;
-      }, 0)
-    );
-  }, 0);
+      } else {
+        qtd =
+          Number(item.quantidade_solicitada) ||
+          Number(item.peso_liquido) ||
+          0;
+      }
+
+      let contrib = qtd * w;
+      if (!(contrib > 0)) continue;
+
+      const vasKey = String(item.vasilhame_id);
+      if (!remainingByVas.has(vasKey)) {
+        const tankFull = resolveQuantidadeVasilhameParaBaixa(
+          estoqueItem,
+          v,
+          transbordos
+        );
+        // Teto = fatia deste estoque no tanque (volume/massa × peso).
+        remainingByVas.set(
+          vasKey,
+          tankFull > 0 ? tankFull * w : contrib
+        );
+      }
+      const remaining = remainingByVas.get(vasKey) || 0;
+      if (!(remaining > 0)) continue;
+      if (contrib > remaining) contrib = remaining;
+      remainingByVas.set(vasKey, remaining - contrib);
+      total += contrib;
+    }
+  }
+
+  return estoqueOperaEmLitros(estoqueItem)
+    ? roundVolume(total)
+    : roundQuantidade(total);
 }
 
 /** Vasilhame marcado como expedido (saída registrada no pátio). */
