@@ -3960,7 +3960,7 @@
     "newOrder": "New Order",
     "newOrderTitle": "New Production Order",
     "editOrder": "Edit Order · {{number}}",
-    "searchPlaceholder": "Search by ID, product, client...",
+    "searchPlaceholder": "Search by ID, product, client, client order...",
     "allStatuses": "All statuses",
     "allClients": "All clients",
     "filterByStatus": "Filter by status",

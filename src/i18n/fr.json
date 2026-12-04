@@ -3275,7 +3275,7 @@
     "newOrder": "Nouvelle Commande",
     "newOrderTitle": "Nouvelle Commande de Production",
     "editOrder": "Modifier Commande · {{number}}",
-    "searchPlaceholder": "Rechercher par ID, produit, client...",
+    "searchPlaceholder": "Rechercher par ID, produit, client, cmd. client...",
     "allStatuses": "Tous les statuts",
     "allClients": "Tous les clients",
     "filterByStatus": "Filtrer par statut",

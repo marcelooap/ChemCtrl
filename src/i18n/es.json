@@ -3292,7 +3292,7 @@
     "newOrder": "Nuevo Pedido",
     "newOrderTitle": "Nuevo Pedido de Producción",
     "editOrder": "Editar Pedido · {{number}}",
-    "searchPlaceholder": "Buscar por ID, producto, cliente...",
+    "searchPlaceholder": "Buscar por ID, producto, cliente, ped. cliente...",
     "allStatuses": "Todos los estados",
     "allClients": "Todos los clientes",
     "filterByStatus": "Filtrar por estado",

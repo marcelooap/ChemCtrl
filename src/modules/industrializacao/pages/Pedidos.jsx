@@ -196,7 +196,7 @@ export default function Pedidos() {
 
   const filtered = useMemo(() => orders.filter(o => {
     const q = search.toLowerCase();
-    const matchSearch = !q || [o.order_number, o.product, o.client, o.requester].some(v => (v || '').toLowerCase().includes(q));
+    const matchSearch = !q || [o.order_number, o.product, o.client, o.requester, o.client_order].some(v => (v || '').toLowerCase().includes(q));
     const displayStatus = getDisplayStatus(o);
     const matchStatus = statusFilters.length === 0 || statusFilters.includes(displayStatus);
     const matchClient = !clientFilter || matchesClient(o, clientFilter);

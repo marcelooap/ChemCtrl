@@ -3880,7 +3880,7 @@
     "newOrder": "Novo Pedido",
     "newOrderTitle": "Novo Pedido de Produção",
     "editOrder": "Editar Pedido · {{number}}",
-    "searchPlaceholder": "Buscar por ID, produto, cliente...",
+    "searchPlaceholder": "Buscar por ID, produto, cliente, ped. cliente...",
     "allStatuses": "Todos os status",
     "allClients": "Todos os clientes",
     "filterByStatus": "Filtrar por status",
