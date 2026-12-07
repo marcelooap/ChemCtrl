@@ -30,6 +30,10 @@ import {
   emptyOrigin,
 } from "@industrializacao/lib/indTransferEffects";
 import { getLatestRecipeForProduct } from "@industrializacao/lib/recipeRevisions";
+import {
+  buildExpedicaoOperacao,
+  validateExpedicaoOperacao,
+} from "@industrializacao/lib/persistIndExpedicaoFromValidacao";
 import OperadorOrdemAuthDialog from "@painel/components/operacional/OperadorOrdemAuthDialog";
 import OrdemExpedicaoFields from "@painel/components/operacional/OrdemExpedicaoFields";
 import OrdemTransbordoEnvaseModal from "@painel/components/operacional/OrdemTransbordoEnvaseModal";
@@ -1427,117 +1431,25 @@ export default function OrdemTransbordo() {
   };
 
   const validateExpedicao = () => {
-    if (!expedicaoOrigins.some((o) => o.container_id)) {
-      return t("painel.operacional.ordemTransbordo.expedicao.errors.origin", {
-        defaultValue: "Selecione ao menos um container de origem.",
-      });
-    }
-    if (!expedicaoDestinations.length) {
-      return t(
-        "painel.operacional.ordemTransbordo.expedicao.errors.destination",
-        { defaultValue: "Informe o destino da Expedição." }
-      );
-    }
-    const dest = expedicaoDestinations[0] || {};
-    if (!String(dest.placa || "").trim()) {
-      return t("painel.operacional.ordemTransbordo.expedicao.errors.placa", {
-        defaultValue: "Informe a placa do veículo.",
-      });
-    }
-    if (!String(dest.driver || "").trim()) {
-      return t("painel.operacional.ordemTransbordo.expedicao.errors.driver", {
-        defaultValue: "Informe o motorista.",
-      });
-    }
-    const originsVolume = expedicaoOrigins.reduce(
-      (s, o) => s + (parseFloat(o.volume_used) || 0),
-      0
-    );
-    const isSingle = expedicaoDestinations.length === 1;
-    const destTotal = isSingle
-      ? originsVolume
-      : expedicaoDestinations.reduce(
-          (s, d) => s + (parseFloat(d.volume) || 0),
-          0
-        );
-    if (!(destTotal > 0.001)) {
-      return t("painel.operacional.ordemTransbordo.expedicao.errors.volume", {
-        defaultValue: "Informe o volume a expedir.",
-      });
-    }
-    if (expedicaoOrigins.length > 1) {
-      const originTotal = expedicaoOrigins.reduce(
-        (s, o) => s + (parseFloat(o.volume_used) || 0),
-        0
-      );
-      if (Math.abs(originTotal - destTotal) > 0.51) {
-        return t(
-          "painel.operacional.ordemTransbordo.expedicao.errors.volumeMismatch",
-          {
-            defaultValue:
-              "O volume das origens deve coincidir com o volume da Expedição.",
-          }
-        );
-      }
-    }
-    for (const o of expedicaoOrigins) {
-      if (!o.container_id) continue;
-      if ((parseFloat(o.remaining_stock) || 0) < -0.51) {
-        return t(
-          "painel.operacional.ordemTransbordo.expedicao.errors.insufficient",
-          {
-            defaultValue: "Saldo insuficiente em um ou mais containers.",
-          }
-        );
-      }
-    }
-    return null;
+    const errorKey = validateExpedicaoOperacao({
+      origins: expedicaoOrigins,
+      destinations: expedicaoDestinations,
+    });
+    return errorKey
+      ? t(`painel.operacional.ordemTransbordo.expedicao.errors.${errorKey}`)
+      : null;
   };
 
   const buildExpedicaoPayload = () => {
     const density =
       parseFloat(getLatestRecipeForProduct(recipes, produtoNome)?.density) || 0;
-    const originsVolume = expedicaoOrigins.reduce(
-      (s, o) => s + (parseFloat(o.volume_used) || 0),
-      0
-    );
-    const isSingle = expedicaoDestinations.length === 1;
-    const workingOrigins = expedicaoOrigins
-      .filter((o) => o.container_id)
-      .map((o) => ({ ...o }));
-    const dests = expedicaoDestinations.map((d) => {
-      const vol = Math.round(
-        isSingle ? originsVolume : parseFloat(d.volume) || 0
-      );
-      const mass = Math.round(vol * density);
-      const tare = parseFloat(d.tare) || 0;
-      return {
-        ...emptyDest("Expedição"),
-        ...d,
-        type: "Expedição",
-        volume: vol,
-        mass,
-        net_weight: mass,
-        gross_weight: mass + tare,
-      };
+    const operacao = buildExpedicaoOperacao({
+      origins: expedicaoOrigins,
+      destinations: expedicaoDestinations,
+      density,
+      containers: patioContainers,
+      productName: produtoNome,
     });
-    if (workingOrigins.length === 1) {
-      const destTotal = dests.reduce(
-        (s, d) => s + (parseFloat(d.volume) || 0),
-        0
-      );
-      workingOrigins[0].volume_used = destTotal;
-      const c = patioContainers.find(
-        (ct) => ct.id === workingOrigins[0].container_id
-      );
-      const available = parseFloat(c?.volume) || 0;
-      workingOrigins[0].remaining_stock = Math.max(0, available - destTotal);
-    }
-    const formatTankaOrigemLabel = (containerNumber) => {
-      const raw = String(containerNumber || "").trim();
-      if (!raw) return "";
-      return /^tanka\b/i.test(raw) ? raw : `Tanka ${raw}`;
-    };
 
     return {
       modo: "expedicao",
@@ -1554,41 +1466,7 @@ export default function OrdemTransbordo() {
       density,
       // Relatório OT / ChemFlow leem `densidade` (PA da receita).
       densidade: density > 0 ? density : "",
-      origins: workingOrigins,
-      destinations: dests,
-      // Compatível com resumos que leem `origens` ChemFlow-like.
-      origens: workingOrigins.map((o) => {
-        const codigo = String(o.container_number || "").trim();
-        const label = formatTankaOrigemLabel(codigo);
-        return {
-          lote: o.lot || "",
-          volume_retirado: parseFloat(o.volume_used) || 0,
-          tipo_origem: "tanka",
-          container_id: o.container_id,
-          tanka_id: o.container_id || null,
-          tanka_codigo: codigo || null,
-          entrada_codigo: label || null,
-          placa: codigo,
-          barril: o.barril_number || "",
-          produto_nome: produtoNome || "",
-        };
-      }),
-      destinos: dests.map((d) => {
-        const vol = parseFloat(d.volume) || 0;
-        const peso =
-          parseFloat(d.net_weight) || parseFloat(d.mass) || 0;
-        return {
-          tipo_embalagem: "Expedição",
-          placa: d.placa || "",
-          motorista: d.driver || "",
-          driver: d.driver || "",
-          volume: vol,
-          volume_total: vol,
-          peso_liquido: peso,
-          tara: parseFloat(d.tare) || 0,
-          lacres: d.seals || "",
-        };
-      }),
+      ...operacao,
       operadores: orderOperator?.nome ? [orderOperator.nome] : [],
       operador_usuario_id: orderOperator?.id
         ? String(orderOperator.id)

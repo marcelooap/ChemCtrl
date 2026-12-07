@@ -29,6 +29,7 @@ import ValidacaoViewDialog, {
 } from "@transbordo/components/validacao/ValidacaoViewDialog";
 import { groupRecipeRows } from "@industrializacao/lib/recipeComposition";
 import ValidacaoOrdemEnvaseEditor from "@painel/components/operacional/ValidacaoOrdemEnvaseEditor";
+import ValidacaoExpedicaoEditor from "@painel/components/operacional/ValidacaoExpedicaoEditor";
 import {
   atualizarValidacaoIndustrializacao,
   efetivarValidacaoIndustrializacao,
@@ -39,6 +40,10 @@ import {
   resumoQuantidadeValidacaoInd,
   toValidacaoViewModel,
 } from "@industrializacao/lib/validacaoIndustrializacao";
+import {
+  isExpedicaoValidacao,
+  syncIndValidacaoExpedicaoFromTransfer,
+} from "@industrializacao/lib/persistIndExpedicaoFromValidacao";
 import { formatNum } from "@transbordo/lib/format";
 import { useValidacaoNovas } from "@transbordo/context/ValidacaoNovasContext";
 import {
@@ -140,6 +145,7 @@ export default function ValidacaoIndustrializacao() {
 
   const [editValidacao, setEditValidacao] = useState(null);
   const [editModalOpen, setEditModalOpen] = useState(false);
+  const [expedicaoEditOpen, setExpedicaoEditOpen] = useState(false);
 
   const [deleteId, setDeleteId] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -214,6 +220,34 @@ export default function ValidacaoIndustrializacao() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Expedição validada: o Transfer Ind pode ter sido editado no Transbordo.
+  useEffect(() => {
+    const v = viewValidacao;
+    if (
+      !viewOpen ||
+      !v?.transbordo_id ||
+      v.status !== "validado" ||
+      !isExpedicaoValidacao(v)
+    ) {
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const transfer = await base44.entities.Transfer.get(v.transbordo_id);
+        const updated = await syncIndValidacaoExpedicaoFromTransfer(v, transfer);
+        if (cancelled || !updated) return;
+        setViewValidacao(updated);
+        loadData({ silent: true });
+      } catch (err) {
+        console.error("[ValidacaoIndustrializacao] sync transfer:", err);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [viewOpen, viewValidacao?.id]);
 
   const validacoesRevisionSeen = useRef(validacoesRevision);
   useEffect(() => {
@@ -337,6 +371,29 @@ export default function ValidacaoIndustrializacao() {
     setEditValidacao(viewValidacao);
     setEditSaveError("");
     setEditModalOpen(true);
+  };
+
+  /** Expedição validada já baixou os containers — origens só mudam enquanto pendente. */
+  const handleEditExpedicaoFromView = () => {
+    if (viewValidacao?.tipo !== "expedicao" || viewValidacao.status !== "pendente") {
+      return;
+    }
+    setExpedicaoEditOpen(true);
+  };
+
+  const handleSaveExpedicao = async (transbordoPayload) => {
+    if (!viewValidacao?.id) return;
+    const updated = await atualizarValidacaoIndustrializacao({
+      id: viewValidacao.id,
+      transbordoPayload,
+    });
+    await loadData({ silent: true });
+    setViewValidacao(updated);
+    setExpedicaoEditOpen(false);
+    toast({
+      title: t("industrializacao.validacao.editSuccessTitle"),
+      description: t("industrializacao.validacao.editSuccessDescription"),
+    });
   };
 
   const handleSaveEdit = async (entradaPayload) => {
@@ -686,10 +743,21 @@ export default function ValidacaoIndustrializacao() {
         saving={viewSaving}
         onSaveCampos={handleSaveCamposView}
         onEditTransbordo={
-          viewValidacao?.tipo === "expedicao"
-            ? undefined
-            : handleEditTransbordoFromView
+          viewValidacao?.tipo !== "expedicao"
+            ? handleEditTransbordoFromView
+            : viewValidacao.status === "pendente"
+              ? handleEditExpedicaoFromView
+              : undefined
         }
+      />
+
+      <ValidacaoExpedicaoEditor
+        open={expedicaoEditOpen}
+        onClose={() => setExpedicaoEditOpen(false)}
+        onSave={handleSaveExpedicao}
+        validacao={toValidacaoViewModel(viewValidacao)}
+        indContainers={indContainers}
+        recipes={recipes}
       />
 
       {isValidacaoIndEntrada(editValidacao) ? (

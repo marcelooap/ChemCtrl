@@ -22,6 +22,7 @@ import {
   persistIndExpedicaoFromValidacao,
   resumoQuantidadeExpedicao,
 } from "@industrializacao/lib/persistIndExpedicaoFromValidacao";
+import { parseArr } from "@industrializacao/lib/indTransferEffects";
 import {
   ORIGEM_INDUSTRIALIZACAO,
   produtoIdentityKey,
@@ -451,6 +452,25 @@ export async function atualizarValidacaoIndustrializacao({
     transbordoPayload !== undefined
       ? transbordoPayload
       : parseEntradaPayload(atual.transbordo_payload);
+
+  // Expedição validada já gerou o Transfer e baixou os containers.
+  if (
+    atual.status === "validado" &&
+    isExpedicaoValidacao(atual) &&
+    transbordoPayload !== undefined
+  ) {
+    const anterior = parseEntradaPayload(atual.transbordo_payload) || {};
+    const sameOps = ["origins", "destinations"].every(
+      (k) =>
+        JSON.stringify(parseArr(anterior[k])) ===
+        JSON.stringify(parseArr(nextTransbordo?.[k]))
+    );
+    if (!sameOps) {
+      throw new Error(
+        "Origens e destinos de uma Expedição validada não podem ser alterados."
+      );
+    }
+  }
 
   const view = toValidacaoViewModel({
     ...atual,

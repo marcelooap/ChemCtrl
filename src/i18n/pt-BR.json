@@ -388,7 +388,8 @@
       "sections": {
         "granel": "Recebimento (Granel)",
         "entrada": "Recebimento",
-        "transbordo": "Transbordo"
+        "transbordo": "Transbordo",
+        "origem": "Origem"
       },
       "fields": {
         "data": "Data",
@@ -411,6 +412,8 @@
         "destinosCount": "Destinos",
         "origensList": "Origens",
         "destinosList": "Destinos",
+        "massa": "Massa",
+        "emptyOrigens": "Nenhuma origem registrada.",
         "operadores": "Operadores",
         "observacoes": "Observações",
         "criadoPor": "Lançado por",
@@ -2358,6 +2361,7 @@
           "badge": "EXPEDIÇÃO",
           "selectProductHint": "Selecione o produto para carregar os containers no pátio.",
           "emptyPatio": "Não há containers no pátio para este produto.",
+          "editTitle": "Editar Expedição",
           "errors": {
             "origin": "Selecione ao menos um container de origem.",
             "destination": "Informe o destino da Expedição.",

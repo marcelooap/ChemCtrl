@@ -138,6 +138,14 @@ function ReservadoBadge() {
   );
 }
 
+function emUsoOptionFlags(saidaEmUso) {
+  if (!saidaEmUso) return {};
+  return {
+    disabled: true,
+    disabledReason: `Vasilhame já incluído na saída ${saidaEmUso}. Remova-o daquela saída para usá-lo aqui.`,
+  };
+}
+
 function isUnidadeVolumeMedida(unidade) {
   const u = String(unidade || "").toLowerCase().trim();
   return u === "l" || u === "lt" || u === "litro" || u === "litros";
@@ -354,27 +362,33 @@ export default function SaidaItemRow({
       .map((it) => it.vasilhame_id)
   );
 
-  const vasilhamesEmOutraSaida = new Set();
+  /** vasilhame_id → código da saída pendente que já o utiliza. */
+  const vasilhamesEmOutraSaida = new Map();
   for (const saida of saidas || []) {
     if (saidaId && String(saida.id) === String(saidaId)) continue;
     if (!isSaidaPendenteBaixa(saida)) continue;
     for (const it of saida.itens || []) {
       if (it?.tipo === TIPO_CONVENCIONAL && it.vasilhame_id) {
-        vasilhamesEmOutraSaida.add(it.vasilhame_id);
+        vasilhamesEmOutraSaida.set(it.vasilhame_id, saida.codigo || "outra saída");
       }
     }
   }
 
-  const vasilhamesDisponiveis = hasCliente
+  const vasilhamesDoCliente = hasCliente
     ? vasilhames.filter(
         (v) =>
           sameClienteRecord(v, clienteId, clienteNome) &&
           (v.status || "No Pátio") === "No Pátio" &&
           (v.volume || 0) > 0 &&
-          (!vasilhamesUsados.has(v.id) || v.id === item.vasilhame_id) &&
-          (!vasilhamesEmOutraSaida.has(v.id) || v.id === item.vasilhame_id)
+          (!vasilhamesUsados.has(v.id) || v.id === item.vasilhame_id)
       )
     : [];
+  const vasilhamesDisponiveis = vasilhamesDoCliente.filter(
+    (v) => !vasilhamesEmOutraSaida.has(v.id) || v.id === item.vasilhame_id
+  );
+  const vasilhamesEmUsoOutraSaida = vasilhamesDoCliente.filter(
+    (v) => vasilhamesEmOutraSaida.has(v.id) && v.id !== item.vasilhame_id
+  );
 
   const produtosVasilhame = [];
   const produtosVistos = new Set();
@@ -430,48 +444,64 @@ export default function SaidaItemRow({
       })
     : [];
 
-  const containersEmOutraSaida = new Set();
+  /** container_id → código da saída pendente que já o utiliza. */
+  const containersEmOutraSaida = new Map();
   for (const saida of saidas || []) {
     if (saidaId && String(saida.id) === String(saidaId)) continue;
     if (!isSaidaPendenteBaixa(saida)) continue;
     for (const it of saida.itens || []) {
       if (it?.tipo === TIPO_IND_VASILHAME && it.container_id) {
-        containersEmOutraSaida.add(it.container_id);
+        containersEmOutraSaida.set(it.container_id, saida.codigo || "outra saída");
       }
     }
   }
 
+  const toVasilhameTbOption = (v, saidaEmUso = null) => {
+    const reservado = isVasilhameReservado(
+      reservas,
+      buildVasilhameReservaChave(ORIGEM_TRANSBORDO, v.id)
+    );
+    const label = embalagemSaidaLabel(ORIGEM_TRANSBORDO, v, reservado);
+    return {
+      source: ORIGEM_TRANSBORDO,
+      id: `tb:${v.id}`,
+      raw: v,
+      reservado,
+      produtoNome: v.produto_nome || "",
+      embalagemLabel: saidaEmUso ? `${label} · em uso na ${saidaEmUso}` : label,
+      ...emUsoOptionFlags(saidaEmUso),
+    };
+  };
+  const toContainerIndOption = (c, saidaEmUso = null) => {
+    const reservado = isVasilhameReservado(
+      reservas,
+      buildVasilhameReservaChave(ORIGEM_INDUSTRIALIZACAO, c.id)
+    );
+    const label = embalagemSaidaLabel(ORIGEM_INDUSTRIALIZACAO, c, reservado);
+    return {
+      source: ORIGEM_INDUSTRIALIZACAO,
+      id: `ind:${c.id}`,
+      raw: c,
+      reservado,
+      produtoNome: c.product || "",
+      embalagemLabel: saidaEmUso ? `${label} · em uso na ${saidaEmUso}` : label,
+      ...emUsoOptionFlags(saidaEmUso),
+    };
+  };
+
+  // Vasilhames presos em outra saída pendente aparecem bloqueados (com o código
+  // da saída) em vez de sumirem da lista.
   const vasilhamesUnificados = [
-    ...vasilhamesDisponiveis.map((v) => {
-      const reservado = isVasilhameReservado(
-        reservas,
-        buildVasilhameReservaChave(ORIGEM_TRANSBORDO, v.id)
-      );
-      return {
-        source: ORIGEM_TRANSBORDO,
-        id: `tb:${v.id}`,
-        raw: v,
-        reservado,
-        produtoNome: v.produto_nome || "",
-        embalagemLabel: embalagemSaidaLabel(ORIGEM_TRANSBORDO, v, reservado),
-      };
-    }),
-    ...containersDisponiveis
-      .filter((c) => !containersEmOutraSaida.has(c.id) || c.id === item.container_id)
-      .map((c) => {
-        const reservado = isVasilhameReservado(
-          reservas,
-          buildVasilhameReservaChave(ORIGEM_INDUSTRIALIZACAO, c.id)
-        );
-        return {
-          source: ORIGEM_INDUSTRIALIZACAO,
-          id: `ind:${c.id}`,
-          raw: c,
-          reservado,
-          produtoNome: c.product || "",
-          embalagemLabel: embalagemSaidaLabel(ORIGEM_INDUSTRIALIZACAO, c, reservado),
-        };
-      }),
+    ...vasilhamesDisponiveis.map((v) => toVasilhameTbOption(v)),
+    ...vasilhamesEmUsoOutraSaida.map((v) =>
+      toVasilhameTbOption(v, vasilhamesEmOutraSaida.get(v.id))
+    ),
+    ...containersDisponiveis.map((c) =>
+      toContainerIndOption(
+        c,
+        c.id !== item.container_id ? containersEmOutraSaida.get(c.id) || null : null
+      )
+    ),
   ];
   const vasilhameUnificadoSelecionado =
     vasilhamesUnificados.find((o) =>

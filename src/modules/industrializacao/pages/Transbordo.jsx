@@ -27,6 +27,7 @@ import { getLatestRecipeForProduct } from '@industrializacao/lib/recipeRevisions
 import { usePermissions } from '@industrializacao/lib/rbac/PermissionProvider';
 import { useSubmitGuard } from '@industrializacao/hooks/useSubmitGuard';
 import { allocateTbNumber } from '@transbordo/lib/allocateBusinessCodes';
+import { syncIndValidacoesFromTransfer } from '@industrializacao/lib/persistIndExpedicaoFromValidacao';
 import { syncSaidaVolumeDoContainer } from '@transbordo/lib/saidaIndContainer';
 
 const emptyDest = () => ({
@@ -696,7 +697,7 @@ export default function Transbordo() {
           const freshContainers = await base44.entities.Container.list('-created_date', 500);
           await reverseTransferEffects(editingTransfer, freshContainers);
           await applyTransferEffects(workingOrigins, dests, transferNumber, form);
-          await base44.entities.Transfer.update(editingTransfer.id, {
+          const transferUpdates = {
             date: form.date,
             product: form.product,
             client: form.client,
@@ -705,7 +706,14 @@ export default function Transbordo() {
             operator: editingTransfer.operator || operatorName,
             origins: workingOrigins,
             destinations: dests,
-          });
+          };
+          await base44.entities.Transfer.update(editingTransfer.id, transferUpdates);
+          try {
+            await syncIndValidacoesFromTransfer({ ...editingTransfer, ...transferUpdates });
+          } catch (syncErr) {
+            // A validação também se realinha ao ser aberta.
+            console.error('[Ind] Falha ao sincronizar validação da Expedição:', syncErr);
+          }
         } else {
           await base44.entities.Transfer.create({
             ...form,

@@ -242,6 +242,25 @@ export function sumComprometidoReserva(saidas, reservaId, { excludeSaidaId } = {
   return roundQty(total);
 }
 
+/** Códigos das saídas pendentes que ainda seguram a reserva (ex.: ["S389"]). */
+export function saidasComprometendoReserva(saidas, reservaId, { excludeSaidaId } = {}) {
+  if (!reservaId) return [];
+  const codigos = new Set();
+  for (const saida of saidas || []) {
+    if (!isSaidaPendenteBaixa(saida)) continue;
+    if (excludeSaidaId && String(saida.id) === String(excludeSaidaId)) continue;
+    const segura = (saida.itens || []).some(
+      (item) =>
+        item?.tipo === TIPO_EMBALADO &&
+        !item.reserva_abatida &&
+        String(item.reserva_id || '') === String(reservaId) &&
+        (Number(item.quantidade_solicitada) || 0) > 0
+    );
+    if (segura) codigos.add(String(saida.codigo || 'outra saída'));
+  }
+  return [...codigos];
+}
+
 function sumNoFormulario(itens, reservaId, index) {
   return roundQty(
     (itens || []).reduce((sum, item, i) => {
@@ -322,15 +341,25 @@ export function opcoesReservaEmbalado({
     if (disponivel <= 0 && !selecionada && !(Number(reserva.quantidade) > 0)) continue;
     const solicitante = String(reserva.solicitante || reserva.cliente_nome || 'Reserva').trim();
     const uni = String(reserva.unidade_medida || unidade || 'kg').trim();
-    const qtd = selecionada ? Math.max(disponivel, 0) : Math.max(disponivel, 0);
+    const qtd = Math.max(disponivel, 0);
+    const disabled = qtd <= 0 && !selecionada;
+    const emUso = disabled
+      ? saidasComprometendoReserva(saidas, reserva.id, { excludeSaidaId })
+      : [];
+    const baseLabel = `${solicitante} - ${formatQtyReserva(qtd, uni)} ${uni}`;
     options.push({
       id: reserva.id,
       semReserva: false,
       solicitante,
       disponivel: qtd,
       unidade: uni,
-      label: `${solicitante} - ${formatQtyReserva(qtd, uni)} ${uni}`,
-      disabled: qtd <= 0 && !selecionada,
+      label: emUso.length ? `${baseLabel} · em uso na ${emUso.join(', ')}` : baseLabel,
+      disabled,
+      disabledReason: emUso.length
+        ? `Reserva vinculada à saída ${emUso.join(', ')}. Remova o item daquela saída para usá-la aqui.`
+        : disabled
+          ? 'Saldo da reserva já utilizado em outro item desta saída.'
+          : undefined,
     });
   }
 

@@ -388,7 +388,8 @@
       "sections": {
         "granel": "Bulk receipt",
         "entrada": "Receipt",
-        "transbordo": "Transshipment"
+        "transbordo": "Transshipment",
+        "origem": "Source"
       },
       "fields": {
         "data": "Date",
@@ -410,6 +411,8 @@
         "destinosCount": "Destinations",
         "origensList": "Sources",
         "destinosList": "Destinations",
+        "massa": "Mass",
+        "emptyOrigens": "No sources recorded.",
         "operadores": "Operators",
         "observacoes": "Notes",
         "criadoPor": "Created by",
@@ -2357,6 +2360,7 @@
           "badge": "SHIPPING",
           "selectProductHint": "Select the product to load yard containers.",
           "emptyPatio": "There are no yard containers for this product.",
+          "editTitle": "Edit Shipment",
           "errors": {
             "origin": "Select at least one origin container.",
             "destination": "Enter the shipping destination.",

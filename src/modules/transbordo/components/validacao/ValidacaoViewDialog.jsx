@@ -4,6 +4,7 @@ import {
   AlertCircle,
   Check,
   CheckCircle,
+  Container,
   Package,
   Pencil,
   Printer,
@@ -177,6 +178,99 @@ function describeDestino(destino) {
   if (destino?.lote) detailParts.push(`Lote ${destino.lote}`);
   const secondary = detailParts.join(" · ");
   return { primary, secondary };
+}
+
+const EMPTY_BARRIL = new Set(["", "-", "—"]);
+
+/** Origens da Expedição Ind (`origins`: containers no pátio) com massa pela densidade. */
+function expedicaoOrigemRows(transbordo) {
+  const origins = Array.isArray(transbordo?.origins) ? transbordo.origins : [];
+  const dens = parseDensidade(transbordo?.densidade || transbordo?.density);
+  return origins
+    .filter((o) => o?.container_id || o?.container_number)
+    .map((o, i) => {
+      const volume = Number(o.volume_used) || 0;
+      const tanka = String(o.container_number || "").trim();
+      const barril = String(o.barril_number || "").trim();
+      const tankaLabel = /^tanka\b/i.test(tanka) ? tanka : `Tanka ${tanka}`.trim();
+      return {
+        key: `${o.container_id || tanka}-${i}`,
+        identificacao: EMPTY_BARRIL.has(barril)
+          ? tankaLabel
+          : `${tankaLabel} / ${barril}`,
+        lote: String(o.lot || "").trim(),
+        volume,
+        massa: dens > 0 ? Math.round(volume * dens) : 0,
+      };
+    });
+}
+
+/** Mesmas colunas da seção "Dados de origem" do relatório da Ordem de Transbordo. */
+function ExpedicaoOrigemTable({ rows, produtoNome, t }) {
+  if (!rows.length) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        {t("transbordo.validacao.fields.emptyOrigens")}
+      </p>
+    );
+  }
+  const col = (key) => t(`painel.operacional.ordemTransbordo.relatorio.columns.${key}`);
+  const th =
+    "px-3 py-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap";
+  const td = "px-3 py-2.5 text-foreground";
+  const totalVolume = rows.reduce((s, r) => s + r.volume, 0);
+  const totalMassa = rows.reduce((s, r) => s + r.massa, 0);
+  return (
+    <div className="-mx-4 -my-4 overflow-x-auto">
+      <table className="w-full min-w-[640px] text-sm">
+        <thead className="border-b border-border/60">
+          <tr className="text-left">
+            <th className={`${th} text-center w-12`}>{col("item")}</th>
+            <th className={th}>{col("tipo")}</th>
+            <th className={th}>{col("identificacao")}</th>
+            <th className={th}>{t("painel.operacional.ordemTransbordo.fields.product")}</th>
+            <th className={th}>{t("painel.operacional.ordemTransbordo.fields.lot")}</th>
+            <th className={`${th} text-right`}>{col("volume")}</th>
+            <th className={`${th} text-right`}>{t("transbordo.validacao.fields.massa")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={r.key} className="border-b border-border/40 last:border-0">
+              <td className={`${td} text-center tabular-nums text-muted-foreground`}>
+                {String(i + 1).padStart(2, "0")}
+              </td>
+              <td className={td}>{t("transbordo.validacao.origemTipo.tanka")}</td>
+              <td className={`${td} font-medium whitespace-nowrap`}>{r.identificacao}</td>
+              <td className={td}>{produtoNome || "—"}</td>
+              <td className={`${td} whitespace-nowrap`}>{r.lote || "—"}</td>
+              <td className={`${td} text-right font-semibold tabular-nums whitespace-nowrap`}>
+                {formatVolume(r.volume)} L
+              </td>
+              <td className={`${td} text-right tabular-nums whitespace-nowrap`}>
+                {r.massa > 0 ? `${formatNum(r.massa, 0)} kg` : "—"}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+        {rows.length > 1 ? (
+          <tfoot className="border-t border-border/60 bg-muted/30">
+            <tr>
+              <td colSpan={5} className={`${td} text-right text-xs font-semibold uppercase text-muted-foreground`}>
+                {t("transbordo.validacao.summary.total", { defaultValue: "Total" })}
+              </td>
+              <td className={`${td} text-right font-semibold tabular-nums whitespace-nowrap`}>
+                {formatVolume(totalVolume)} L
+              </td>
+              <td className={`${td} text-right font-semibold tabular-nums whitespace-nowrap`}>
+                {totalMassa > 0 ? `${formatNum(totalMassa, 0)} kg` : "—"}
+              </td>
+            </tr>
+          </tfoot>
+        ) : null}
+      </table>
+    </div>
+  );
 }
 
 function destinoPodeImprimirEtiqueta(destino) {
@@ -677,6 +771,11 @@ export default function ValidacaoViewDialog({
   const granel = view?.granel_payload || null;
   const transbordo = view?.transbordo_payload || null;
   const destinos = Array.isArray(transbordo?.destinos) ? transbordo.destinos : [];
+  const isExpedicao = view?.tipo === "expedicao";
+  const expedicaoOrigens = useMemo(
+    () => (isExpedicao ? expedicaoOrigemRows(transbordo) : []),
+    [isExpedicao, transbordo]
+  );
   const isPendente = view?.status === "pendente";
   const allowEdit = Boolean(
     canEdit && onSaveCampos && (isPendente || allowEditValidated)
@@ -1030,6 +1129,20 @@ export default function ValidacaoViewDialog({
       </Button>
     );
   };
+
+  const editTransbordoButton =
+    allowEdit && onEditTransbordo && !editingCard ? (
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-8 gap-1.5 px-2.5"
+        onClick={() => onEditTransbordo(view)}
+      >
+        <Pencil className="h-3.5 w-3.5" />
+        {editLabel}
+      </Button>
+    ) : null;
 
   if (!view) return null;
 
@@ -1413,6 +1526,20 @@ export default function ValidacaoViewDialog({
               </SectionCard>
             ) : null}
 
+            {isExpedicao ? (
+              <SectionCard
+                icon={Container}
+                title={t("transbordo.validacao.sections.origem")}
+                action={editTransbordoButton}
+              >
+                <ExpedicaoOrigemTable
+                  rows={expedicaoOrigens}
+                  produtoNome={view.produto_nome}
+                  t={t}
+                />
+              </SectionCard>
+            ) : null}
+
             {transbordo ? (
               <SectionCard
                 icon={Warehouse}
@@ -1430,65 +1557,55 @@ export default function ValidacaoViewDialog({
                         {destinos.length}
                       </span>
                     ) : null}
-                    {allowEdit && onEditTransbordo && !editingCard ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-8 gap-1.5 px-2.5"
-                        onClick={() => onEditTransbordo(view)}
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                        {editLabel}
-                      </Button>
-                    ) : null}
+                    {editTransbordoButton}
                   </>
                 }
               >
                 <div className="space-y-4">
-                  {destinos.length > 0 ? (
-                    <ul className="space-y-1.5">
-                      {destinos.map((d, i) => {
-                        const { primary, secondary } = describeDestino(d);
-                        const canPrint = destinoPodeImprimirEtiqueta(d);
-                        const volL = destinoVolumeOperacionalL(d, transbordo);
-                        const qty =
-                          volL > 0
-                            ? `${formatVolume(volL)} L`
-                            : Number(d.peso_liquido) > 0
-                              ? `${formatMass(d.peso_liquido)} kg`
-                              : "—";
-                        return (
-                          <ListRow
-                            key={d._uid || i}
-                            primary={primary}
-                            secondary={secondary}
-                            trailing={qty}
-                            action={
-                              canPrint ? (
-                                <button
-                                  type="button"
-                                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-primary/5 hover:text-primary hover:border-primary/30 transition-colors"
-                                  title={printLabelTitle}
-                                  aria-label={printLabelTitle}
-                                  onClick={() => setLabelDestino(d)}
-                                >
-                                  <Printer className="h-3.5 w-3.5" />
-                                </button>
-                              ) : null
-                            }
-                          />
-                        );
-                      })}
-                    </ul>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">
-                      {t("transbordo.validacao.emptyDestinos", {
-                        defaultValue: "Nenhum destino registrado neste envase.",
-                      })}
-                    </p>
-                  )}
-
+                  <div>
+                    {destinos.length > 0 ? (
+                      <ul className="space-y-1.5">
+                        {destinos.map((d, i) => {
+                          const { primary, secondary } = describeDestino(d);
+                          const canPrint = destinoPodeImprimirEtiqueta(d);
+                          const volL = destinoVolumeOperacionalL(d, transbordo);
+                          const qty =
+                            volL > 0
+                              ? `${formatVolume(volL)} L`
+                              : Number(d.peso_liquido) > 0
+                                ? `${formatMass(d.peso_liquido)} kg`
+                                : "—";
+                          return (
+                            <ListRow
+                              key={d._uid || i}
+                              primary={primary}
+                              secondary={secondary}
+                              trailing={qty}
+                              action={
+                                canPrint ? (
+                                  <button
+                                    type="button"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-primary/5 hover:text-primary hover:border-primary/30 transition-colors"
+                                    title={printLabelTitle}
+                                    aria-label={printLabelTitle}
+                                    onClick={() => setLabelDestino(d)}
+                                  >
+                                    <Printer className="h-3.5 w-3.5" />
+                                  </button>
+                                ) : null
+                              }
+                            />
+                          );
+                        })}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        {t("transbordo.validacao.emptyDestinos", {
+                          defaultValue: "Nenhum destino registrado neste envase.",
+                        })}
+                      </p>
+                    )}
+                  </div>
                 </div>
               </SectionCard>
             ) : null}
