@@ -13,6 +13,11 @@
  */
 import { resolveTipoRecebimentoEstoque } from '@transbordo/lib/tipoRecebimento';
 import { formatEstoqueCodigo } from '@transbordo/lib/estoqueCodigo';
+import {
+  getEstoqueQuantidadeEntrada,
+  getEstoqueSaldoEntrada,
+  getEstoqueUnidadeEntrada,
+} from '@transbordo/lib/estoqueSaldo';
 import { rateToNumber, resolveTarifaForDate } from '@painel/lib/faturamentoTarifas';
 
 export const ORIGEM_ENTRADA = 'entrada';
@@ -176,18 +181,51 @@ function ceilPaletes(value) {
   return Math.ceil(n - 1e-9);
 }
 
+/** Quantidade operacional de um evento de saída (mesma UOM do estoque). */
+function quantidadeSaidaEvent(ev) {
+  const item = ev?.item;
+  if (!item) return 0;
+  const carregada = Number(item.quantidade_carregada);
+  if (Number.isFinite(carregada) && carregada > 0) return carregada;
+  const solicitada = Number(item.quantidade_solicitada);
+  if (Number.isFinite(solicitada) && solicitada > 0) return solicitada;
+  const peso = Number(item.peso_liquido);
+  if (Number.isFinite(peso) && peso > 0) return peso;
+  return 0;
+}
+
 /**
- * Limita o remanescente ao saldo operacional atual (pátio/estoque).
- * Cobre baixas que não passaram por saída embalada (ex.: transbordo).
+ * Saldo físico no fim do período filtrado.
+ * Soma o saldo atual com saídas cujo carregamento é posterior ao período
+ * (ainda estavam no pátio durante a apuração).
  */
-function capPaletesBySaldoAtual(lote, qtdPaletesEntrada, remaining) {
-  const saldoInicial = Number(lote?.saldo_inicial ?? lote?.quantidade) || 0;
-  const saldoAtual = Number(lote?.saldo_atual ?? lote?.saldo_final) || 0;
-  if (saldoAtual <= 0) return 0;
-  if (!(qtdPaletesEntrada > 0)) return ceilPaletes(remaining);
-  if (!(saldoInicial > 0)) return ceilPaletes(remaining);
-  const bySaldo = ceilPaletes(qtdPaletesEntrada * (saldoAtual / saldoInicial));
-  return Math.min(ceilPaletes(remaining), bySaldo);
+function resolveSaldoNoFimDoPeriodo(lote, loteEvents, periodTo) {
+  const atual = getEstoqueSaldoEntrada(lote);
+  const to = toIsoDate(periodTo);
+  let aposPeriodo = 0;
+  for (const ev of loteEvents || []) {
+    const exitDate = toIsoDate(ev.data_carregamento);
+    if (to && exitDate && exitDate > to) {
+      aposPeriodo += quantidadeSaidaEvent(ev);
+    }
+  }
+  return Math.max(0, Number(atual) || 0) + Math.max(0, aposPeriodo);
+}
+
+/**
+ * Paletes remanescentes cobráveis no período, pelo saldo físico no fim do período.
+ * Não usa o ledger de ceil das saídas (que pode zerar cedo demais) nem o saldo
+ * atual quando há saídas posteriores ao filtro.
+ */
+function resolvePaletesRemanescentes(lote, qtdPaletesEntrada, saldoFimPeriodo) {
+  if (!(saldoFimPeriodo > 0)) return 0;
+  if (!(qtdPaletesEntrada > 0)) return 0;
+  const saldoInicial =
+    getEstoqueQuantidadeEntrada(lote) ||
+    Number(lote?.saldo_inicial ?? lote?.quantidade) ||
+    0;
+  if (!(saldoInicial > 0)) return ceilPaletes(qtdPaletesEntrada);
+  return ceilPaletes(qtdPaletesEntrada * (saldoFimPeriodo / saldoInicial));
 }
 
 function isEmbaladoEstoque(item) {
@@ -314,6 +352,8 @@ export function buildCarregamentoBySaidaId(agendamentos) {
     if (!prev || data > prev.data_carregamento) {
       map.set(key, {
         data_carregamento: data,
+        // Data do slot agendado (não substituída por outras datas).
+        data_programada: toIsoDate(row.data),
         agendamento_id: row.id,
         hora_carregamento: row.hora_carregamento || null,
       });
@@ -352,6 +392,7 @@ export function collectSaidaEmbaladoEvents(saidas, carregamentoBySaida, capMap) 
         itemIndex: index,
         estoqueId: String(item.entrada_id),
         data_carregamento: carreg.data_carregamento,
+        data_programada: carreg.data_programada,
         embalagens: Number.isFinite(embalagens) ? embalagens : null,
         capacidade,
         paletes,
@@ -371,10 +412,63 @@ export function collectSaidaEmbaladoEvents(saidas, carregamentoBySaida, capMap) 
   return events;
 }
 
+function resolveDataEntrada(lote) {
+  return toIsoDate(lote?.data) || toIsoDate(lote?.created_at);
+}
+
+/**
+ * Quantidade exibida na tabela, conforme a origem:
+ * - entrada: quantidade registrada na entrada
+ * - saida: quantidade efetivamente expedida no item
+ * - estoque: saldo que permanece armazenado
+ */
+function resolveQuantidadeRow(origem, lote, item = null) {
+  const unidade = lote ? getEstoqueUnidadeEntrada(lote) : null;
+  let qtd = null;
+
+  if (origem === ORIGEM_ENTRADA) {
+    qtd = getEstoqueQuantidadeEntrada(lote);
+  } else if (origem === ORIGEM_ESTOQUE) {
+    qtd = getEstoqueSaldoEntrada(lote);
+  } else if (origem === ORIGEM_SAIDA) {
+    const carregada = Number(item?.quantidade_carregada);
+    const solicitada = Number(item?.quantidade_solicitada);
+    const peso = Number(item?.peso_liquido);
+    if (Number.isFinite(carregada) && carregada > 0) qtd = carregada;
+    else if (Number.isFinite(peso) && peso > 0) qtd = peso;
+    else if (Number.isFinite(solicitada) && solicitada > 0) qtd = solicitada;
+  }
+
+  if (!(Number.isFinite(qtd) && qtd > 0)) {
+    return { quantidade: null, unidade: null };
+  }
+  return { quantidade: qtd, unidade: unidade || null };
+}
+
+/** Dias entre duas datas ISO; null quando falta alguma delas. */
+function diasEntre(startIso, endIso) {
+  const start = toIsoDate(startIso);
+  const end = toIsoDate(endIso);
+  if (!start || !end) return null;
+  return Math.max(0, diffDays(start, end));
+}
+
+/** Data local (YYYY-MM-DD) — evita virar o dia pelo UTC à noite. */
+function localTodayIso() {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
 function buildSaidaRowBase(ev, lote, local) {
   const item = ev.item || {};
   const saida = ev.saida || {};
+  const dataSaida = toIsoDate(ev.data_programada);
   return {
+    dataSaida,
+    diasPatio: diasEntre(resolveDataEntrada(lote), dataSaida),
+    ...resolveQuantidadeRow(ORIGEM_SAIDA, lote, item),
     key: `saida:${saida.id}:${ev.itemIndex}`,
     origem: ORIGEM_SAIDA,
     id: resolveDisplayId(saida.codigo, saida.numero, saida.codigo_saida),
@@ -560,6 +654,8 @@ function applySaidaArmazenagem(row, ev, { dataEntrada, local, tarifas, from, to 
 
 /**
  * Apura faturamento do período.
+ * `referenceDate` (default: hoje) limita a contagem de "dias no pátio" de itens
+ * ainda armazenados; não interfere nos valores faturados.
  */
 export function apurarFaturamentoEmbalados({
   estoqueItems = [],
@@ -569,6 +665,7 @@ export function apurarFaturamentoEmbalados({
   tarifas = [],
   periodFrom,
   periodTo,
+  referenceDate,
   clienteId = '',
   clienteNome = '',
   search = '',
@@ -582,6 +679,7 @@ export function apurarFaturamentoEmbalados({
       error: 'period_invalid',
     };
   }
+  const refEnd = minDate(toIsoDate(referenceDate) || localTodayIso(), to);
 
   const capMap = produtoCapacidadeMap(produtos);
   const carregamentoBySaida = buildCarregamentoBySaidaId(agendamentosConcluidos);
@@ -627,6 +725,11 @@ export function apurarFaturamentoEmbalados({
     let paletesSaidaTotal = 0;
     /** Saídas até o fim do período (reduzem saldo “no momento” da apuração). */
     let paletesSaidaAteFimPeriodo = 0;
+
+    /** Saída programada que zerou o saldo do lote (dias no pátio da entrada). */
+    let loteEsvaziado = false;
+    let dataSaidaFinal = null;
+    let quantidadeRemanescente = null;
 
     let estoqueArmazenagemCents = 0;
     let estoqueArmazenagemDays = 0;
@@ -675,8 +778,19 @@ export function apurarFaturamentoEmbalados({
         }
       }
 
-      // Remanescentes no período — INCLUI entrada anterior ao filtro.
-      remaining = capPaletesBySaldoAtual(lote, qtdPaletes, remaining);
+      // Remanescentes = saldo físico no fim do período (não o saldo atual).
+      // Ex.: 3350 − 1800 em nov. = 1550 ainda no pátio, mesmo com saída em dez.
+      const saldoFimPeriodo = resolveSaldoNoFimDoPeriodo(lote, loteEvents, to);
+      remaining = resolvePaletesRemanescentes(lote, qtdPaletes, saldoFimPeriodo);
+      quantidadeRemanescente = saldoFimPeriodo > 0 ? saldoFimPeriodo : null;
+
+      const saldoAtualNow = getEstoqueSaldoEntrada(lote);
+      if (!(saldoAtualNow > 0) && loteEvents.length > 0) {
+        loteEsvaziado = true;
+        const lastEv = loteEvents[loteEvents.length - 1];
+        dataSaidaFinal = toIsoDate(lastEv?.data_programada) || toIsoDate(lastEv?.data_carregamento);
+      }
+
       const presenteNoPeriodo = Boolean(dataEntrada && dataEntrada <= to);
       if (remaining > 0 && presenteNoPeriodo && canBillStorage) {
         const store = calcArmazenagemCents({
@@ -742,6 +856,12 @@ export function apurarFaturamentoEmbalados({
         id: displayId,
         idInterno: estoqueId,
         data: dataEntrada,
+        dataSaida: null,
+        // Lote todo expedido: até a saída que o zerou; senão, até a data de referência.
+        diasPatio: loteEsvaziado
+          ? diasEntre(dataEntrada, dataSaidaFinal)
+          : diasEntre(dataEntrada, refEnd),
+        ...resolveQuantidadeRow(ORIGEM_ENTRADA, lote),
         codigo: lote.produto_codigo || '',
         produto: lote.produto_nome || '',
         lote: lote.lote || '',
@@ -781,6 +901,12 @@ export function apurarFaturamentoEmbalados({
         idInterno: estoqueId,
         // Data de entrada real do lote (pode ser anterior ao período filtrado).
         data: dataEntrada,
+        dataSaida: null,
+        // Não conta dias anteriores ao início do período filtrado.
+        diasPatio: diasEntre(maxDate(dataEntrada, from), refEnd),
+        quantidade: quantidadeRemanescente,
+        unidade:
+          quantidadeRemanescente != null ? getEstoqueUnidadeEntrada(lote) : null,
         codigo: lote.produto_codigo || '',
         produto: lote.produto_nome || '',
         lote: lote.lote || '',

@@ -130,12 +130,16 @@ export async function exportFaturamentoEmbaladosExcel({
     t('painel.faturamento.table.id'),
     t('painel.faturamento.table.data'),
     t('painel.faturamento.table.origem'),
+    t('painel.faturamento.table.dataSaida'),
     t('painel.faturamento.table.cod'),
     t('painel.faturamento.table.produto'),
     t('painel.faturamento.table.lote'),
+    t('painel.faturamento.table.quantidade'),
     t('painel.faturamento.table.cliente'),
     t('painel.faturamento.table.local'),
+    t('painel.faturamento.table.paletes'),
     t('painel.faturamento.table.movimentacao'),
+    t('painel.faturamento.table.diasPatio'),
     t('painel.faturamento.table.armazenagem'),
     t('painel.faturamento.table.total'),
   ];
@@ -143,39 +147,42 @@ export async function exportFaturamentoEmbaladosExcel({
   const headerRow = ws.addRow(headers);
   applyHeaderStyle(headerRow, headers.length);
 
-  const moneyCols = [9, 10, 11];
+  const quantidadeCol = 8;
+  const moneyCols = [12, 14, 15];
 
   for (const r of rows) {
     const dataRow = ws.addRow([
       r.id || dash,
       formatDateBR(r.data),
       origemLabel(r.origem),
+      formatDateBR(r.dataSaida),
       r.codigo || dash,
       r.produto || dash,
       r.lote || dash,
+      r.quantidade ?? dash,
       r.cliente || dash,
       r.local || dash,
+      r.paletes ?? dash,
       moneyCell(r.movimentacaoCents),
+      r.diasPatio ?? dash,
       moneyCell(r.armazenagemCents),
       moneyCell(r.total != null ? r.totalCents : null),
     ]);
 
+    const qtdCell = dataRow.getCell(quantidadeCol);
+    if (typeof qtdCell.value === 'number') {
+      qtdCell.numFmt = `#,##0.###${r.unidade ? ` "${r.unidade}"` : ''}`;
+      qtdCell.alignment = { horizontal: 'right' };
+    }
     for (const col of moneyCols) {
       applyMoneyFmt(dataRow.getCell(col));
     }
   }
 
-  ws.getColumn(1).width = 14;
-  ws.getColumn(2).width = 12;
-  ws.getColumn(3).width = 12;
-  ws.getColumn(4).width = 12;
-  ws.getColumn(5).width = 36;
-  ws.getColumn(6).width = 14;
-  ws.getColumn(7).width = 28;
-  ws.getColumn(8).width = 16;
-  ws.getColumn(9).width = 14;
-  ws.getColumn(10).width = 14;
-  ws.getColumn(11).width = 14;
+  const widths = [14, 12, 12, 12, 12, 36, 14, 16, 28, 12, 10, 14, 12, 14, 14];
+  widths.forEach((w, i) => {
+    ws.getColumn(i + 1).width = w;
+  });
 
   const fileName = 'Faturamento Embalado.xlsx';
 

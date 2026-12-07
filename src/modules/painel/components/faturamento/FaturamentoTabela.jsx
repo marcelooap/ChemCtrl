@@ -11,7 +11,7 @@ import {
 import { Button } from '@shared/components/ui/button';
 import { RowActionButton } from '@shared/components/ui/RowActionButton';
 import { useToast } from '@shared/components/ui/use-toast';
-import { formatCurrency } from '@transbordo/lib/format';
+import { formatCurrency, formatQuantidade } from '@transbordo/lib/format';
 import { ORIGEM_ENTRADA, ORIGEM_ESTOQUE } from '@painel/lib/faturamentoEmbalados';
 import { exportFaturamentoEmbaladosExcel } from '@painel/lib/exportFaturamentoEmbaladosExcel';
 
@@ -53,6 +53,12 @@ function origemLabelKey(origem) {
   return 'saida';
 }
 
+function formatQuantidadeRow(row) {
+  if (row.quantidade == null) return null;
+  const qtd = formatQuantidade(row.quantidade);
+  return row.unidade ? `${qtd} ${row.unidade}` : qtd;
+}
+
 function formatDateBR(iso) {
   const s = String(iso || '').slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
@@ -82,6 +88,12 @@ export default function FaturamentoTabela({
       if (sortKey === 'total') {
         av = a.totalCents || 0;
         bv = b.totalCents || 0;
+      } else if (sortKey === 'diasPatio') {
+        av = a.diasPatio ?? -1;
+        bv = b.diasPatio ?? -1;
+      } else if (sortKey === 'dataSaida') {
+        av = String(a.dataSaida || '');
+        bv = String(b.dataSaida || '');
       } else if (sortKey === 'cliente') {
         av = String(a.cliente || '').toLowerCase();
         bv = String(b.cliente || '').toLowerCase();
@@ -131,7 +143,7 @@ export default function FaturamentoTabela({
       setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortKey(key);
-      setSortDir(key === 'data' ? 'desc' : 'asc');
+      setSortDir(key === 'data' || key === 'dataSaida' ? 'desc' : 'asc');
     }
     setPage(1);
   };
@@ -200,6 +212,9 @@ export default function FaturamentoTabela({
                   {t('painel.faturamento.table.origem')}
                 </th>
                 <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">
+                  <SortHeader id="dataSaida" label={t('painel.faturamento.table.dataSaida')} />
+                </th>
+                <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">
                   {t('painel.faturamento.table.cod')}
                 </th>
                 <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">
@@ -208,6 +223,9 @@ export default function FaturamentoTabela({
                 <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">
                   {t('painel.faturamento.table.lote')}
                 </th>
+                <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
+                  {t('painel.faturamento.table.quantidade')}
+                </th>
                 <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">
                   <SortHeader id="cliente" label={t('painel.faturamento.table.cliente')} />
                 </th>
@@ -215,7 +233,13 @@ export default function FaturamentoTabela({
                   {t('painel.faturamento.table.local')}
                 </th>
                 <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
+                  {t('painel.faturamento.table.paletes')}
+                </th>
+                <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
                   {t('painel.faturamento.table.movimentacao')}
+                </th>
+                <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
+                  <SortHeader id="diasPatio" label={t('painel.faturamento.table.diasPatio')} />
                 </th>
                 <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
                   {t('painel.faturamento.table.armazenagem')}
@@ -272,13 +296,25 @@ export default function FaturamentoTabela({
                         {t(`painel.faturamento.table.${origemLabelKey(row.origem)}`)}
                       </span>
                     </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">
+                      {formatDateBR(row.dataSaida) || dash}
+                    </td>
                     <td className="px-3 py-2.5 whitespace-nowrap">{row.codigo || dash}</td>
                     <td className="px-3 py-2.5 whitespace-nowrap">{row.produto || dash}</td>
                     <td className="px-3 py-2.5 whitespace-nowrap">{row.lote || dash}</td>
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">
+                      {formatQuantidadeRow(row) || dash}
+                    </td>
                     <td className="px-3 py-2.5 whitespace-nowrap">{row.cliente || dash}</td>
                     <td className="px-3 py-2.5 whitespace-nowrap">{row.local || dash}</td>
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">
+                      {row.paletes != null ? row.paletes : dash}
+                    </td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap">
                       <MoneyBadge value={row.movimentacao} dash={dash} tone="orange" />
+                    </td>
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">
+                      {row.diasPatio != null ? row.diasPatio : dash}
                     </td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap">
                       <MoneyBadge value={row.armazenagem} dash={dash} tone="blue" />
