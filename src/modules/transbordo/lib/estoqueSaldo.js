@@ -1691,7 +1691,8 @@ function indexTankaFifoVasilhameShares(transbordos = [], vasilhames = []) {
 
     // Placa/barril: garante lookup mesmo com vasilhame_existente_id vazio
     // ou divergente (METANOL Vibra T550 — Saldo Tanque split entre irmãs).
-    if (placa) {
+    // O rótulo de uma embalagem unitária pode se repetir em várias OPs.
+    if (placa && !isVasilhameLegadoEmbalado(destino?.tipo_embalagem)) {
       const pb = placaBarrilKey(placa, barril);
       if (pb !== EMPTY_PLACA_KEY) {
         for (const v of vasIdx.byPlacaKey.get(pb) || []) {
@@ -2030,6 +2031,38 @@ function resolveVasilhameFromDestino(destino, transbordo, vasilhames = []) {
   }
 
   const key = placaBarrilKey(destino.placa || destino.tanka_codigo, destino.barril);
+  const sameOp = transbordo?.id
+    ? index.byTransbordoId.get(transbordo.id) || []
+    : [];
+  if (isVasilhameLegadoEmbalado(destino.tipo_embalagem)) {
+    const destinoIndex = transbordo?.destinos?.indexOf(destino) ?? -1;
+    const candidates = (sameOp.length > 0
+      ? sameOp
+      : (vasilhames || []).filter(
+          (v) => !v.transbordo_id && vasilhameMatchesTransbordo(v, transbordo)
+        )
+    ).filter((v) => v.tipo === destino.tipo_embalagem);
+    if (destinoIndex >= 0) {
+      const byIndex = candidates.find(
+        (v) => String(v.destino_index) === String(destinoIndex)
+      );
+      if (byIndex) return byIndex;
+    }
+
+    // Legado sem índice: só usa um vínculo inequívoco dentro da própria OP.
+    const legacy = candidates.filter(
+      (v) =>
+        (destinoIndex < 0 || v.destino_index == null) &&
+        (key === EMPTY_PLACA_KEY || placaBarrilKey(v.placa, v.barril) === key)
+    );
+    if (legacy.length !== 1) return null;
+    if (key !== EMPTY_PLACA_KEY) return legacy[0];
+    const sameType = (transbordo?.destinos || []).filter(
+      (d) => d?.tipo_embalagem === destino.tipo_embalagem
+    );
+    return sameType.length === 1 ? legacy[0] : null;
+  }
+
   if (key !== EMPTY_PLACA_KEY) {
     const byPlaca = (index.byPlacaKey.get(key) || []).find((v) => {
       if (transbordo?.id && v.transbordo_id && v.transbordo_id !== transbordo.id) {
@@ -2039,10 +2072,6 @@ function resolveVasilhameFromDestino(destino, transbordo, vasilhames = []) {
     });
     if (byPlaca) return byPlaca;
   }
-
-  const sameOp = transbordo?.id
-    ? index.byTransbordoId.get(transbordo.id) || []
-    : [];
 
   if (transbordo?.id) {
     const byOpExact = sameOp.find(

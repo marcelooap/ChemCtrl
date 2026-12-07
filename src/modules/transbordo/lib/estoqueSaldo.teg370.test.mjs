@@ -1,6 +1,6 @@
 /**
- * TEG Vibra item 370: Saldo Tanque deve refletir tanques No Pátio do histórico
- * (T481 + fatia T542), não o FIFO antigo da tanka que creditava o item 356.
+ * TEG Vibra: os tambores de T511 pertencem ao item 356, enquanto o Saldo
+ * Tanque do item 370 recebe T481 e sua fatia de T542.
  *
  * Uso: npx vite-node@3.2.4 src/modules/transbordo/lib/estoqueSaldo.teg370.test.mjs
  */
@@ -220,11 +220,10 @@ const transbordos = [
     destinos: [
       {
         tipo_embalagem: "Tambor 200 L",
-        placa: "37 x Tambores 200 L",
         lote: "F-210926101311",
         volume: 7400,
         volume_total: 7400,
-        quantidade: 37,
+        quantidade_embalagens: 37,
       },
     ],
   },
@@ -359,6 +358,8 @@ const vasilhames = [
     cliente_nome: "VIBRA ENERGIA",
     densidade: 1.12,
     numero_op: "T511",
+    transbordo_id: "t511",
+    destino_index: 0,
     composicao: [
       { estoque_id: null, lote: "F-210926101311", quantidade_l: 7400 },
     ],
@@ -392,17 +393,17 @@ for (const e of estoques) {
   });
 }
 
+const r350 = results.find((r) => r.codigo === 350);
+const r356 = results.find((r) => r.codigo === 356);
+assert.equal(r356.embalado, 7400, "356 recebe os 37 tambores de T511");
+assert.equal(r350.embalado, 0, "350 não recebe o volume de T511, mesmo com o mesmo lote");
+assert.equal(r356.tanque, 4031, "356 recebe apenas sua fatia do tanque de T542");
+
 const r370 = results.find((r) => r.codigo === 370);
 assert.ok(r370, "item 370 presente");
 assert.ok(
   Math.abs(r370.tanque - 13756.258) < 0.05,
   `370 Saldo Tanque deve ser 13756,258 (T481 13286 + T542 470,258); veio ${r370.tanque}`
-);
-
-const r356 = results.find((r) => r.codigo === 356);
-assert.ok(
-  r356.tanque < 5000,
-  `356 não deve roubar tanques T481 do 370; tanque=${r356.tanque}`
 );
 
 const r348 = results.find((r) => r.codigo === 348);
@@ -412,6 +413,7 @@ assert.ok(
 );
 
 console.log("estoqueSaldo.teg370.test.mjs: OK", {
+  embalado356: r356.embalado,
   tanque370: r370.tanque,
   tanque356: r356.tanque,
   tanque348: r348.tanque,

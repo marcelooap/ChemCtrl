@@ -5,6 +5,7 @@
 
 import { roundVolume, roundMass, parseDensidade } from "@transbordo/lib/format";
 import { calculateFIFOAllocation, expandOrigensForFifo } from "@transbordo/lib/fifo";
+import { isVasilhameLegadoEmbalado } from "@transbordo/lib/tiposEmbalagem";
 
 /** Lazy: evita puxar entities/base44 só para calcular saldo/FIFO. */
 async function dominantLoteOf(composicao) {
@@ -384,23 +385,29 @@ function tankaLayerKeyFromRef(ref) {
 }
 
 /**
- * Drena camadas FIFO e devolve as fatias retiradas na ordem (estoque → L).
- * @returns {{ estoqueId: string, volume: number }[]}
+ * Drena primeiro o lote informado e depois o residual em FIFO, como no
+ * saldo por lote da tanka. Entre entradas do mesmo lote, mantém a ordem FIFO.
+ * @returns {{ estoqueId: string, lote: string, volume: number }[]}
  */
-function drainTankaLayersFifoRecording(layers, volume) {
+function drainTankaLayersFifoRecording(layers, volume, lote) {
   const takes = [];
   let remaining = roundVolume(volume);
-  if (!(remaining > 0)) return takes;
-  for (const layer of layers) {
-    if (remaining <= 0) break;
-    if (!(layer.volume > 0)) continue;
-    const take = Math.min(layer.volume, remaining);
-    layer.volume = roundVolume(layer.volume - take);
-    remaining = roundVolume(remaining - take);
-    if (take > 0) {
-      takes.push({ estoqueId: String(layer.estoqueId), volume: take });
+  const loteKey = String(lote || "").trim().toUpperCase();
+  const drain = (onlyMatchingLote) => {
+    for (const layer of layers) {
+      if (remaining <= 0) break;
+      if (!(layer.volume > 0)) continue;
+      if (onlyMatchingLote && String(layer.lote || "").trim().toUpperCase() !== loteKey) {
+        continue;
+      }
+      const take = Math.min(layer.volume, remaining);
+      layer.volume = roundVolume(layer.volume - take);
+      remaining = roundVolume(remaining - take);
+      takes.push({ estoqueId: layer.estoqueId, lote: layer.lote, volume: take });
     }
-  }
+  };
+  if (loteKey) drain(true);
+  if (remaining > 0) drain(false);
   return takes;
 }
 
@@ -421,11 +428,13 @@ export function tankaFifoDestinoShareKey(
   if (!transbordoId || !destino) return "";
   const placa = normPlaca(destino.placa || destino.tanka_codigo || "");
   const barril = String(destino.barril || "").trim();
-  if (!placa && !destino.vasilhame_existente_id) return "";
   const idxPart =
     destinoIndex != null && destinoIndex !== ""
       ? String(destinoIndex)
       : "";
+  // Destinos unitários não gravam placa no OP; o pátio grava destino_index.
+  if (!placa && !destino.vasilhame_existente_id &&
+      !(idxPart && isVasilhameLegadoEmbalado(destino.tipo_embalagem))) return "";
   return `${transbordoId}|${destino.vasilhame_existente_id || ""}|${placa}|${barril}|${idxPart}`;
 }
 
@@ -433,11 +442,8 @@ export function tankaFifoDestinoShareKey(
 const tankaFifoVasilhameShareCache = new WeakMap();
 
 /**
- * Atribui litros de cada destino Vasilhame/IBC ao estoque_id real da tanka (FIFO).
- *
- * Corrige o caso em que a origem declara lote A, mas a camada mais antiga na
- * tanka é do estoque B: o residual da tanka debita B, e o pátio precisa
- * creditá-lo no Saldo Tanque (ex.: REPCLEAN 625 / T477).
+ * Atribui litros de cada destino no pátio à entrada de estoque da tanka.
+ * Se o lote declarado não tiver lastro suficiente, usa as outras camadas FIFO.
  *
  * @returns {Map<string, Map<string, number>>} destinoKey → (estoqueId → L)
  */
@@ -447,7 +453,7 @@ export function computeTankaFifoVasilhameShares(transbordos = []) {
     if (cached) return cached;
   }
 
-  /** @type {Map<string, { estoqueId: string, volume: number }[]>} */
+  /** @type {Map<string, { estoqueId: string, lote: string, volume: number }[]>} */
   const layersByTanka = new Map();
   /** @type {Map<string, Map<string, number>>} */
   const shares = new Map();
@@ -495,23 +501,23 @@ export function computeTankaFifoVasilhameShares(transbordos = []) {
         });
         continue;
       }
-      const key = tankaLayerKeyFromRef(o);
-      const layers = getLayers(key);
+      const layers = getLayers(tankaLayerKeyFromRef(o));
+      let remaining = roundVolume(o.volume_retirado || 0);
       const takes = layers
-        ? drainTankaLayersFifoRecording(layers, o.volume_retirado || 0)
+        ? drainTankaLayersFifoRecording(layers, remaining, o.lote)
         : [];
-      if (takes.length === 0) {
-        virtualOrigens.push({
-          volume_retirado: roundVolume(o.volume_retirado || 0),
-          estoque_id: estoqueIdFromTankaFillOrigem(o),
-          lote: o.lote || "",
-        });
-        continue;
-      }
       for (const take of takes) {
         virtualOrigens.push({
           volume_retirado: take.volume,
           estoque_id: take.estoqueId,
+          lote: take.lote,
+        });
+        remaining = roundVolume(remaining - take.volume);
+      }
+      if (remaining > 0) {
+        virtualOrigens.push({
+          volume_retirado: remaining,
+          estoque_id: estoqueIdFromTankaFillOrigem(o),
           lote: o.lote || "",
         });
       }
@@ -534,7 +540,7 @@ export function computeTankaFifoVasilhameShares(transbordos = []) {
             const estId = virtualOrigens[c.origem_index]?.estoque_id || null;
             const vol = roundVolume(c.quantidade_l || 0);
             if (estId && vol > 0) {
-              destLayers.push({ estoqueId: String(estId), volume: vol });
+              destLayers.push({ estoqueId: String(estId), lote: c.lote, volume: vol });
             }
           }
           return;
@@ -631,10 +637,10 @@ function applyTankaFillLayersByEstoque(
     dens
   );
 
-  const push = (estoqueId, volume) => {
+  const push = (estoqueId, lote, volume) => {
     const vol = roundVolume(volume);
     if (!(vol > 0) || !estoqueId) return;
-    layers.push({ estoqueId: String(estoqueId), volume: vol });
+    layers.push({ estoqueId: String(estoqueId), lote: lote || "", volume: vol });
   };
 
   for (const i of indices) {
@@ -644,7 +650,7 @@ function applyTankaFillLayersByEstoque(
         const o = origensFifo[c.origem_index];
         const estoqueId = estoqueIdFromTankaFillOrigem(o);
         if (estoqueId) {
-          push(estoqueId, c.quantidade_l);
+          push(estoqueId, c.lote, c.quantidade_l);
         }
       }
       continue;
@@ -664,21 +670,9 @@ function applyTankaFillLayersByEstoque(
           ? remaining
           : Math.min(remaining, roundVolume((oVol / totalOrig) * volDest));
       const estoqueId = estoqueIdFromTankaFillOrigem(o);
-      push(estoqueId, share);
+      push(estoqueId, o.lote, share);
       remaining = roundVolume(remaining - share);
     });
-  }
-}
-
-function drainTankaLayersFifo(layers, volume) {
-  let remaining = roundVolume(volume);
-  if (!(remaining > 0)) return;
-  for (const layer of layers) {
-    if (remaining <= 0) break;
-    if (!(layer.volume > 0)) continue;
-    const take = Math.min(layer.volume, remaining);
-    layer.volume = roundVolume(layer.volume - take);
-    remaining = roundVolume(remaining - take);
   }
 }
 
@@ -713,19 +707,20 @@ export function computeTankaRemainingByEstoqueId({
     if (bucket.has(cacheKey)) return bucket.get(cacheKey);
   }
 
-  /** @type {{ estoqueId: string, volume: number }[]} */
+  /** @type {{ estoqueId: string, lote: string, volume: number }[]} */
   const layers = [];
   const sorted = sortedChronoReadOnly(transbordos);
 
   for (const t of sorted) {
     if (excludeTransbordoId && t.id === excludeTransbordoId) continue;
     applyTankaFillLayersByEstoque(layers, t, isotanqueId, tankaCodigo);
-    for (const o of t.origens || []) {
+    const origensFifo = expandOrigensForFifo(t.origens || [], t.densidade);
+    for (const o of origensFifo) {
       if (
         o.tipo_origem === "tanka" &&
         matchesTanka(o, isotanqueId, tankaCodigo)
       ) {
-        drainTankaLayersFifo(layers, o.volume_retirado || 0);
+        drainTankaLayersFifoRecording(layers, o.volume_retirado || 0, o.lote);
       }
     }
   }
