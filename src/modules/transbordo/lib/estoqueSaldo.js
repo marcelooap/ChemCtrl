@@ -3002,6 +3002,7 @@ function resolveQuantidadeEstoqueNoVasilhame(
         saldoCtx
       );
       let hasForeignLoteFifoOwner = false;
+      let hasSiblingFifoOwner = false;
       const fifoByEst = saldoCtx?.tankaFifoSharesByVasilhameId?.get(
         vasilhame.id
       );
@@ -3010,24 +3011,23 @@ function resolveQuantidadeEstoqueNoVasilhame(
           if (!(Number(vol) > 0)) continue;
           if (idsEqual(estId, estoqueId)) continue;
           const ownerLote = saldoCtx.estoqueLoteById.get(String(estId));
-          if (ownerLote != null && ownerLote !== loteEstoque) {
-            hasForeignLoteFifoOwner = true;
-            break;
-          }
+          if (ownerLote === loteEstoque) hasSiblingFifoOwner = true;
+          else if (ownerLote != null) hasForeignLoteFifoOwner = true;
         }
       }
       if (vasilhameHasTankaFifoShares(vasilhame, saldoCtx)) {
         if (
           fifoShareLote > 0 &&
           loteCompativel &&
-          !hasForeignLoteFifoOwner
+          (!hasForeignLoteFifoOwner || hasSiblingFifoOwner)
         ) {
           return capToTankPhysical(fifoShareLote, fifoShareLote);
         }
         // Outro estoque (mesmo lote) é dono FIFO → não reivindicar por rótulo.
         if (
-          !hasForeignLoteFifoOwner &&
-          tankaFifoHasOwnerMatchingTankLote(vasilhame, saldoCtx)
+          hasSiblingFifoOwner ||
+          (!hasForeignLoteFifoOwner &&
+            tankaFifoHasOwnerMatchingTankLote(vasilhame, saldoCtx))
         ) {
           return 0;
         }
@@ -3720,6 +3720,9 @@ export function computeEstoqueQuantidadesPorLocal(
       if ((v.status || "No Pátio") !== "No Pátio") continue;
       if ((v.tipo || "") === "Tankagem") continue;
       const unitario = isVasilhameLegadoEmbalado(v.tipo);
+      // A fatia rastreada do unitário já foi considerada antes do fallback.
+      // Uma entrada irmã não pode reivindicar a embalagem inteira pelo lote.
+      if (unitario && tankaFifoHasOwnerMatchingTankLote(v, saldoCtx)) continue;
       if (!unitario && vasilhameHasTankaFifoShares(v, saldoCtx)) {
         // Dono FIFO conhecido: só a fatia deste estoque (nunca o tanque cheio).
         // Exige lote compatível — senão 356 (FIFO) roubava tanques T481

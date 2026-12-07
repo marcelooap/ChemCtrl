@@ -367,6 +367,11 @@ const vasilhames = [
 ];
 
 const ctx = createEstoqueSaldoContext(transbordos, [], vasilhames, [], estoques);
+assert.deepEqual(
+  [...(ctx.tankaFifoSharesByVasilhameId.get("v-tambor") || [])],
+  [[EST_356, 7400]],
+  "o destino unitário sem placa no OP é vinculado ao vasilhame pelo índice"
+);
 ctx.claimedLitersByVasilhameId.clear();
 ctx.claimedLitersByVasilhameLote.clear();
 
@@ -397,6 +402,7 @@ const r350 = results.find((r) => r.codigo === 350);
 const r356 = results.find((r) => r.codigo === 356);
 assert.equal(r356.embalado, 7400, "356 recebe os 37 tambores de T511");
 assert.equal(r350.embalado, 0, "350 não recebe o volume de T511, mesmo com o mesmo lote");
+assert.equal(r350.tanque, 0, "350 não recebe a fatia de T542 registrada para 356");
 assert.equal(r356.tanque, 4031, "356 recebe apenas sua fatia do tanque de T542");
 
 const r370 = results.find((r) => r.codigo === 370);
