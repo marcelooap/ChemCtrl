@@ -3,7 +3,8 @@
  *
  * - Movimentação entrada: qtd_paletes × tarifa (se data ∈ período)
  * - Movimentação saída: ceil(embalagens / capacidade) × tarifa (só carregamento concluído)
- * - Armazenagem saída: paletes expedidos × dias até o carregamento (clipados ao período)
+ * - Armazenagem saída: paletes expedidos (mesmos da movimentação) × dias até o
+ *   carregamento (clipados ao período), independente do saldo restante do ledger
  * - Armazenagem estoque: saldo remanescente × dias no período (origem "estoque")
  * - Granel/vasilhame excluídos
  *
@@ -152,7 +153,7 @@ function resolveQuantidadeEmbalagens(lote) {
 /** Quantidade de paletes da entrada (com fallbacks). */
 function resolveQtdPaletesEntrada(lote, capMap) {
   const direct = Number(lote?.qtd_paletes ?? lote?.lotes?.[0]?.qtd_paletes);
-  if (Number.isFinite(direct) && direct > 0) return direct;
+  if (Number.isFinite(direct) && direct > 0) return ceilPaletes(direct);
 
   const emb = resolveQuantidadeEmbalagens(lote);
   const cap =
@@ -168,6 +169,13 @@ function resolveQtdPaletesEntrada(lote, capMap) {
   return null;
 }
 
+/** Palete parcial conta como palete inteiro (tolerância para ruído de ponto flutuante). */
+function ceilPaletes(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.ceil(n - 1e-9);
+}
+
 /**
  * Limita o remanescente ao saldo operacional atual (pátio/estoque).
  * Cobre baixas que não passaram por saída embalada (ex.: transbordo).
@@ -176,10 +184,10 @@ function capPaletesBySaldoAtual(lote, qtdPaletesEntrada, remaining) {
   const saldoInicial = Number(lote?.saldo_inicial ?? lote?.quantidade) || 0;
   const saldoAtual = Number(lote?.saldo_atual ?? lote?.saldo_final) || 0;
   if (saldoAtual <= 0) return 0;
-  if (!(qtdPaletesEntrada > 0)) return Math.max(0, remaining);
-  if (!(saldoInicial > 0)) return Math.max(0, remaining);
-  const bySaldo = qtdPaletesEntrada * (saldoAtual / saldoInicial);
-  return Math.max(0, Math.min(Number(remaining) || 0, bySaldo));
+  if (!(qtdPaletesEntrada > 0)) return ceilPaletes(remaining);
+  if (!(saldoInicial > 0)) return ceilPaletes(remaining);
+  const bySaldo = ceilPaletes(qtdPaletesEntrada * (saldoAtual / saldoInicial));
+  return Math.min(ceilPaletes(remaining), bySaldo);
 }
 
 function isEmbaladoEstoque(item) {
@@ -402,7 +410,7 @@ function buildSaidaRowBase(ev, lote, local) {
   };
 }
 
-function finalizeRow(row) {
+function finalizeRow({ armazenagemApplied: _applied, ...row }) {
   const mov = row.movimentacaoCents;
   const armRaw = row.armazenagemCents;
   const arm = armRaw && armRaw > 0 ? armRaw : null;
@@ -519,6 +527,38 @@ function applySaidaMovimentacao(row, ev, tarifas, from, to) {
 }
 
 /**
+ * Armazenagem da linha de saída: paletes expedidos (mesmos da movimentação)
+ * × dias entre a entrada e o carregamento, clipados ao período.
+ * Independe do ledger de saldo: arredondamento por item (ceil) ou saídas acima
+ * do saldo registrado não podem zerar a armazenagem de paletes que de fato saíram.
+ */
+function applySaidaArmazenagem(row, ev, { dataEntrada, local, tarifas, from, to }) {
+  if (row.armazenagemApplied) return;
+  const paletes = Number(ev.paletes) || 0;
+  const exitDate = toIsoDate(ev.data_carregamento);
+  if (!paletes || !dataEntrada || !exitDate || !localRateKey(local)) return;
+
+  const store = calcArmazenagemCents({
+    paletes,
+    startInclusive: dataEntrada,
+    endExclusive: exitDate,
+    local,
+    tarifas,
+    periodFrom: from,
+    periodTo: to,
+  });
+  row.armazenagemApplied = true;
+  if (!store.cents) return;
+
+  row.armazenagemCents = (row.armazenagemCents || 0) + store.cents;
+  row.armazenagemDays = (row.armazenagemDays || 0) + store.days;
+  row.armazenagemSegments = [...(row.armazenagemSegments || []), ...store.segments];
+  if (!row.valorDiario && store.segments[0]) {
+    row.valorDiario = store.segments[0].dailyRate;
+  }
+}
+
+/**
  * Apura faturamento do período.
  */
 export function apurarFaturamentoEmbalados({
@@ -628,32 +668,9 @@ export function apurarFaturamentoEmbalados({
             ...(missingLocal ? [PENDENCIA.LOCAL] : []),
           ]);
 
-          if (consumed > 0 && canBillStorage) {
-            paletesSaidaTotal += consumed;
-
-            // Armazenagem dos paletes expedidos no período (linha de saída).
-            const store = calcArmazenagemCents({
-              paletes: consumed,
-              startInclusive: dataEntrada,
-              endExclusive: exitDate,
-              local,
-              tarifas,
-              periodFrom: from,
-              periodTo: to,
-            });
-            if (store.cents) {
-              row.armazenagemCents = (row.armazenagemCents || 0) + store.cents;
-              row.armazenagemDays = (row.armazenagemDays || 0) + store.days;
-              row.armazenagemSegments = [
-                ...(row.armazenagemSegments || []),
-                ...store.segments,
-              ];
-              if (!row.valorDiario && store.segments[0]) {
-                row.valorDiario = store.segments[0].dailyRate;
-              }
-            }
-          } else if (consumed > 0) {
-            paletesSaidaTotal += consumed;
+          paletesSaidaTotal += consumed;
+          if (canBillStorage) {
+            applySaidaArmazenagem(row, ev, { dataEntrada, local, tarifas, from, to });
           }
         }
       }
@@ -676,13 +693,14 @@ export function apurarFaturamentoEmbalados({
         estoqueArmazenagemDetail = store.segments;
       }
     } else {
-      // Sem saldo rastreável: ainda gera linhas de saída (movimentação) no período.
+      // Sem saldo rastreável: ainda gera linhas de saída (movimentação + armazenagem) no período.
       for (const ev of loteEvents) {
         const exitDate = toIsoDate(ev.data_carregamento);
         if (!(exitDate && exitDate >= from && exitDate <= to)) continue;
         const row = ensureSaidaRow(saidaRowByKey, saidaRows, ev, lote, local);
         processedSaidaKeys.add(`${String(ev.saida.id)}::${ev.itemIndex}`);
         applySaidaMovimentacao(row, ev, tarifas, from, to);
+        applySaidaArmazenagem(row, ev, { dataEntrada, local, tarifas, from, to });
         row.pendencias = unique([
           ...(row.pendencias || []),
           ...(ev.pendencias || []),
@@ -761,8 +779,8 @@ export function apurarFaturamentoEmbalados({
         origem: ORIGEM_ESTOQUE,
         id: displayId,
         idInterno: estoqueId,
-        // Data de referência da apuração (não a data de entrada).
-        data: to,
+        // Data de entrada real do lote (pode ser anterior ao período filtrado).
+        data: dataEntrada,
         codigo: lote.produto_codigo || '',
         produto: lote.produto_nome || '',
         lote: lote.lote || '',
@@ -803,12 +821,21 @@ export function apurarFaturamentoEmbalados({
     if (!(exitDate >= from && exitDate <= to)) continue;
 
     const lote = estoqueById.get(ev.estoqueId) || null;
-    const row = ensureSaidaRow(saidaRowByKey, saidaRows, ev, lote, lote?.local_armazenagem);
+    const local = lote ? resolveLocalArmazenagem(lote) : null;
+    const row = ensureSaidaRow(saidaRowByKey, saidaRows, ev, lote, local);
     applySaidaMovimentacao(row, ev, tarifas, from, to);
+    applySaidaArmazenagem(row, ev, {
+      dataEntrada: toIsoDate(lote?.data) || toIsoDate(lote?.created_at),
+      local,
+      tarifas,
+      from,
+      to,
+    });
     row.pendencias = unique([
       ...(row.pendencias || []),
       ...(ev.pendencias || []),
-      PENDENCIA.ESTOQUE,
+      ...(lote ? [] : [PENDENCIA.ESTOQUE]),
+      ...(lote && !local ? [PENDENCIA.LOCAL] : []),
     ]);
   }
 

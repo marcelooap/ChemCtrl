@@ -1349,7 +1349,6 @@
         "id": "ID",
         "dataEntrada": "Inbound date",
         "dataCarregamento": "Loading date",
-        "dataApuracao": "Billing reference date",
         "cliente": "Customer",
         "codigo": "Code",
         "produto": "Product",

@@ -65,11 +65,9 @@ export default function FaturamentoDetalheModal({ row, open, onOpenChange }) {
           <InfoItem label={t('painel.faturamento.modal.id')} value={row.id} />
           <InfoItem
             label={
-              isEstoque
-                ? t('painel.faturamento.modal.dataApuracao')
-                : isEntrada
-                  ? t('painel.faturamento.modal.dataEntrada')
-                  : t('painel.faturamento.modal.dataCarregamento')
+              isEstoque || isEntrada
+                ? t('painel.faturamento.modal.dataEntrada')
+                : t('painel.faturamento.modal.dataCarregamento')
             }
             value={formatDateBR(row.data)}
           />

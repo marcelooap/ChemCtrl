@@ -1350,7 +1350,6 @@
         "id": "ID",
         "dataEntrada": "Data de entrada",
         "dataCarregamento": "Data de carregamento",
-        "dataApuracao": "Data de referência da apuração",
         "cliente": "Cliente",
         "codigo": "Código",
         "produto": "Produto",
