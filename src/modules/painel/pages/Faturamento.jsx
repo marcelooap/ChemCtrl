@@ -9,6 +9,9 @@ import {
 } from '@painel/lib/agendamentosCarregamento';
 import {
   apurarFaturamentoEmbalados,
+  accumulateFaturamentoTotals,
+  filterFaturamentoRowsByMovimentacao,
+  REGISTRO_COM_MOVIMENTACAO,
 } from '@painel/lib/faturamentoEmbalados';
 import {
   canManageFaturamentoTarifaHistory,
@@ -60,6 +63,7 @@ export default function Faturamento() {
   const [search, setSearch] = useState('');
   const [dateFrom, setDateFrom] = useState(month.from);
   const [dateTo, setDateTo] = useState(month.to);
+  const [registroMode, setRegistroMode] = useState(REGISTRO_COM_MOVIMENTACAO);
 
   const [viewRow, setViewRow] = useState(null);
 
@@ -149,6 +153,17 @@ export default function Faturamento() {
       search,
     ]
   );
+
+  const registrosVisiveis = useMemo(() => {
+    const rows = filterFaturamentoRowsByMovimentacao(
+      apuracao.rows,
+      registroMode
+    );
+    return {
+      rows,
+      totals: accumulateFaturamentoTotals(rows),
+    };
+  }, [apuracao.rows, registroMode]);
 
   const vigente = useMemo(() => getTarifaVigente(tarifas), [tarifas]);
   const canManageHistory = useMemo(
@@ -248,10 +263,16 @@ export default function Faturamento() {
         </div>
 
         <FaturamentoTabela
-          rows={apuracao.rows}
-          totals={apuracao.totals}
+          rows={registrosVisiveis.rows}
+          totals={registrosVisiveis.totals}
+          exportRows={apuracao.rows}
+          exportTotals={apuracao.totals}
+          tarifa={vigente}
+          clienteNome={clienteNomeSelecionado}
           dateFrom={dateFrom}
           dateTo={dateTo}
+          registroMode={registroMode}
+          onRegistroModeChange={setRegistroMode}
           onView={setViewRow}
         />
       </div>

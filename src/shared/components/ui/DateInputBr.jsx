@@ -127,6 +127,7 @@ export default function DateInputBr({
         <input
           ref={nativeRef}
           type="date"
+          tabIndex={-1}
           value={value || ''}
           onChange={handleNativeChange}
           disabled={disabled}

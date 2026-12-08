@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Eye,
@@ -10,9 +10,18 @@ import {
 } from 'lucide-react';
 import { Button } from '@shared/components/ui/button';
 import { RowActionButton } from '@shared/components/ui/RowActionButton';
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from '@shared/components/ui/toggle-group';
 import { useToast } from '@shared/components/ui/use-toast';
 import { formatCurrency, formatQuantidade } from '@transbordo/lib/format';
-import { ORIGEM_ENTRADA, ORIGEM_ESTOQUE } from '@painel/lib/faturamentoEmbalados';
+import {
+  ORIGEM_ENTRADA,
+  ORIGEM_ESTOQUE,
+  REGISTRO_COM_MOVIMENTACAO,
+  REGISTRO_SEM_MOVIMENTACAO,
+} from '@painel/lib/faturamentoEmbalados';
 import { exportFaturamentoEmbaladosExcel } from '@painel/lib/exportFaturamentoEmbaladosExcel';
 
 const PAGE_SIZE = 25;
@@ -59,6 +68,13 @@ function formatQuantidadeRow(row) {
   return row.unidade ? `${qtd} ${row.unidade}` : qtd;
 }
 
+function formatProdutoRow(row, dash) {
+  const codigo = String(row?.codigo || '').trim();
+  const produto = String(row?.produto || '').trim();
+  if (codigo && produto) return `${codigo} - ${produto}`;
+  return produto || codigo || dash;
+}
+
 function formatDateBR(iso) {
   const s = String(iso || '').slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
@@ -69,8 +85,14 @@ function formatDateBR(iso) {
 export default function FaturamentoTabela({
   rows = [],
   totals,
+  exportRows = null,
+  exportTotals = null,
+  tarifa = null,
+  clienteNome = '',
   dateFrom,
   dateTo,
+  registroMode = REGISTRO_COM_MOVIMENTACAO,
+  onRegistroModeChange,
   onView,
 }) {
   const { t } = useTranslation();
@@ -79,6 +101,10 @@ export default function FaturamentoTabela({
   const [sortKey, setSortKey] = useState('data');
   const [sortDir, setSortDir] = useState('desc');
   const [exporting, setExporting] = useState(false);
+
+  useEffect(() => {
+    setPage(1);
+  }, [registroMode, rows.length]);
 
   const sorted = useMemo(() => {
     const list = [...rows];
@@ -94,12 +120,15 @@ export default function FaturamentoTabela({
       } else if (sortKey === 'dataSaida') {
         av = String(a.dataSaida || '');
         bv = String(b.dataSaida || '');
+      } else if (sortKey === 'dataEntrada') {
+        av = String(a.dataEntrada || '');
+        bv = String(b.dataEntrada || '');
       } else if (sortKey === 'cliente') {
         av = String(a.cliente || '').toLowerCase();
         bv = String(b.cliente || '').toLowerCase();
       } else if (sortKey === 'produto') {
-        av = String(a.produto || '').toLowerCase();
-        bv = String(b.produto || '').toLowerCase();
+        av = `${a.codigo || ''} ${a.produto || ''}`.trim().toLowerCase();
+        bv = `${b.codigo || ''} ${b.produto || ''}`.trim().toLowerCase();
       } else {
         av = String(a.data || '');
         bv = String(b.data || '');
@@ -115,10 +144,12 @@ export default function FaturamentoTabela({
     setExporting(true);
     try {
       await exportFaturamentoEmbaladosExcel({
-        rows: sorted,
-        totals,
+        rows: exportRows ?? rows,
+        totals: exportTotals ?? totals,
         dateFrom,
         dateTo,
+        tarifa,
+        clienteNome,
       });
       toast({ title: t('painel.faturamento.export.success') });
     } catch (err) {
@@ -137,13 +168,19 @@ export default function FaturamentoTabela({
   const safePage = Math.min(page, totalPages);
   const pageRows = sorted.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   const dash = t('painel.faturamento.table.dash');
+  const showDataEntrada = registroMode === REGISTRO_COM_MOVIMENTACAO;
+  const canExport = (exportRows ?? rows).length > 0;
 
   const toggleSort = (key) => {
     if (sortKey === key) {
       setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
     } else {
       setSortKey(key);
-      setSortDir(key === 'data' || key === 'dataSaida' ? 'desc' : 'asc');
+      setSortDir(
+        key === 'data' || key === 'dataSaida' || key === 'dataEntrada'
+          ? 'desc'
+          : 'asc'
+      );
     }
     setPage(1);
   };
@@ -163,8 +200,8 @@ export default function FaturamentoTabela({
 
   return (
     <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden flex flex-col">
-      <div className="shrink-0 px-5 py-3 border-b border-border flex items-start justify-between gap-3">
-        <div>
+      <div className="shrink-0 px-5 py-3 border-b border-border flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
           <h2 className="text-sm font-semibold text-foreground">
             {t('painel.faturamento.table.title')}
           </h2>
@@ -172,23 +209,45 @@ export default function FaturamentoTabela({
             {t('painel.faturamento.table.count', { count: rows.length })}
           </p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={exporting || rows.length === 0}
-          onClick={handleExportExcel}
-          className="gap-1.5 shrink-0"
-        >
-          {exporting ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          ) : (
-            <Download className="h-3.5 w-3.5" />
-          )}
-          {exporting
-            ? t('painel.faturamento.export.exporting')
-            : t('painel.faturamento.export.excel')}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <ToggleGroup
+            type="single"
+            value={registroMode}
+            onValueChange={(v) => v && onRegistroModeChange?.(v)}
+            aria-label={t('painel.faturamento.table.movimentacaoFilterLabel')}
+            className="justify-start bg-muted/60 border border-border rounded-lg p-0.5 w-fit"
+          >
+            <ToggleGroupItem
+              value={REGISTRO_COM_MOVIMENTACAO}
+              className="text-xs px-3 h-8 data-[state=on]:bg-[#2575D1] data-[state=on]:text-white"
+            >
+              {t('painel.faturamento.table.comMovimentacao')}
+            </ToggleGroupItem>
+            <ToggleGroupItem
+              value={REGISTRO_SEM_MOVIMENTACAO}
+              className="text-xs px-3 h-8 data-[state=on]:bg-[#2575D1] data-[state=on]:text-white"
+            >
+              {t('painel.faturamento.table.semMovimentacao')}
+            </ToggleGroupItem>
+          </ToggleGroup>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={exporting || !canExport}
+            onClick={handleExportExcel}
+            className="gap-1.5 shrink-0"
+          >
+            {exporting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Download className="h-3.5 w-3.5" />
+            )}
+            {exporting
+              ? t('painel.faturamento.export.exporting')
+              : t('painel.faturamento.export.excel')}
+          </Button>
+        </div>
       </div>
 
       <div className="overflow-x-auto">
@@ -206,16 +265,13 @@ export default function FaturamentoTabela({
                   {t('painel.faturamento.table.id')}
                 </th>
                 <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">
-                  <SortHeader id="data" label={t('painel.faturamento.table.data')} />
+                  <SortHeader
+                    id="data"
+                    label={t('painel.faturamento.table.dataRegistro')}
+                  />
                 </th>
                 <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">
                   {t('painel.faturamento.table.origem')}
-                </th>
-                <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">
-                  <SortHeader id="dataSaida" label={t('painel.faturamento.table.dataSaida')} />
-                </th>
-                <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">
-                  {t('painel.faturamento.table.cod')}
                 </th>
                 <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">
                   <SortHeader id="produto" label={t('painel.faturamento.table.produto')} />
@@ -238,6 +294,14 @@ export default function FaturamentoTabela({
                 <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
                   {t('painel.faturamento.table.movimentacao')}
                 </th>
+                {showDataEntrada ? (
+                  <th className="px-3 py-2.5 text-left font-medium whitespace-nowrap">
+                    <SortHeader
+                      id="dataEntrada"
+                      label={t('painel.faturamento.table.colunaEntrada')}
+                    />
+                  </th>
+                ) : null}
                 <th className="px-3 py-2.5 text-right font-medium whitespace-nowrap">
                   <SortHeader id="diasPatio" label={t('painel.faturamento.table.diasPatio')} />
                 </th>
@@ -296,11 +360,9 @@ export default function FaturamentoTabela({
                         {t(`painel.faturamento.table.${origemLabelKey(row.origem)}`)}
                       </span>
                     </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">
-                      {formatDateBR(row.dataSaida) || dash}
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      {formatProdutoRow(row, dash)}
                     </td>
-                    <td className="px-3 py-2.5 whitespace-nowrap">{row.codigo || dash}</td>
-                    <td className="px-3 py-2.5 whitespace-nowrap">{row.produto || dash}</td>
                     <td className="px-3 py-2.5 whitespace-nowrap">{row.lote || dash}</td>
                     <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">
                       {formatQuantidadeRow(row) || dash}
@@ -313,6 +375,11 @@ export default function FaturamentoTabela({
                     <td className="px-3 py-2.5 text-right whitespace-nowrap">
                       <MoneyBadge value={row.movimentacao} dash={dash} tone="orange" />
                     </td>
+                    {showDataEntrada ? (
+                      <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">
+                        {formatDateBR(row.dataEntrada) || dash}
+                      </td>
+                    ) : null}
                     <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">
                       {row.diasPatio != null ? row.diasPatio : dash}
                     </td>

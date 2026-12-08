@@ -24,6 +24,10 @@ export const ORIGEM_ENTRADA = 'entrada';
 export const ORIGEM_SAIDA = 'saida';
 export const ORIGEM_ESTOQUE = 'estoque';
 
+/** Visão da tabela: entradas/saídas vs. estoque remanescente no período. */
+export const REGISTRO_COM_MOVIMENTACAO = 'com_movimentacao';
+export const REGISTRO_SEM_MOVIMENTACAO = 'sem_movimentacao';
+
 export const PENDENCIA = Object.freeze({
   QTD_PALETES: 'qtd_paletes',
   LOCAL: 'local_armazenagem',
@@ -128,6 +132,57 @@ export function emptyFaturamentoTotals() {
     totalCents: 0,
     pendencias: 0,
   };
+}
+
+/**
+ * Filtra registros da apuração pela visão Com/Sem Movimentação.
+ * - com: origem entrada + saída
+ * - sem: origem estoque (produto presente no período, sem linha de mov.)
+ */
+export function filterFaturamentoRowsByMovimentacao(
+  rows = [],
+  mode = REGISTRO_COM_MOVIMENTACAO
+) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (mode === REGISTRO_SEM_MOVIMENTACAO) {
+    return list.filter((r) => r?.origem === ORIGEM_ESTOQUE);
+  }
+  return list.filter(
+    (r) => r?.origem === ORIGEM_ENTRADA || r?.origem === ORIGEM_SAIDA
+  );
+}
+
+/** Soma totais a partir de um subconjunto de linhas já apuradas. */
+export function accumulateFaturamentoTotals(rows = []) {
+  const totals = emptyFaturamentoTotals();
+  for (const r of rows || []) {
+    if (r?.pendencias?.length) totals.pendencias += 1;
+    if (r?.origem === ORIGEM_ENTRADA && r.movimentacaoCents) {
+      totals.movEntradaCents += r.movimentacaoCents;
+    }
+    if (r?.origem === ORIGEM_SAIDA && r.movimentacaoCents) {
+      totals.movSaidaCents += r.movimentacaoCents;
+    }
+    if (r?.movimentacaoCents) {
+      if (isProdutoIbc(r.produto)) {
+        totals.movIbcCents += r.movimentacaoCents;
+      } else {
+        totals.movPaleteCents += r.movimentacaoCents;
+      }
+    }
+    if (r?.armazenagemCents) {
+      totals.armazenagemCents += r.armazenagemCents;
+      const rateKey = localRateKey(r.local);
+      if (rateKey === 'armazenagem_patio') {
+        totals.armazenagemPatioCents += r.armazenagemCents;
+      } else if (rateKey === 'armazenagem_tenda') {
+        totals.armazenagemTendaCents += r.armazenagemCents;
+      }
+    }
+  }
+  totals.movimentacaoCents = totals.movEntradaCents + totals.movSaidaCents;
+  totals.totalCents = totals.movimentacaoCents + totals.armazenagemCents;
+  return totals;
 }
 
 /** Local cadastrado no estoque (sem default — ausente fica em branco + pendência). */
@@ -445,12 +500,18 @@ function resolveQuantidadeRow(origem, lote, item = null) {
   return { quantidade: qtd, unidade: unidade || null };
 }
 
-/** Dias entre duas datas ISO; null quando falta alguma delas. */
+/**
+ * Dias no pátio (coluna): contagem inclusiva do dia final.
+ * Ex.: 01/11 → 30/11 = 30 (diff 29 + 1). Mesmo dia = 1.
+ * Null quando falta alguma data; 0 se fim < início.
+ */
 function diasEntre(startIso, endIso) {
   const start = toIsoDate(startIso);
   const end = toIsoDate(endIso);
   if (!start || !end) return null;
-  return Math.max(0, diffDays(start, end));
+  const d = diffDays(start, end);
+  if (d < 0) return 0;
+  return d + 1;
 }
 
 /** Data local (YYYY-MM-DD) — evita virar o dia pelo UTC à noite. */
@@ -465,9 +526,11 @@ function buildSaidaRowBase(ev, lote, local) {
   const item = ev.item || {};
   const saida = ev.saida || {};
   const dataSaida = toIsoDate(ev.data_programada);
+  const dataEntrada = resolveDataEntrada(lote);
   return {
     dataSaida,
-    diasPatio: diasEntre(resolveDataEntrada(lote), dataSaida),
+    dataEntrada,
+    diasPatio: diasEntre(dataEntrada, dataSaida),
     ...resolveQuantidadeRow(ORIGEM_SAIDA, lote, item),
     key: `saida:${saida.id}:${ev.itemIndex}`,
     origem: ORIGEM_SAIDA,
@@ -856,6 +919,7 @@ export function apurarFaturamentoEmbalados({
         id: displayId,
         idInterno: estoqueId,
         data: dataEntrada,
+        dataEntrada,
         dataSaida: null,
         // Lote todo expedido: até a saída que o zerou; senão, até a data de referência.
         diasPatio: loteEsvaziado
@@ -901,6 +965,7 @@ export function apurarFaturamentoEmbalados({
         idInterno: estoqueId,
         // Data de entrada real do lote (pode ser anterior ao período filtrado).
         data: dataEntrada,
+        dataEntrada,
         dataSaida: null,
         // Não conta dias anteriores ao início do período filtrado.
         diasPatio: diasEntre(maxDate(dataEntrada, from), refEnd),
@@ -1018,36 +1083,8 @@ export function apurarFaturamentoEmbalados({
     return String(a.id).localeCompare(String(b.id));
   });
 
-  const totals = emptyFaturamentoTotals();
-
-  for (const r of rows) {
-    if (r.pendencias?.length) totals.pendencias += 1;
-    if (r.origem === ORIGEM_ENTRADA && r.movimentacaoCents) {
-      totals.movEntradaCents += r.movimentacaoCents;
-    }
-    if (r.origem === ORIGEM_SAIDA && r.movimentacaoCents) {
-      totals.movSaidaCents += r.movimentacaoCents;
-    }
-    if (r.movimentacaoCents) {
-      if (isProdutoIbc(r.produto)) {
-        totals.movIbcCents += r.movimentacaoCents;
-      } else {
-        totals.movPaleteCents += r.movimentacaoCents;
-      }
-    }
-    // Armazenagem de saída + estoque remanescente (sem duplicidade).
-    if (r.armazenagemCents) {
-      totals.armazenagemCents += r.armazenagemCents;
-      const rateKey = localRateKey(r.local);
-      if (rateKey === 'armazenagem_patio') {
-        totals.armazenagemPatioCents += r.armazenagemCents;
-      } else if (rateKey === 'armazenagem_tenda') {
-        totals.armazenagemTendaCents += r.armazenagemCents;
-      }
-    }
-  }
-  totals.movimentacaoCents = totals.movEntradaCents + totals.movSaidaCents;
-  totals.totalCents = totals.movimentacaoCents + totals.armazenagemCents;
+  // Armazenagem de saída + estoque remanescente (sem duplicidade) já está nas linhas.
+  const totals = accumulateFaturamentoTotals(rows);
 
   return { rows, totals, error: null };
 }
