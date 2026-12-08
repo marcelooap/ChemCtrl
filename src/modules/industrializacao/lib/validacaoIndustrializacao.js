@@ -18,6 +18,11 @@ import {
   applyTankEntriesToMpRows,
 } from "@industrializacao/lib/syncIndTankagemFromValidacao";
 import {
+  buildVasilhamesTankagemPa,
+  isValidacaoPaGranel,
+  saveVasilhamesTankagemPa,
+} from "@industrializacao/lib/paValidacaoOrdem";
+import {
   isExpedicaoValidacao,
   persistIndExpedicaoFromValidacao,
   resumoQuantidadeExpedicao,
@@ -74,6 +79,9 @@ export function belongsToValidacaoIndustrializacao(
   if (!validacao) return false;
   // Expedição da Ordem sempre fila na Validação da Industrialização.
   if (isExpedicaoValidacao(validacao) || validacao.tipo === "expedicao") {
+    return true;
+  }
+  if (isValidacaoPaGranel(validacao.tipo, asObject(validacao.transbordo_payload))) {
     return true;
   }
   const key = produtoIdentityKey(
@@ -393,7 +401,7 @@ export async function criarValidacaoIndustrializacao({
           ""
         : transbordoPayload?.origens?.[0]?.lote || resumo.lote || "";
 
-  return base44.entities.IndValidacao.create({
+  const record = {
     tipo,
     status: "pendente",
     data:
@@ -427,7 +435,15 @@ export async function criarValidacaoIndustrializacao({
     transbordo_payload: transbordoPayload,
     criado_por_id: criadoPor?.id ? String(criadoPor.id) : null,
     criado_por_nome: criadoPor?.nome || null,
-  });
+  };
+  try {
+    return await base44.entities.IndValidacao.create(record);
+  } catch (error) {
+    // Uma OT transferida de outra fila mantém seu número original.
+    // Se a sequência chegar a esse número, a próxima tentativa usa o seguinte.
+    if (!String(error?.message || "").includes("ind_validacoes_numero_key")) throw error;
+    return base44.entities.IndValidacao.create(record);
+  }
 }
 
 export async function atualizarValidacaoIndustrializacao({
@@ -443,15 +459,23 @@ export async function atualizarValidacaoIndustrializacao({
   if (atual.status !== "pendente" && atual.status !== "validado") {
     throw new Error("Não é possível editar uma validação neste status");
   }
+  const anterior = parseEntradaPayload(atual.transbordo_payload);
+  const paGranel = isValidacaoPaGranel(atual.tipo, anterior);
+  if (paGranel && atual.transbordo_id) {
+    throw new Error("A operação já foi registrada. Retome a validação para concluir a gravação dos destinos.");
+  }
 
   const nextEntrada =
     entradaPayload !== undefined
       ? entradaPayload
       : parseEntradaPayload(atual.entrada_payload);
-  const nextTransbordo =
+  const transbordoEditado =
     transbordoPayload !== undefined
       ? transbordoPayload
-      : parseEntradaPayload(atual.transbordo_payload);
+      : anterior;
+  const nextTransbordo = paGranel
+    ? { ...transbordoEditado, produto_acabado_industrializacao: true }
+    : transbordoEditado;
 
   // Expedição validada já gerou o Transfer e baixou os containers.
   if (
@@ -459,10 +483,9 @@ export async function atualizarValidacaoIndustrializacao({
     isExpedicaoValidacao(atual) &&
     transbordoPayload !== undefined
   ) {
-    const anterior = parseEntradaPayload(atual.transbordo_payload) || {};
     const sameOps = ["origins", "destinations"].every(
       (k) =>
-        JSON.stringify(parseArr(anterior[k])) ===
+        JSON.stringify(parseArr(anterior?.[k])) ===
         JSON.stringify(parseArr(nextTransbordo?.[k]))
     );
     if (!sameOps) {
@@ -523,7 +546,41 @@ export async function excluirValidacaoIndustrializacao(id) {
   if (atual.status !== "pendente") {
     throw new Error("Apenas validações pendentes podem ser excluídas");
   }
+  if (atual.transbordo_id && isValidacaoPaGranel(atual.tipo, asObject(atual.transbordo_payload))) {
+    throw new Error("A operação já foi registrada. Retome a validação para concluir a gravação dos destinos.");
+  }
   return base44.entities.IndValidacao.delete(id);
+}
+
+async function efetivarTankagemPa(locked, granelPayload, payload, validadoPor) {
+  const rows = buildVasilhamesTankagemPa(locked, payload, validadoPor?.nome);
+  let transbordoPayload = payload;
+  if (!locked.transbordo_id) {
+    const persisted = await persistOperacaoFromValidacao({
+      tipo: locked.tipo,
+      granelPayload,
+      transbordoPayload: payload,
+    });
+    if (!persisted.transbordoId) throw new Error("A operação não foi registrada.");
+    transbordoPayload = {
+      ...persisted.transbordoPayload,
+      produto_acabado_industrializacao: true,
+    };
+    await base44.entities.IndValidacao.update(locked.id, {
+      entrada_id: persisted.entradaId,
+      transbordo_id: persisted.transbordoId,
+      transbordo_payload: transbordoPayload,
+    });
+  }
+
+  await saveVasilhamesTankagemPa(base44.entities.Container, rows);
+  return base44.entities.IndValidacao.update(locked.id, {
+    status: "validado",
+    transbordo_payload: transbordoPayload,
+    validado_por_id: validadoPor?.id ? String(validadoPor.id) : null,
+    validado_por_nome: validadoPor?.nome || null,
+    validado_em: new Date().toISOString(),
+  });
 }
 
 export async function efetivarValidacaoIndustrializacao({ id, validadoPor = null }) {
@@ -582,6 +639,11 @@ export async function efetivarValidacaoIndustrializacao({ id, validadoPor = null
     const destinos = Array.isArray(transbordoInformado?.destinos)
       ? transbordoInformado.destinos
       : [];
+    if (isValidacaoPaGranel(locked.tipo, transbordoInformado) &&
+      destinos.some((destino) => destino?.tipo_embalagem === "Tankagem")) {
+      return await efetivarTankagemPa(locked, granelOrigem, transbordoInformado, validadoPor);
+    }
+
     const hasOperacaoDestinos = destinos.length > 0;
     // Recebimento puro de MP (sem envase). Ordem Ind com destino Tankagem
     // NÃO pode usar este atalho — senão a Tankagem Ind não recebe volume.
@@ -696,7 +758,9 @@ export async function efetivarValidacaoIndustrializacao({ id, validadoPor = null
         transbordo_id: persisted?.transbordoId
           ? String(persisted.transbordoId)
           : null,
-        transbordo_payload: persisted?.transbordoPayload || transbordoPayload,
+        transbordo_payload: isValidacaoPaGranel(locked.tipo, transbordoPayload)
+          ? { ...persisted?.transbordoPayload, produto_acabado_industrializacao: true }
+          : persisted?.transbordoPayload || transbordoPayload,
         validado_por_id: validadoPor?.id ? String(validadoPor.id) : null,
         validado_por_nome: validadoPor?.nome || null,
         validado_em: new Date().toISOString(),

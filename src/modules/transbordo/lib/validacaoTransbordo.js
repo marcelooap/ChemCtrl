@@ -876,7 +876,9 @@ export async function persistOperacaoFromValidacao({
   existingMpRows = null,
 }) {
   let entradaId = null;
-  let nextTransbordo = sanitizeFkIdsInPayload(transbordoPayload || {});
+  const { produto_acabado_industrializacao: _pa, ...dadosTransbordo } =
+    transbordoPayload || {};
+  let nextTransbordo = sanitizeFkIdsInPayload(dadosTransbordo);
   const granelSafe = sanitizeFkIdsInPayload(granelPayload);
 
   if (tipo === "granel_transbordo") {

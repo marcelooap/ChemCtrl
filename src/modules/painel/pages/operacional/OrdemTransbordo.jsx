@@ -25,6 +25,7 @@ import {
   atualizarValidacaoIndustrializacao,
   criarValidacaoIndustrializacao,
 } from "@industrializacao/lib/validacaoIndustrializacao";
+import { isProdutoAcabadoDaOrdem } from "@industrializacao/lib/paValidacaoOrdem";
 import {
   emptyDest,
   emptyOrigin,
@@ -558,7 +559,12 @@ export default function OrdemTransbordo() {
     [catalogProdutos, produtosDoCliente, produtoId]
   );
   const densidadeTabelada = Boolean(produtoSelecionado?.densidade_tabelada);
-  const produtoIndustrializacao = isProdutoIndustrializacao({
+  const paGranel = origemTipo === "granel" && isProdutoAcabadoDaOrdem({
+    codigo: produtoCodigo,
+    nome: produtoNome,
+    cliente: clienteNome,
+  }, recipes);
+  const produtoIndustrializacao = paGranel || isProdutoIndustrializacao({
     id: produtoId,
     fonte: produtoFonte || produtoSelecionado?.fonte,
     origem: produtoSelecionado?.origem,
@@ -1633,7 +1639,7 @@ export default function OrdemTransbordo() {
 
     // Decide só pelo produto/payload atuais — evita ref sticky e produtos
     // ARMAZENAGEM indo para ind_validacoes (Validação da Industrialização).
-    const destinoSave = resolveDestinoValidacaoOrdem({
+    const destinoSave = isGranel && paGranel ? "industrializacao" : resolveDestinoValidacaoOrdem({
       produtoId,
       produtoFonte: produtoFonte || produtoSelecionado?.fonte,
       produtoOrigem: produtoSelecionado?.origem,
@@ -1641,7 +1647,12 @@ export default function OrdemTransbordo() {
     });
     moduloValidacaoRef.current = destinoSave;
     if (destinoSave === "industrializacao") {
-      await criarValidacaoIndustrializacao(payload);
+      await criarValidacaoIndustrializacao({
+        ...payload,
+        transbordoPayload: isGranel && paGranel
+          ? { ...transbordoPayload, produto_acabado_industrializacao: true }
+          : transbordoPayload,
+      });
     } else {
       await criarValidacao(payload);
     }
