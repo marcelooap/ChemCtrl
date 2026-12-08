@@ -65,10 +65,62 @@
   letter-spacing: -0.01em;
 }
 
+.a4-header__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6mm;
+  margin-top: 2.5mm;
+}
+
 .a4-header__subtitle {
-  margin: 2mm 0 0;
+  margin: 0;
   font-size: 8.5pt;
   color: #828c9b;
+}
+
+.a4-header__subtitle-aside {
+  margin: 0;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.a4-operacoes-destaque {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.2mm;
+  padding: 1.2mm 2.8mm;
+  border-radius: 1.2mm;
+  border: 0.35mm solid #2563c3;
+  background: #eff6ff;
+  color: #1c355b;
+  line-height: 1.2;
+  box-shadow: 0 0.4mm 1.2mm rgba(37, 99, 195, 0.12);
+}
+
+.a4-operacoes-destaque__label {
+  font-size: 7.5pt;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #2563c3;
+}
+
+.a4-operacoes-destaque__count {
+  font-size: 12pt;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #1c355b;
+  min-width: 1.4em;
+  text-align: center;
+}
+
+.a4-ot-blank {
+  display: inline-block;
+  min-width: 32mm;
+  margin-left: 1.5mm;
+  border-bottom: 0.35mm solid #94a3b8;
+  vertical-align: baseline;
 }
 
 .a4-header__org {

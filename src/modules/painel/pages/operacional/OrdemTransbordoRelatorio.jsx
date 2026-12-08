@@ -305,6 +305,24 @@ function classifyDestinoKind(destino) {
   return "vasilhame";
 }
 
+/**
+ * Quantidade de operações da OT por categoria de destino.
+ * Vasilhame = 1; Tankagem = 1; IBC/Bombona/Tambor (qualquer combinação) = 1.
+ * Categorias distintas somam (ex.: vasilhame + tankagem = 2).
+ */
+function countOperacoesDestino(destinos) {
+  const categories = new Set();
+  for (const destino of destinos || []) {
+    const kind = classifyDestinoKind(destino);
+    if (kind === "embalado") categories.add("embalado");
+    else if (kind === "tankagem") categories.add("tankagem");
+    else if (kind === "vasilhame") categories.add("vasilhame");
+    else if (kind === "expedicao") categories.add("expedicao");
+    else categories.add(kind || "vasilhame");
+  }
+  return categories.size;
+}
+
 function destinoGroupKey(destino) {
   const tipo = String(destino?.tipo_embalagem || "").trim();
   if (tipo) return tipo;
@@ -1187,6 +1205,9 @@ export default function OrdemTransbordoRelatorio() {
     )
   );
 
+  const qtdOperacoes = countOperacoesDestino(destinos);
+  const qtdOperacoesLabel = String(qtdOperacoes).padStart(2, "0");
+
   const operacaoLabel = t(
     OPERACAO_LABEL_KEY[operacao] || OPERACAO_LABEL_KEY[OPERACAO.CONVENCIONAL]
   );
@@ -1216,9 +1237,26 @@ export default function OrdemTransbordoRelatorio() {
         <ReportHeader
           organization={t("painel.operacional.ordemTransbordo.relatorio.organization")}
           title={reportTitle}
-          subtitle={t("painel.operacional.ordemTransbordo.relatorio.subtitle", {
-            data: fmtDateTime(emissao),
-          })}
+          subtitle={
+            <>
+              {t("painel.operacional.ordemTransbordo.relatorio.subtitle", {
+                data: fmtDateTime(emissao),
+              })}
+              <span aria-hidden="true">{" · "}</span>
+              {t("painel.operacional.ordemTransbordo.relatorio.otNumber")}
+              <span className="a4-ot-blank" aria-hidden="true" />
+            </>
+          }
+          subtitleAside={
+            <span className="a4-operacoes-destaque">
+              <span className="a4-operacoes-destaque__label">
+                {t("painel.operacional.ordemTransbordo.relatorio.operacoesLabel")}
+              </span>
+              <span className="a4-operacoes-destaque__count">
+                {qtdOperacoesLabel}
+              </span>
+            </span>
+          }
           logoSrc={LOGO_SRC}
         />
 

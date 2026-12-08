@@ -28,20 +28,40 @@ export const A4Sheet = forwardRef(function A4Sheet({ children }, ref) {
   );
 });
 
-export function ReportHeader({ organization, title, subtitle, logoSrc, aside }) {
+export function ReportHeader({
+  organization,
+  title,
+  subtitle,
+  subtitleAside,
+  logoSrc,
+  aside,
+}) {
+  const hasMeta = Boolean(subtitle || subtitleAside);
+
   return (
     <>
       <header className="a4-header">
         <div>
           {organization ? <p className="a4-header__org">{organization}</p> : null}
           <h1 className="a4-header__title">{title}</h1>
-          {subtitle ? <p className="a4-header__subtitle">{subtitle}</p> : null}
         </div>
         <div className="a4-header__aside">
           {logoSrc ? <img className="a4-header__logo" src={logoSrc} alt="" /> : null}
           {aside}
         </div>
       </header>
+      {hasMeta ? (
+        <div className="a4-header__meta">
+          {subtitle ? (
+            <div className="a4-header__subtitle">{subtitle}</div>
+          ) : (
+            <div />
+          )}
+          {subtitleAside ? (
+            <div className="a4-header__subtitle-aside">{subtitleAside}</div>
+          ) : null}
+        </div>
+      ) : null}
       <div className="a4-header__rule" />
     </>
   );
