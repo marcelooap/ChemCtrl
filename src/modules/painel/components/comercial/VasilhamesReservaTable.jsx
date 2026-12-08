@@ -305,7 +305,7 @@ export default function VasilhamesReservaTable({
                     {t('painel.comercial.reservarMaterial.columns.lote')}
                   </th>
                   <th className="px-4 py-3 font-medium text-right bg-muted/40">
-                    {t('painel.comercial.reservarMaterial.vasilhames.columns.volume')}
+                    {t(`painel.comercial.reservarMaterial.vasilhames.columns.${readOnly ? 'volume' : 'saldoAposSaidas'}`)}
                   </th>
                   <th className="px-4 py-3 font-medium bg-muted/40 min-w-[120px]">
                     {t('painel.comercial.reservarMaterial.vasilhames.columns.observacao')}
@@ -377,7 +377,10 @@ export default function VasilhamesReservaTable({
                     <td className="px-4 py-3 align-middle text-right font-medium tabular-nums text-foreground">
                       <span className="inline-flex items-center justify-end whitespace-nowrap">
                         {row.fracionado ? <FracionadoBadge /> : null}
-                        {formatVolume(row.volume, { empty: '—' })}
+                        {formatVolume(
+                          readOnly ? row.volume : row.volumeNaoComprometido,
+                          { empty: '—' }
+                        )}
                       </span>
                     </td>
                     <td

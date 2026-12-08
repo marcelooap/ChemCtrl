@@ -20,7 +20,14 @@ import {
 } from '@transbordo/lib/vasilhameComposicao';
 import { resolveVasilhameExpedidoDisplay } from '@transbordo/lib/vasilhamePatio';
 import { buildContainerYardRestorePatch } from '@transbordo/lib/saidaIndContainer';
-import { parseNumero } from '@transbordo/lib/format';
+import { parseNumero, roundVolume } from '@transbordo/lib/format';
+import {
+  isSaidaCancelada,
+  isTanqueVazioItem,
+  itemFoiBaixado,
+  TIPO_CONVENCIONAL,
+  TIPO_IND_VASILHAME,
+} from '@transbordo/lib/saidaOrigem';
 import {
   getQuantidadeEmbalagensFromVasilhame,
   isDestinoEmbalagemUnitaria,
@@ -79,6 +86,28 @@ export function isVasilhameReservaChave(chave) {
 
 export function buildVasilhameReservaChave(origem, origemId) {
   return `${VASILHAME_RESERVA_PREFIX}||${origem}||${origemId}`;
+}
+
+/** Preserva a reserva ativa quando uma reedição recria o mesmo vasilhame. */
+export async function relinkReservasVasilhamesTransbordo(replacements = []) {
+  const keys = new Map(replacements
+    .filter(({ from, to }) => from && to && from !== to)
+    .map(({ from, to }) => [
+      buildVasilhameReservaChave(ORIGEM_TRANSBORDO, from),
+      buildVasilhameReservaChave(ORIGEM_TRANSBORDO, to),
+    ]));
+  if (!keys.size) return;
+
+  const ativas = await entities.materialReservas.filter({ status: 'ativa' }, { select: 'id,chave' });
+  const ocupadas = new Set(ativas.map(({ chave }) => chave));
+  const updates = [];
+  for (const { id, chave } of ativas) {
+    const destino = keys.get(chave);
+    if (!destino || ocupadas.has(destino)) continue;
+    updates.push({ id, chave: destino });
+    ocupadas.add(destino);
+  }
+  if (updates.length) await entities.materialReservas.bulkUpdate(updates);
 }
 
 export function isVasilhameReservado(reservas = [], chave) {
@@ -199,8 +228,12 @@ function saidaItemsByVasilhameId(saidas = []) {
   const map = new Map();
   for (const saida of saidas || []) {
     for (const item of saida?.itens || []) {
-      if (item?.tipo !== 'convencional' && item?.tipo !== 'ind_vasilhame') continue;
-      const id = item.vasilhame_id || item.container_id;
+      const id =
+        item?.tipo === TIPO_CONVENCIONAL
+          ? item.vasilhame_id
+          : item?.tipo === TIPO_IND_VASILHAME
+            ? item.container_id
+            : null;
       if (!id) continue;
       const key = String(id);
       const list = map.get(key);
@@ -209,6 +242,20 @@ function saidaItemsByVasilhameId(saidas = []) {
     }
   }
   return map;
+}
+
+function volumeNaoComprometido(volumeFisico, linkedItems, tipo) {
+  const comprometido = (linkedItems || []).reduce((total, { saida, item }) => {
+    if (
+      item.tipo !== tipo ||
+      isTanqueVazioItem(item) ||
+      isSaidaCancelada(saida) ||
+      itemFoiBaixado(item, saida)
+    ) return total;
+
+    return total + Math.max(0, Number(item.volume_solicitado) || 0);
+  }, 0);
+  return Math.max(0, roundVolume(volumeFisico - comprometido));
 }
 
 /** Amplia match por placa/barril quando o id da saída ficou defasado (regravação OP). */
@@ -271,6 +318,8 @@ export function mapTransbordoVasilhame(vasilhame, reservas = [], context = {}) {
   const reservaAtiva = getVasilhameReservaAtiva(reservas, chave);
   const quantidadeEmbalagens = getVasilhameEmbalagensDisponiveis(display);
   const quantidadeReservada = resolveVasilhameQuantidadeReservada(reservaAtiva, display);
+  const emPatio = transbordoStatus(vasilhame) === 'No Pátio';
+  const volume = Number(display.volume) || 0;
   return {
     id: chave,
     chave,
@@ -284,7 +333,10 @@ export function mapTransbordoVasilhame(vasilhame, reservas = [], context = {}) {
     clienteNome: dash(vasilhame.cliente_nome),
     codigo: dash(vasilhame.produto_codigo),
     produto: dash(vasilhame.produto_nome),
-    volume: Number(display.volume) || 0,
+    volume,
+    volumeNaoComprometido: emPatio
+      ? volumeNaoComprometido(volume, context.linkedItemsById, TIPO_CONVENCIONAL)
+      : null,
     massa: Number(display.peso_liquido) || 0,
     tara: Number(vasilhame.tara) || 0,
     lote: dash(getDominantLote(vasilhame.composicao) || vasilhame.lote),
@@ -302,7 +354,7 @@ export function mapTransbordoVasilhame(vasilhame, reservas = [], context = {}) {
       quantidadeReservada > 0 &&
       quantidadeReservada < quantidadeEmbalagens,
     fracionado: isTransbordoFracionado(vasilhame),
-    emPatio: transbordoStatus(vasilhame) === 'No Pátio',
+    emPatio,
     dataSaida: exitDateOrNull(vasilhame.data_saida),
     observacao: dash(vasilhame.observacao),
     source: display,
@@ -373,6 +425,8 @@ export function mapIndContainer(
   const reservaAtiva = getVasilhameReservaAtiva(reservas, chave);
   const quantidadeEmbalagens = getVasilhameEmbalagensDisponiveis(display);
   const quantidadeReservada = resolveVasilhameQuantidadeReservada(reservaAtiva, display);
+  const emPatio = (display.status || '') === 'No Pátio';
+  const volume = containerDisplayVolume(display, productions);
   return {
     id: chave,
     chave,
@@ -386,7 +440,10 @@ export function mapIndContainer(
     clienteNome: dash(display.client),
     codigo: dash(codigo),
     produto: dash(display.product),
-    volume: containerDisplayVolume(display, productions),
+    volume,
+    volumeNaoComprometido: emPatio
+      ? volumeNaoComprometido(volume, context.linkedItems, TIPO_IND_VASILHAME)
+      : null,
     massa: containerDisplayNetWeight(display, productions, recipes),
     tara: Number(display.tare ?? display.tara) || 0,
     lote: dash(display.lot),
@@ -403,7 +460,7 @@ export function mapIndContainer(
       quantidadeReservada > 0 &&
       quantidadeReservada < quantidadeEmbalagens,
     fracionado: isContainerFractional(display, production, transfers),
-    emPatio: (display.status || '') === 'No Pátio',
+    emPatio,
     dataSaida: exitDateOrNull(display.departure_date),
     observacao: dash(display.observations),
     source: display,
@@ -538,6 +595,8 @@ export function buildVasilhameReservaRows({
     .map((v) =>
       mapTransbordoVasilhame(v, reservas, {
         linkedItems: resolveLinkedSaidaItems(v, saidaItems, saidas),
+        // Placas sintéticas ("29 x Bombonas") se repetem; saldo só por ID.
+        linkedItemsById: saidaItems.get(String(v.id)),
         transbordos,
         estoqueById,
       })

@@ -1967,6 +1967,7 @@
             "placa": "Plate No.",
             "barril": "Barrel No.",
             "volume": "Volume",
+            "saldoAposSaidas": "Balance after dispatches (L)",
             "massa": "Mass",
             "tara": "Tare",
             "observacao": "Notes",

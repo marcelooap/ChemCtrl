@@ -2582,6 +2582,11 @@ function saidaItemEhTanque(item) {
   );
 }
 
+function saidaItemEhEmbalagemConvencional(item, vasilhame) {
+  return item?.tipo === "convencional" &&
+    isVasilhameLegadoEmbalado(vasilhame?.tipo || item.tipo_embalagem);
+}
+
 function volumeTanqueParaSaida(vasilhame, transbordos = []) {
   if (!vasilhame) return 0;
   const expected = expectedVolumeFromDestinos(vasilhame, transbordos);
@@ -2617,6 +2622,9 @@ export function alignSaidaItemVolumeToVasilhame(
   options = {}
 ) {
   if (!saidaItemEhTanque(item) || !vasilhame) return item;
+  // Embalagens podem reunir vários destinos do OP num único registro.
+  // Um destino não representa o saldo físico agregado nem o pedido do cliente.
+  if (saidaItemEhEmbalagemConvencional(item, vasilhame)) return item;
   const tankVol = volumeTanqueParaSaida(vasilhame, transbordos);
   if (!(tankVol > 0)) return item;
   const asked = roundVolume(item.volume_solicitado || 0);
@@ -2687,7 +2695,9 @@ export function refreshSaidaItemMassaFromVasilhame(
   if (!(vol > 0)) return item;
 
   const dens = parseDensidade(vasilhame.densidade);
-  const tankVol = volumeTanqueParaSaida(vasilhame, transbordos);
+  const tankVol = saidaItemEhEmbalagemConvencional(item, vasilhame)
+    ? roundVolume(vasilhame.volume || 0)
+    : volumeTanqueParaSaida(vasilhame, transbordos);
   const tankKg = roundMass(vasilhame.peso_liquido || 0);
   let massa = 0;
   // Volume alinhado ao tanque: peso líquido atual do vasilhame prevalece

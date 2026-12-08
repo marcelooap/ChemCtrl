@@ -1968,6 +1968,7 @@
             "placa": "N° Placa",
             "barril": "Nº Barril",
             "volume": "Volume",
+            "saldoAposSaidas": "Saldo após saídas (L)",
             "massa": "Massa",
             "tara": "Tara",
             "observacao": "Observação",

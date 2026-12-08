@@ -31,6 +31,7 @@ import {
 } from '@transbordo/lib/vasilhameComposicao';
 import { syncTankaVasilhamesAfterOrigem } from '@transbordo/lib/tankaVolume';
 import { relinkSaidasVasilhameIds } from '@transbordo/lib/vasilhameSaidaLink';
+import { relinkReservasVasilhamesTransbordo } from '@painel/lib/vasilhameReservas';
 import { allocateTransbordoCodigo } from '@transbordo/lib/allocateBusinessCodes';
 import {
   buildFiltracaoFromVasilhame,
@@ -1124,15 +1125,27 @@ export async function persistTransbordo({
         }
         const replacements = [];
         for (const old of previousOwned || []) {
-          const created = (createdVasilhames || []).find((row) =>
-            sameTanqueIdentity(row.placa, row.barril, old.placa, old.barril)
-          );
+          const unitario = isDestinoEstoqueEmbalado(old.tipo);
+          const created = (createdVasilhames || []).find((row) => {
+            if (!unitario) {
+              return sameTanqueIdentity(row.placa, row.barril, old.placa, old.barril);
+            }
+            // O OP agrega por tipo; a placa sintética muda com a quantidade.
+            return row.tipo === old.tipo &&
+              (old.produto_codigo
+                ? row.produto_codigo === old.produto_codigo
+                : row.produto_id === old.produto_id) &&
+              row.cliente_id === old.cliente_id;
+          });
           if (created && created.id !== old.id) {
             replacements.push({ from: old.id, to: created.id });
           }
         }
         if (replacements.length > 0) {
-          await relinkSaidasVasilhameIds(replacements);
+          await Promise.all([
+            relinkSaidasVasilhameIds(replacements),
+            relinkReservasVasilhamesTransbordo(replacements),
+          ]);
         }
         if (produtoFiltrado && createdVasilhames.length > 0) {
           const filtracaoRecords = createdVasilhames

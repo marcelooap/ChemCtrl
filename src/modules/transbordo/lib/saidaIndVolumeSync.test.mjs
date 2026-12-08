@@ -2,7 +2,7 @@
  * Regressão: saída Ind. com volume parcial (ex. 4.648 L) deve alinhar para
  * 5.000 L quando o container é completado após o registro.
  *
- * Executar: npx vite-node src/modules/transbordo/lib/saidaIndVolumeSync.test.mjs
+ * Executar: npx vite-node@3.2.4 src/modules/transbordo/lib/saidaIndVolumeSync.test.mjs
  */
 const fakeStorage = {
   getItem: () => null,
@@ -24,10 +24,13 @@ function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
 
+const setIntervalOriginal = globalThis.setInterval;
+globalThis.setInterval = (...args) => setIntervalOriginal(...args).unref();
 const { alignSaidaItemVolumeToVasilhame } = await import(
   "./vasilhameComposicao.js"
 );
 const { containerAsVolumeSource } = await import("./containerVolumeSource.js");
+globalThis.setInterval = setIntervalOriginal;
 
 {
   const item = {
@@ -79,6 +82,33 @@ const { containerAsVolumeSource } = await import("./containerVolumeSource.js");
     next.volume_solicitado === 5000,
     "pedido de tanque cheio (saldo 0) alinha sem previousVolume"
   );
+}
+
+{
+  const item = {
+    tipo: "convencional",
+    vasilhame_id: "bombonas-t506",
+    quantidade_embalagens: 14,
+    volume_solicitado: 280,
+    volume_disponivel: 280,
+    saldo_final: 0,
+  };
+  const vasilhame = {
+    id: item.vasilhame_id,
+    tipo: "Bombona de 20 L",
+    transbordo_id: "op-t506",
+    destino_index: 0,
+    volume: 580,
+  };
+  const transbordos = [{
+    id: vasilhame.transbordo_id,
+    destinos: [
+      { tipo_embalagem: vasilhame.tipo, volume: 190 },
+      { tipo_embalagem: vasilhame.tipo, volume: 390 },
+    ],
+  }];
+  const next = alignSaidaItemVolumeToVasilhame(item, vasilhame, transbordos);
+  assert(next === item, "pedido de 14 bombonas não pode virar o volume de um destino do OP");
 }
 
 console.log("saidaIndVolumeSync.test.mjs: ok");

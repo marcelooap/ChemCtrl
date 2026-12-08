@@ -92,7 +92,13 @@ function itemsForModuleScope(itens, moduleScope) {
   return (itens || []).filter(isTransbordoItem);
 }
 
-function mergeValidacaoModulos(saida, moduleScope, checked, userNome) {
+function mergeValidacaoModulos(
+  saida,
+  moduleScope,
+  checked,
+  userNome,
+  preservarValidacao
+) {
   const prev =
     saida?.validacao_modulos &&
     typeof saida.validacao_modulos === "object" &&
@@ -110,14 +116,15 @@ function mergeValidacaoModulos(saida, moduleScope, checked, userNome) {
       prev[m] = { validado: true };
     }
   }
-  const entryFor = (on) =>
-    on
-      ? {
-          validado: true,
-          usuario: userNome || null,
-          data: new Date().toISOString(),
-        }
-      : { validado: false, usuario: null, data: null };
+  const entryFor = (modulo) => {
+    if (!checked) return { validado: false, usuario: null, data: null };
+    if (preservarValidacao && prev[modulo]?.validado === true) return prev[modulo];
+    return {
+      validado: true,
+      usuario: preservarValidacao ? saida.enviado_fiscal_usuario ?? null : userNome || null,
+      data: preservarValidacao ? saida.enviado_fiscal_data ?? null : new Date().toISOString(),
+    };
+  };
 
   // Escopo global: aplica o toggle em todos os módulos relevantes.
   // Antes retornava `prev` intacto e, ao desvalidar, podia deixar
@@ -126,11 +133,11 @@ function mergeValidacaoModulos(saida, moduleScope, checked, userNome) {
     const mods = getModulosRelevantesSaida(saida);
     if (mods.length === 0) return prev;
     for (const m of mods) {
-      prev[m] = entryFor(checked);
+      prev[m] = entryFor(m);
     }
     return prev;
   }
-  prev[moduleScope] = entryFor(checked);
+  prev[moduleScope] = entryFor(moduleScope);
   return prev;
 }
 
@@ -487,11 +494,14 @@ export async function applySaidaFiscalToggle(
       : false
     : checked;
 
+  // Ao estornar um item, a validação dos demais conserva data e responsável.
+  const preservarValidacao = !checked && Boolean(chavesFiltro);
   const validacaoModulos = mergeValidacaoModulos(
     saida,
     scope,
     moduleChecked,
-    userNome
+    userNome,
+    preservarValidacao
   );
   const allDone =
     scope === "all"
@@ -504,10 +514,12 @@ export async function applySaidaFiscalToggle(
   const updates = {
     enviado_ao_fiscal: allDone,
     status: allDone ? "enviado_fiscal" : "aguardando",
-    enviado_fiscal_usuario: allDone ? userNome || null : null,
-    enviado_fiscal_data: allDone ? new Date().toISOString() : null,
     validacao_modulos: validacaoModulos,
   };
+  if (!allDone || !preservarValidacao) {
+    updates.enviado_fiscal_usuario = allDone ? userNome || null : null;
+    updates.enviado_fiscal_data = allDone ? new Date().toISOString() : null;
+  }
 
   if (checked) {
     // Carregamento genérico não existe no cadastro: valida o item da saída
@@ -763,7 +775,7 @@ export async function applySaidaFiscalToggle(
     containerById.set(cid, { ...c, ...patch });
   }
 
-  // Estoque Transbordo: embalado + convencional (após ajustar vasilhames)
+  // Estoques afetados pelo movimento fiscal de embalado e convencional.
   const embaladoIds = itens.flatMap((i) => estoqueIdsFromSaidaItem(i));
   const convencionalIds = resolveEstoqueIdsFromSaidaConvencional(
     itens,
@@ -772,9 +784,6 @@ export async function applySaidaFiscalToggle(
     estoque
   );
   const estoqueIds = [...new Set([...embaladoIds, ...convencionalIds])];
-  if (estoqueIds.length > 0) {
-    await syncEstoqueSaldos(estoqueIds);
-  }
 
   // Industrialização: retorno de MP — baixa estoque e registra movimentação fiscal
   for (const item of itens) {
@@ -894,6 +903,11 @@ export async function applySaidaFiscalToggle(
     itens: itensFinais,
     quantidade_total,
   });
+
+  // O recálculo lê as saídas persistidas, inclusive as flags por item.
+  if (estoqueIds.length > 0) {
+    await syncEstoqueSaldos(estoqueIds);
+  }
 
   return {
     ...saida,
@@ -1273,16 +1287,20 @@ export async function reconcileValidatedSaidaEmbalagens(
       const v = byId.get(vid);
       if (!v) continue;
       if (!needsExpedicaoHeal(v)) continue;
-      const vol = Number(v.volume) || 0;
-      const volTaken = Number(meta.item?.volume_solicitado) || 0;
-      // Saída total: volume pode permanecer no cadastro (auditoria).
-      // Expede se o tanque está vazio OU se o volume baixado cobre o atual.
-      const deveExpedir = isVolumeEsgotado(
-        Math.max(0, roundVolume(vol - volTaken)),
-        volTaken,
-        vol
-      );
-      if (!deveExpedir) continue;
+      const vol = roundVolume(v.volume);
+      const volTaken = roundVolume(meta.item.volume_solicitado);
+      if (volTaken <= 0) continue;
+
+      // O volume no pátio já reflete a baixa parcial. Só um snapshot de
+      // saída total permite expedir quando o volume de auditoria foi mantido.
+      if (vol > 0) {
+        const saldo = meta.item.saldo_final;
+        const antes = roundVolume(meta.item.volume_disponivel);
+        const saidaTotal =
+          saldo != null && saldo !== "" && Number(saldo) === 0 &&
+          antes === vol && volTaken >= antes;
+        if (!saidaTotal) continue;
+      }
       patches.push({
         id: vid,
         status: "Expedido",
