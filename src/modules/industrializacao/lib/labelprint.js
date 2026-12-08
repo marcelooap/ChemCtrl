@@ -19,6 +19,7 @@ import {
   getVerticalEtiquetaLayout,
   partitionEtiquetaCampos,
   resolveEtiquetaFieldsScale,
+  resolveEtiquetaProductTitleFont,
   resolveEtiquetaPrintConfig,
   resolveResponsavelTecnico,
 } from '@transbordo/lib/etiquetaConfig';
@@ -142,19 +143,28 @@ function labelCss(orientation = 'horizontal', copies = 1) {
   .label.vertical { justify-content: stretch; }
   .top-section { display: flex; flex: 1; min-height: 0; overflow: hidden; }
   .left-col { flex: 1; display: flex; flex-direction: column; padding-right: 2mm; min-width: 0; overflow: hidden; }
-  .product { font-size: ${vertical ? '11pt' : '13pt'}; font-weight: 800; line-height: 1.05; flex-shrink: 0; }
-  .label.dense .product { font-size: 11.5pt; }
+  .product {
+    font-size: var(--product-font, ${vertical ? '11pt' : '13pt'});
+    font-weight: 800;
+    line-height: 1.05;
+    flex-shrink: 0;
+    max-width: 100%;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+  .label.dense .product { font-size: var(--product-font, 11.5pt); }
   .label.vertical .product {
-    font-size: 13.5pt;
+    font-size: var(--product-font, 13.5pt);
     text-align: center;
     line-height: 1.12;
     margin-bottom: 1mm;
     padding-bottom: 1.2mm;
     border-bottom: 0.5px solid #000;
-    display: -webkit-box;
     -webkit-line-clamp: 4;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
   }
   .label.vertical .vertical-body {
     flex: 1;
@@ -335,8 +345,8 @@ function labelCss(orientation = 'horizontal', copies = 1) {
     line-height: var(--field-lh, 1.18);
   }
   .label.ind .data-block { margin-top: 0.7mm; overflow: hidden; }
-  .label.ind .product { font-size: 13pt; }
-  .label.ind.dense .product { font-size: 12pt; }
+  .label.ind .product { font-size: var(--product-font, 13pt); }
+  .label.ind.dense .product { font-size: var(--product-font, 12pt); }
   .label.ind .weight-table { margin-top: 0.9mm; }
   .label.ind .weight-table td { font-size: 7.5pt; padding: 0.55mm 1.2mm; }
   .label.ind .footer { font-size: 8.5pt; margin-top: 0.45mm; }
@@ -347,7 +357,7 @@ function labelCss(orientation = 'horizontal', copies = 1) {
     line-height: var(--field-lh, 1.3);
   }
   .label.ind.vertical .fields { gap: 1.4mm; }
-  .label.ind.vertical .product { font-size: 14.5pt; }
+  .label.ind.vertical .product { font-size: var(--product-font, 14.5pt); }
   .label.ind.vertical .footer,
   .label.ind.vertical .footer .emb { font-size: 11pt; }
   .label .field-row.rt-flow,
@@ -496,11 +506,15 @@ async function buildConfiguredLabelBody({
       : `<div class="fields-left"${fieldsScaleStyle}>${leftHtml}</div>`;
   }
 
-  const productHtml = (vertical ? verticalLayout.showNome : layout.showNome)
-    ? `<div class="product">${escapeHtml(product)}</div>`
-    : '';
-
   const dense = split || dataLayout.left.length >= 4;
+  const productTitle = resolveEtiquetaProductTitleFont(product, {
+    dense,
+    emphasis,
+    vertical,
+  });
+  const productHtml = (vertical ? verticalLayout.showNome : layout.showNome)
+    ? `<div class="product" style="--product-font:${productTitle.fontPt}pt">${escapeHtml(productTitle.display)}</div>`
+    : '';
   const flaskIcon = fieldRows && !dense && !vertical
     ? `<div class="icon-col">
           <svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2">

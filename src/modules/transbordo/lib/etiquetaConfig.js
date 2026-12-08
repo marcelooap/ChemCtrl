@@ -248,6 +248,91 @@ export function resolveEtiquetaFieldsScale(itemCount, { emphasis = false } = {})
   };
 }
 
+/**
+ * Sufixos químicos comuns — permitem quebra tipográfica no título da etiqueta
+ * sem alterar o cadastro do produto (ex.: TRIETILENOGLICOL → TRIETILENO GLICOL).
+ */
+const LABEL_PRODUCT_BREAK_SUFFIXES = [
+  'GLICOL',
+  'GLICERINA',
+  'AMINA',
+  'AMIDA',
+  'ALCOOL',
+  'ÁLCOOL',
+  'ACIDO',
+  'ÁCIDO',
+];
+
+/**
+ * Ajusta o nome do produto só para o título da etiqueta (preview/impressão).
+ * Nomes longos sem espaço recebem quebra antes de sufixos conhecidos para
+ * caber na faixa útil sem cortar as últimas letras na impressora.
+ */
+export function formatEtiquetaProductName(product) {
+  const raw = String(product ?? '').trim();
+  if (!raw || raw === '—') return raw;
+  if (/\s/.test(raw)) return raw;
+  if (raw.length <= 12) return raw;
+
+  const upper = raw.toUpperCase();
+  for (const suffix of LABEL_PRODUCT_BREAK_SUFFIXES) {
+    if (!upper.endsWith(suffix) || upper.length <= suffix.length + 3) continue;
+    const cut = raw.length - suffix.length;
+    return `${raw.slice(0, cut)} ${raw.slice(cut)}`.replace(/\s+/g, ' ').trim();
+  }
+  return raw;
+}
+
+/**
+ * Fonte do título do produto conforme o comprimento do nome formatado.
+ * Retorna pt (impressão) e px (preview ~105mm→420px).
+ */
+export function resolveEtiquetaProductTitleFont(
+  product,
+  { dense = false, emphasis = false, vertical = false } = {},
+) {
+  const display = formatEtiquetaProductName(product);
+  const compactLen = display.replace(/\s+/g, '').length;
+
+  let basePt = vertical
+    ? emphasis
+      ? 14.5
+      : 13.5
+    : emphasis
+      ? dense
+        ? 12
+        : 13
+      : dense
+        ? 11.5
+        : 13;
+
+  if (compactLen > 20) basePt *= 0.82;
+  else if (compactLen > 15) basePt *= 0.9;
+
+  const fontPt = Math.round(basePt * 10) / 10;
+  const previewBasePx = vertical
+    ? emphasis
+      ? 19
+      : 17
+    : dense
+      ? 15
+      : 18;
+  const baseRefPt = vertical
+    ? emphasis
+      ? 14.5
+      : 13.5
+    : emphasis
+      ? dense
+        ? 12
+        : 13
+      : dense
+        ? 11.5
+        : 13;
+  const previewPx = Math.round(previewBasePx * (fontPt / baseRefPt));
+
+  return { display, fontPt, previewPx };
+}
+
 /** Ordem fixa da etiqueta vertical: produto no topo, dados, QR, pesos, embalagem. */
 export const VERTICAL_DATA_FIELD_ORDER = [
   'cliente',

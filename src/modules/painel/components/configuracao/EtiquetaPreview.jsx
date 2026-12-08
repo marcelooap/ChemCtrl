@@ -6,6 +6,7 @@ import {
   getVerticalEtiquetaLayout,
   partitionEtiquetaCampos,
   resolveEtiquetaFieldsScale,
+  resolveEtiquetaProductTitleFont,
 } from '@transbordo/lib/etiquetaConfig';
 
 function FieldRow({
@@ -151,6 +152,11 @@ export default function EtiquetaPreview({
     ? (verticalLayout.dataRows?.length || 0)
     : (dataLayout.left?.length || 0);
   const fieldsScale = resolveEtiquetaFieldsScale(fieldsCount, { emphasis });
+  const productTitle = resolveEtiquetaProductTitleFont(v.product, {
+    dense,
+    emphasis,
+    vertical,
+  });
 
   const dataValue = (key) => {
     switch (key) {
@@ -273,8 +279,11 @@ export default function EtiquetaPreview({
         {vertical ? (
           <div className="flex h-full min-h-0 w-full flex-col">
             {verticalLayout.showNome && (
-              <div className={`font-extrabold leading-tight text-center shrink-0 line-clamp-4 pb-1.5 mb-1 border-b border-black ${emphasis ? 'text-[19px]' : 'text-[17px]'}`}>
-                {v.product || '—'}
+              <div
+                className="font-extrabold leading-tight text-center shrink-0 line-clamp-4 pb-1.5 mb-1 border-b border-black"
+                style={{ fontSize: `${productTitle.previewPx}px` }}
+              >
+                {productTitle.display || '—'}
               </div>
             )}
             <div className={`flex min-h-0 flex-1 flex-col justify-between ${emphasis ? 'gap-1.5' : 'gap-1'}`}>
@@ -307,11 +316,10 @@ export default function EtiquetaPreview({
               <div className="flex-1 flex flex-col pr-2 min-w-0 overflow-hidden">
                 {layout.showNome && (
                   <div
-                    className={`font-extrabold leading-tight truncate shrink-0 ${
-                      dense ? 'text-[15px]' : 'text-[18px]'
-                    }`}
+                    className="font-extrabold leading-tight shrink-0 line-clamp-2 max-w-full break-words"
+                    style={{ fontSize: `${productTitle.previewPx}px` }}
                   >
-                    {v.product || '—'}
+                    {productTitle.display || '—'}
                   </div>
                 )}
                 <div className="flex flex-1 gap-2 min-h-0 overflow-hidden pt-1">
