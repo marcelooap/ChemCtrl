@@ -49,6 +49,7 @@ export default function VasilhamesReservaTable({
   onReload,
   readOnly = false,
   showDataSaida = false,
+  showDataEnvase = false,
 }) {
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
@@ -283,6 +284,11 @@ export default function VasilhamesReservaTable({
                   <th className="px-4 py-3 font-medium bg-muted/40">
                     {t('painel.comercial.reservarMaterial.vasilhames.columns.id')}
                   </th>
+                  {showDataEnvase ? (
+                    <th className="px-4 py-3 font-medium whitespace-nowrap bg-muted/40">
+                      {t('common.date')}
+                    </th>
+                  ) : null}
                   <th className="px-4 py-3 font-medium bg-muted/40">
                     {t('painel.comercial.reservarMaterial.columns.cod')}
                   </th>
@@ -345,6 +351,13 @@ export default function VasilhamesReservaTable({
                     <td className="px-4 py-3 align-middle font-medium text-primary whitespace-nowrap">
                       {row.displayId}
                     </td>
+                    {showDataEnvase ? (
+                      <td className="px-4 py-3 align-middle whitespace-nowrap tabular-nums text-muted-foreground">
+                        {row.dataEnvase
+                          ? formatExitDate(row.dataEnvase, i18n.language)
+                          : '—'}
+                      </td>
+                    ) : null}
                     <td className="px-4 py-3 align-middle text-muted-foreground whitespace-nowrap">
                       {row.codigo}
                     </td>

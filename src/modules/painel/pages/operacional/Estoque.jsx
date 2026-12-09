@@ -51,8 +51,19 @@ const PRODUCT_COLORS = [
   '#BA68C8', '#7986CB', '#4DB6AC', '#F06292', '#81C784',
 ];
 
+function formatTableDate(value, language) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '—';
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const date = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(raw);
+  if (Number.isNaN(date.getTime())) return raw;
+  return date.toLocaleDateString(language || 'pt-BR');
+}
+
 export default function Estoque() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { toast } = useToast();
 
   const [tab, setTab] = useState('vasilhames');
@@ -234,7 +245,7 @@ export default function Estoque() {
     return rows.filter((row) => {
       if (!matchesCliente(row.clienteNome)) return false;
       if (!q) return true;
-      const hay = `${row.clienteNome} ${row.codigo} ${row.produto} ${row.lote} ${row.unidade}`
+      const hay = `${row.entradaDisplay} ${row.clienteNome} ${row.codigo} ${row.produto} ${row.lote} ${row.unidade}`
         .toLowerCase();
       return hay.includes(q);
     });
@@ -423,6 +434,7 @@ export default function Estoque() {
             rows={filteredVasilhames}
             reservas={reservas}
             readOnly
+            showDataEnvase
           />
         </TabsContent>
 
@@ -460,6 +472,12 @@ export default function Estoque() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-left text-xs text-muted-foreground border-b border-border bg-muted/40 uppercase sticky top-0 z-10">
+                      <th className="px-4 py-3 font-medium whitespace-nowrap">
+                        {t('painel.comercial.reservarMaterial.vasilhames.columns.id')}
+                      </th>
+                      <th className="px-4 py-3 font-medium whitespace-nowrap">
+                        {t('common.date')}
+                      </th>
                       <th className="px-4 py-3 font-medium">
                         {t('painel.comercial.reservarMaterial.columns.cliente')}
                       </th>
@@ -491,6 +509,12 @@ export default function Estoque() {
                           i % 2 === 1 ? 'bg-muted/20' : ''
                         }`}
                       >
+                        <td className="px-4 py-3 font-medium text-primary whitespace-nowrap">
+                          {row.entradaDisplay || '—'}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap tabular-nums text-muted-foreground">
+                          {formatTableDate(row.dataRecebimento, i18n.language)}
+                        </td>
                         <td className="px-4 py-3 text-muted-foreground">{row.clienteNome}</td>
                         <td className="px-4 py-3 font-mono text-muted-foreground">{row.codigo}</td>
                         <td className="px-4 py-3 font-medium text-foreground">{row.produto}</td>

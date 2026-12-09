@@ -105,6 +105,7 @@ export function aggregateEstoqueByLote(estoqueRows = [], reservas = [], saidas =
 
     const entradaCodigo = String(item.entrada_codigo ?? '').trim();
     const codigoEstoque = Number(item.codigo_estoque);
+    const dataRecebimento = item.data || item.created_at || item.created_date || null;
     const dataFabricacao = item.data_fabricacao || null;
     const dataValidade = item.data_validade || null;
 
@@ -125,6 +126,7 @@ export function aggregateEstoqueByLote(estoqueRows = [], reservas = [], saidas =
       if (!prev.produtoId && item.produto_id) prev.produtoId = item.produto_id;
       if (!prev.clienteId && item.cliente_id) prev.clienteId = item.cliente_id;
       if (prev.lote === '—' && lote !== '—') prev.lote = lote;
+      if (!prev.dataRecebimento && dataRecebimento) prev.dataRecebimento = dataRecebimento;
       if (!prev.dataFabricacao && dataFabricacao) prev.dataFabricacao = dataFabricacao;
       if (!prev.dataValidade && dataValidade) prev.dataValidade = dataValidade;
     } else {
@@ -144,6 +146,7 @@ export function aggregateEstoqueByLote(estoqueRows = [], reservas = [], saidas =
         estoqueCodigos:
           Number.isFinite(codigoEstoque) && codigoEstoque > 0 ? [codigoEstoque] : [],
         densidade: item.densidade || item.lotes?.[0]?.densidade || null,
+        dataRecebimento,
         dataFabricacao,
         dataValidade,
       });
@@ -194,6 +197,7 @@ export function aggregateEstoqueByLote(estoqueRows = [], reservas = [], saidas =
       entradaCodigos: [],
       estoqueCodigos: [],
       densidade: null,
+      dataRecebimento: null,
       dataFabricacao: null,
       dataValidade: null,
     });

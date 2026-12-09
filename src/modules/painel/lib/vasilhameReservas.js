@@ -320,12 +320,18 @@ export function mapTransbordoVasilhame(vasilhame, reservas = [], context = {}) {
   const quantidadeReservada = resolveVasilhameQuantidadeReservada(reservaAtiva, display);
   const emPatio = transbordoStatus(vasilhame) === 'No Pátio';
   const volume = Number(display.volume) || 0;
+  const dataEnvase =
+    (vasilhame.composicao || []).map((c) => c?.data).find(Boolean) ||
+    vasilhame.created_date ||
+    vasilhame.created_at ||
+    null;
   return {
     id: chave,
     chave,
     origem: ORIGEM_TRANSBORDO,
     origemId,
     displayId: dash(vasilhame.codigo || (origemId ? String(origemId).slice(0, 8) : '')),
+    dataEnvase,
     placa: dash(vasilhame.placa),
     barril: dash(vasilhame.barril),
     clienteId: vasilhame.cliente_id || null,
@@ -427,12 +433,14 @@ export function mapIndContainer(
   const quantidadeReservada = resolveVasilhameQuantidadeReservada(reservaAtiva, display);
   const emPatio = (display.status || '') === 'No Pátio';
   const volume = containerDisplayVolume(display, productions);
+  const dataEnvase = display.created_date || display.created_at || null;
   return {
     id: chave,
     chave,
     origem: ORIGEM_INDUSTRIALIZACAO,
     origemId,
     displayId: dash(padRegId(display.registration_id) || (origemId ? String(origemId).slice(0, 8) : '')),
+    dataEnvase,
     placa: dash(display.container_number),
     barril: dash(display.barril_number),
     clienteId: null,
