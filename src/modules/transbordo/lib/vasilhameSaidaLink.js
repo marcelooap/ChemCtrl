@@ -8,6 +8,15 @@ function isItemConvencional(item) {
   return item?.tipo === TIPO_CONVENCIONAL;
 }
 
+function toIsoDay(value) {
+  if (!value) return "";
+  const s = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toISOString().slice(0, 10);
+}
+
 /**
  * Vasilhame que a linha da saída deve movimentar.
  * O id gravado na saída deixa de existir quando o transbordo é regravado
@@ -17,7 +26,7 @@ function isItemConvencional(item) {
 export function resolveVasilhameDaSaida(
   item,
   vasilhames = [],
-  { preferPatio = true } = {}
+  { preferPatio = true, dataSaida = null } = {}
 ) {
   if (!isItemConvencional(item) || isTanqueVazioItem(item)) return null;
   const list = vasilhames || [];
@@ -31,11 +40,31 @@ export function resolveVasilhameDaSaida(
   const barril = item?.vasilhame_barril;
   if (!String(placa || "").trim() && !String(barril || "").trim()) return null;
 
-  const matches = list.filter((row) =>
+  let matches = list.filter((row) =>
     sameTanqueIdentity(row?.placa, row?.barril, placa, barril)
   );
   if (matches.length === 0) return null;
+
+  // Se conhecemos a data da saída, descarta envases posteriores à saída
+  // (evita vincular uma saída antiga a um novo envase da mesma placa).
+  const saidaDay = toIsoDay(dataSaida);
+  if (saidaDay) {
+    const compatible = matches.filter((row) => {
+      const createdDay = toIsoDay(row?.created_at || row?.created_date);
+      return !createdDay || createdDay <= saidaDay;
+    });
+    if (compatible.length === 0) return null;
+    matches = compatible;
+  }
+
   if (matches.length === 1) return matches[0];
+
+  if (saidaDay) {
+    const sameExit = matches.filter(
+      (row) => toIsoDay(row?.data_saida) === saidaDay
+    );
+    if (sameExit.length === 1) return sameExit[0];
+  }
 
   const wanted = preferPatio ? "No Pátio" : "Expedido";
   const preferred = matches.filter(

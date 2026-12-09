@@ -597,6 +597,7 @@ export async function applySaidaFiscalToggle(
         const item = itemByVasilhame[staleId];
         const resolved = resolveVasilhameDaSaida(item, vasilhameRows, {
           preferPatio: checked,
+          dataSaida,
         });
         if (!resolved?.id) continue;
         const resolvedId = String(resolved.id);
@@ -1287,6 +1288,12 @@ export async function reconcileValidatedSaidaEmbalagens(
       const v = byId.get(vid);
       if (!v) continue;
       if (!needsExpedicaoHeal(v)) continue;
+      // Guarda cronológica: uma saída antiga jamais pode expedir um envase criado depois dela
+      const exitDay = String(meta.dataSaida || "").trim().slice(0, 10);
+      const createdRaw = String(v.created_at || v.created_date || "").trim().slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(exitDay) && /^\d{4}-\d{2}-\d{2}$/.test(createdRaw) && exitDay < createdRaw) {
+        continue;
+      }
       const vol = roundVolume(v.volume);
       const volTaken = roundVolume(meta.item.volume_solicitado);
       if (volTaken <= 0) continue;

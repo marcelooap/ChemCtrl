@@ -467,7 +467,6 @@ export default function Vasilhames() {
     try {
       let { vasilhames: vas, transbordos: trans, estoque: ests, saidas: saidasList } =
         workspace;
-      let ents = ents;
 
       // Consolida bombonas/IBC/tambores No Pátio do mesmo OP em 1 linha.
       try {
@@ -1196,8 +1195,9 @@ export default function Vasilhames() {
           console.warn("[ChemFlow] Restore pátio (edit):", restoreErr);
         }
       }
+      let updatedRow = null;
       try {
-        await entities.vasilhames.update(editingVasilhame.id, payload);
+        updatedRow = await entities.vasilhames.update(editingVasilhame.id, payload);
       } catch (err) {
         const msg = String(err?.message || "");
         if (/observacao/i.test(msg)) {
@@ -1207,7 +1207,19 @@ export default function Vasilhames() {
         }
         throw err;
       }
-      saved = { ...editingVasilhame, ...payload };
+      saved = normalizeVasilhameLote({
+        ...editingVasilhame,
+        ...payload,
+        ...(updatedRow || {}),
+      });
+      setVasilhames((prev) =>
+        (prev || []).map((item) =>
+          item.id === editingVasilhame.id ? saved : item
+        )
+      );
+      setViewVasilhame((prev) =>
+        prev?.id === editingVasilhame.id ? saved : prev
+      );
       const produtoChanged =
         String(saved.produto_id || "") !== String(editingVasilhame.produto_id || "") ||
         String(saved.produto_nome || "").trim() !==
@@ -1311,6 +1323,7 @@ export default function Vasilhames() {
       await syncEstoqueFromVasilhame(saved);
     }
 
+    invalidateTransbordoWorkspaceCache();
     await loadData({ silent: true });
     setModalOpen(false);
     setEditingVasilhame(null);

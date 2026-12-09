@@ -282,10 +282,13 @@ export default function VasilhameModal({
   const tar = parseFloat(tara) || 0;
   const pesoLiquido = vol * dens;
   const pesoBruto = tar + pesoLiquido;
-  const status = dataSaida ? "Expedido" : "No Pátio";
-
   const isEditing = !!editingVasilhame && !readOnly;
   const isTipoVasilhame = (tipo || "") === "Vasilhame";
+  const status = dataSaida
+    ? "Expedido"
+    : isEditing && String(editingVasilhame?.status || "") === "Expedido"
+      ? "Expedido"
+      : "No Pátio";
 
   /**
    * Em edição:
