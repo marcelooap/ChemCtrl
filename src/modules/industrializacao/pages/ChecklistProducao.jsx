@@ -207,6 +207,7 @@ export default function ChecklistProducao() {
           <div><p className="text-xs text-muted-foreground">{t('production.fields.recipeRevision')}</p><p className="font-medium">{production.recipe_revision || t('common.notAvailable')}</p></div>
           <div><p className="text-xs text-muted-foreground">{t('production.fields.packaging')}</p><p className="font-medium">{production.packaging_info || production.packaging_type || t('common.notAvailable')}</p></div>
           <div><p className="text-xs text-muted-foreground">{t('production.fields.priority')}</p><p className="font-medium">{translatePriority(production.priority)}</p></div>
+          <div><p className="text-xs text-muted-foreground">{t('production.fields.mixer', { defaultValue: 'Misturador' })}</p><p className="font-medium">{production.misturador || t('common.notAvailable')}</p></div>
           {production.start_time && <div><p className="text-xs text-muted-foreground">{t('production.fields.startTime')}</p><p className="font-medium">{fmtDateTime(production.start_time, undefined, i18n.language)}</p></div>}
         </div>
       </div>

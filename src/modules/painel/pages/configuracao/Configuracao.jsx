@@ -7,6 +7,7 @@ import {
   ClipboardCheck,
   MapPin,
   ClipboardList,
+  Blend,
 } from 'lucide-react';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
 import { canAccessRoute } from '@industrializacao/lib/permissions';
@@ -47,6 +48,13 @@ const CARDS = [
     icon: ClipboardList,
     titleKey: 'painel.configuracao.hub.justificativas',
     descriptionKey: 'painel.configuracao.hub.justificativasHint',
+  },
+  {
+    id: 'misturadores',
+    path: '/painel/configuracao/misturadores',
+    icon: Blend,
+    titleKey: 'painel.configuracao.hub.misturadores',
+    descriptionKey: 'painel.configuracao.hub.misturadoresHint',
   },
 ];
 

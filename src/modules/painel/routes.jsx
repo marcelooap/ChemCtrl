@@ -14,6 +14,7 @@ const Etiquetas = lazy(() => import('@painel/pages/configuracao/Etiquetas'));
 const ChecklistExpedicao = lazy(() => import('@painel/pages/configuracao/ChecklistExpedicao'));
 const DestinoCarregamentos = lazy(() => import('@painel/pages/configuracao/DestinoCarregamentos'));
 const JustificativasAtraso = lazy(() => import('@painel/pages/configuracao/JustificativasAtraso'));
+const Misturadores = lazy(() => import('@painel/pages/configuracao/Misturadores'));
 const Dashboard = lazy(() => import('@painel/pages/Dashboard'));
 const Faturamento = lazy(() => import('@painel/pages/Faturamento'));
 const FaturamentoVasilhames = lazy(() => import('@painel/pages/FaturamentoVasilhames'));
@@ -81,6 +82,7 @@ export default function PainelRoutes() {
             <Route path="configuracao/checklist-expedicao" element={<ChecklistExpedicao />} />
             <Route path="configuracao/destino-carregamentos" element={<DestinoCarregamentos />} />
             <Route path="configuracao/justificativas-atraso" element={<JustificativasAtraso />} />
+            <Route path="configuracao/misturadores" element={<Misturadores />} />
             <Route path="comercial/reservar-material" element={<ReservarMaterial />} />
             <Route path="comercial/solicitacoes-saida" element={<SolicitacoesSaida />} />
             <Route

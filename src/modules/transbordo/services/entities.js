@@ -395,6 +395,7 @@ export const entities = {
   operadores: createEntity('t_operadores'),
   saidaDestinos: createEntity('t_saida_destinos'),
   justificativasAtraso: createEntity('t_justificativas_atraso'),
+  misturadores: createEntity('ind_misturadores'),
   etiquetaConfigs: createEntity('t_etiqueta_configs'),
   checklistExpedicaoItens: createEntity('t_checklist_expedicao_itens'),
   checklistExpedicaoConfig: createEntity('t_checklist_expedicao_config'),

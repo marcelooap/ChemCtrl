@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { base44 } from '@industrializacao/api/base44Client';
 import { useRealtimeEntity } from '@industrializacao/hooks/useRealtimeEntity';
+import { getMisturadorBadgeClasses, listMisturadoresAtivos } from '@painel/lib/misturadoresCadastro';
 import { useRecipes } from '@industrializacao/hooks/useRecipes';
 import { useNavigate } from 'react-router-dom';
 import { Search, Eye, Pencil, Ban, Loader2, PackagePlus } from 'lucide-react';
@@ -106,6 +107,8 @@ export default function Producoes() {
   const [viewPackagingRows, setViewPackagingRows] = useState([]);
   const [editingPkg, setEditingPkg] = useState(null);
   const [pkgValue, setPkgValue] = useState('');
+  const [editMisturador, setEditMisturador] = useState('');
+  const [misturadoresList, setMisturadoresList] = useState([]);
   const [unitPrice, setUnitPrice] = useState('');
   const [clientOrder, setClientOrder] = useState('');
   const [cancelTarget, setCancelTarget] = useState(null);
@@ -162,7 +165,7 @@ export default function Producoes() {
   const filtered = useMemo(() => productions.filter(p => {
     const q = debouncedSearch.toLowerCase();
     const opContainersOf = () => resolveProductionEnvaseContainers(containers, containerOrigins, p);
-    const matchSearch = !q || [p.op_number, p.product, p.client, p.lot, p.client_order].some(v => (v || '').toLowerCase().includes(q))
+    const matchSearch = !q || [p.op_number, p.misturador, p.product, p.client, p.lot, p.client_order].some(v => (v || '').toLowerCase().includes(q))
       || parseArr(p.raw_materials_used).some((m) => (m.lot || '').toLowerCase().includes(q))
       || opContainersOf().some((c) => {
         const original = formatContainerPackagingForProduction(c, p, containerOrigins);
@@ -218,6 +221,7 @@ export default function Producoes() {
       packaging_info: pkgValue,
       unit_price: price,
       total_value: totalValue,
+      misturador: editMisturador || null,
     };
     if (clientOrder.trim()) updates.client_order = clientOrder.trim();
 
@@ -610,6 +614,7 @@ export default function Producoes() {
               <thead className="sticky top-0 z-10">
                 <tr className="border-b border-border">
                   <th className="px-4 py-3 text-left">{t('production.opNumber')}</th>
+                  <th className="px-4 py-3 text-left">{t('production.fields.mixer', { defaultValue: 'Misturador' })}</th>
                   <th className="px-4 py-3 text-left">{t('production.list.manufacturing')}</th>
                   <th className="px-4 py-3 text-left">{t('common.product')}</th>
                   <th className="px-4 py-3 text-left">{t('common.client')}</th>
@@ -625,6 +630,17 @@ export default function Producoes() {
                 {pagedFiltered.map(p => (
                   <tr key={p.id} className="border-b border-border hover:bg-accent/30">
                     <td className="px-4 py-2.5 font-semibold text-sm" style={{ color: '#2575D1' }}>{p.op_number}</td>
+                    <td className="px-4 py-2.5 text-sm whitespace-nowrap">
+                      {p.misturador ? (
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${getMisturadorBadgeClasses(p.misturador)}`}
+                        >
+                          {p.misturador}
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">-</span>
+                      )}
+                    </td>
                     <td className="px-4 py-2.5 text-sm">{p.end_time ? fmtDate(p.end_time, undefined, i18n.language) : t('common.notAvailable')}</td>
                     <td className="px-4 py-2.5 font-medium text-sm">{p.product}</td>
                     <td className="px-4 py-2.5 text-sm text-muted-foreground">{p.client}</td>
@@ -672,7 +688,7 @@ export default function Producoes() {
                       <div className="flex items-center justify-center gap-1">
                         <button onClick={() => openView(p)} className="p-1 rounded hover:bg-muted"><Eye className="w-3.5 h-3.5 text-muted-foreground" /></button>
                         {canEditOp && (
-                          <button onClick={() => { setEditingPkg(p); setPkgValue(p.packaging_info || p.packaging_type || ''); setUnitPrice(p.unit_price || ''); setClientOrder(p.client_order || ''); setShowEditPkg(true); }} className="p-1 rounded hover:bg-muted"><Pencil className="w-3.5 h-3.5 text-muted-foreground" /></button>
+                          <button onClick={() => { setEditingPkg(p); setPkgValue(p.packaging_info || p.packaging_type || ''); setUnitPrice(p.unit_price || ''); setClientOrder(p.client_order || ''); setEditMisturador(p.misturador || ''); setShowEditPkg(true); listMisturadoresAtivos(p.client).then(setMisturadoresList).catch(() => {}); }} className="p-1 rounded hover:bg-muted"><Pencil className="w-3.5 h-3.5 text-muted-foreground" /></button>
                         )}
                         {canComplementLot && isComplementPending(p) && (
                           <button
@@ -769,6 +785,23 @@ export default function Producoes() {
             <div>
               <label className="text-xs font-medium text-muted-foreground">{t('production.list.clientOrder')}</label>
               <Input value={clientOrder} onChange={e => setClientOrder(e.target.value)} placeholder={t('production.list.clientOrderPlaceholder')} />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-muted-foreground">{t('production.fields.mixer', { defaultValue: 'Misturador' })}</label>
+              <Select value={editMisturador || '__none__'} onValueChange={(v) => setEditMisturador(v === '__none__' ? '' : v)}>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder={t('production.mixerModal.placeholder', { defaultValue: 'Selecione o misturador...' })} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">{t('common.notAvailable', { defaultValue: '-' })}</SelectItem>
+                  {editMisturador && !misturadoresList.includes(editMisturador) && (
+                    <SelectItem value={editMisturador}>{editMisturador}</SelectItem>
+                  )}
+                  {misturadoresList.map((nome) => (
+                    <SelectItem key={nome} value={nome}>{nome}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div>
               <label className="text-xs font-medium text-muted-foreground">{t('production.fields.packaging')}</label>

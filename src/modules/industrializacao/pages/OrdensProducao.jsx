@@ -11,6 +11,7 @@ import ProductionCard from '@industrializacao/components/ProductionCard';
 import ConfirmDialog from '@industrializacao/components/ConfirmDialog';
 import EnvaseDialog from '@industrializacao/components/EnvaseDialog';
 import OperationalChecklistModal from '@industrializacao/components/checklists/OperationalChecklistModal';
+import MisturadorSelectModal from '@industrializacao/components/production/MisturadorSelectModal';
 import { waitInterval } from '@industrializacao/lib/brasilTime';
 import { fmtDate, fmtNumber, fmtVolume, fmtMass } from '@/i18n/formatters';
 import { translateProductionStatus } from '@/i18n/domainMaps';
@@ -47,6 +48,7 @@ export default function OrdensProducao() {
     onCompleted: null,
   });
   const [envaseRecipe, setEnvaseRecipe] = useState(null);
+  const [mixerModal, setMixerModal] = useState({ open: false, production: null });
   const navigate = useNavigate();
 
   const canAnalyze = user && (user.nivel === 'administrador' || user.nivel === 'supervisor');
@@ -88,15 +90,24 @@ export default function OrdensProducao() {
     }
   };
 
+  const finishStartProduction = async (prod, misturador) => {
+    const operatorName = user?.nome || user?.full_name || user?.email || '';
+    await base44.entities.Production.update(prod.id, {
+      status: 'Em Produção',
+      start_time: new Date().toISOString(),
+      operator: operatorName,
+      misturador,
+    });
+    navigate(`/producao/${prod.id}/checklist`);
+  };
+
   const startProduction = (prod) => {
     openChecklist(prod, CHECKLIST_ETAPAS.START_PRODUCTION, async () => {
-      const operatorName = user?.nome || user?.full_name || user?.email || '';
-      await base44.entities.Production.update(prod.id, {
-        status: 'Em Produção',
-        start_time: new Date().toISOString(),
-        operator: operatorName,
-      });
-      navigate(`/producao/${prod.id}/checklist`);
+      if (prod.misturador) {
+        await finishStartProduction(prod, prod.misturador);
+        return;
+      }
+      setMixerModal({ open: true, production: prod });
     });
   };
 
@@ -272,6 +283,27 @@ export default function OrdensProducao() {
         production={checklist.production}
         recipe={checklist.recipe}
         onCompleted={checklist.onCompleted}
+      />
+
+      <MisturadorSelectModal
+        open={mixerModal.open}
+        onOpenChange={(open) => setMixerModal((prev) => ({ ...prev, open }))}
+        production={mixerModal.production}
+        onConfirm={async (misturador) => {
+          if (!mixerModal.production) return;
+          try {
+            await finishStartProduction(mixerModal.production, misturador);
+          } catch (err) {
+            toast({
+              title: t('production.mixerModal.saveError', {
+                defaultValue: 'Erro ao iniciar produção com o misturador selecionado',
+              }),
+              description: err?.message,
+              variant: 'destructive',
+            });
+            throw err;
+          }
+        }}
       />
 
       <ConfirmDialog

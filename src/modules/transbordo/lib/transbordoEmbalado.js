@@ -513,8 +513,12 @@ export function consolidateUnitarioVasilhameRecords(records = []) {
                   ...c,
                   quantidade_embalagens: qtdNova,
                   volume_por_embalagem: volPorEmb || c.volume_por_embalagem,
-                  quantidade_l: volNova,
-                  quantidade_kg: pesoNova,
+                  ...(composicaoMerged.length === 1
+                    ? {
+                        quantidade_l: volNova,
+                        quantidade_kg: pesoNova,
+                      }
+                    : {}),
                 }
               : c
           )
@@ -680,6 +684,7 @@ export async function consolidateUnitarioVasilhamesDuplicados() {
       others.find((o) => o.data_saida)?.data_saida ||
       null;
 
+    const consolidatedComp = consolidated.composicao || [];
     await entities.vasilhames.update(primary.id, {
       volume: consolidated.volume,
       peso_liquido: consolidated.peso_liquido,
@@ -689,14 +694,18 @@ export async function consolidateUnitarioVasilhamesDuplicados() {
       lote: consolidated.lote || primary.lote || "",
       status,
       data_saida: dataSaida,
-      composicao: (consolidated.composicao || []).map((c, i) =>
+      composicao: consolidatedComp.map((c, i) =>
         i === 0
           ? {
               ...c,
               quantidade_embalagens: qtd,
               volume_por_embalagem: volPorEmb || c.volume_por_embalagem,
-              quantidade_l: consolidated.volume,
-              quantidade_kg: consolidated.peso_liquido,
+              ...(consolidatedComp.length === 1
+                ? {
+                    quantidade_l: consolidated.volume,
+                    quantidade_kg: consolidated.peso_liquido,
+                  }
+                : {}),
             }
           : c
       ),

@@ -624,6 +624,7 @@
       "painelChecklistExpedicao": "Check List Expedição",
       "painelDestinoCarregamentos": "Destino Carregamentos",
       "painelJustificativasAtraso": "Justificativas Atraso - logística",
+      "painelMisturadores": "Misturadores",
       "tbHome": "Home",
       "tbDashboard": "Dashboard",
       "tbCadastro": "Cadastro",
@@ -783,7 +784,8 @@
       "etiquetas": "Etiquetas",
       "checklistExpedicao": "Check List Expedição",
       "destinoCarregamentos": "Destino Carregamentos",
-      "justificativasAtraso": "Justificativas Atraso - logística"
+      "justificativasAtraso": "Justificativas Atraso - logística",
+      "misturadores": "Misturadores"
     },
     "modules": {
       "switch": "Trocar módulo",
@@ -814,7 +816,9 @@
         "destinos": "Destino Carregamentos",
         "destinosHint": "Destinos da solicitação de saída",
         "justificativas": "Justificativas Atraso - logística",
-        "justificativasHint": "Motivos de atraso nos carregamentos"
+        "justificativasHint": "Motivos de atraso nos carregamentos",
+        "misturadores": "Misturadores",
+        "misturadoresHint": "Cadastro dos misturadores usados na produção"
       },
       "destinos": {
         "title": "Destino Carregamentos",

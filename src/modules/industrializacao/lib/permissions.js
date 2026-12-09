@@ -78,6 +78,7 @@ export function augmentConfiguracaoPermissions(permissions) {
     'painel_config_checklist_expedicao.view',
     'painel_config_destino_carregamentos.view',
     'painel_config_justificativas_atraso.view',
+    'painel_config_misturadores.view',
   ];
   const hasAnyConfig = configViews.some((k) => set.has(k));
   if (hasAnyConfig || set.has(SECTION_ACCESS_KEYS.configuracao)) {
@@ -97,6 +98,10 @@ export function augmentConfiguracaoPermissions(permissions) {
     set.add('painel_config_justificativas_atraso.create');
     set.add('painel_config_justificativas_atraso.edit');
     set.add('painel_config_justificativas_atraso.delete');
+    set.add('painel_config_misturadores.view');
+    set.add('painel_config_misturadores.create');
+    set.add('painel_config_misturadores.edit');
+    set.add('painel_config_misturadores.delete');
   }
   return Array.from(set);
 }
