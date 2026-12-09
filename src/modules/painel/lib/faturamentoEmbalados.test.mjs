@@ -79,8 +79,8 @@ console.log('Teste 6 — Saída parcial (1 de 3)');
   const exited = 1;
   const remaining = 3 - exited;
   const mov = toCents(exited * 25.57);
-  // saída 10/10 no período 01/10–31/10 → dias exclusivos 01→10 = 9
-  const daysExit = countStorageDays('2026-10-01', '2026-10-10');
+  // saída 10/10 no período 01/10–31/10 → dia da saída inclusivo: 01→11 (exclusive) = 10 dias
+  const daysExit = countStorageDays('2026-10-01', '2026-10-11');
   const armExit = toCents(exited * daysExit * 1.25);
   const daysRem = countStorageDays('2026-10-01', '2026-11-01');
   const armRem = toCents(remaining * daysRem * 1.25);
@@ -103,11 +103,11 @@ console.log('Teste 7 — Entrada período anterior sem re-cobrar mov');
 
 console.log('Teste 8 — Períodos diferentes');
 {
-  // saída 10/10
-  const a = countStorageDays('2026-10-01', '2026-10-10'); // período cheio até saída
-  const b = countStorageDays('2026-10-09', '2026-10-10'); // filtro 09/10 → 1 dia
-  assert('01→10 = 9 dias', a === 9);
-  assert('09→10 = 1 dia', b === 1);
+  // saída 10/10 (dia da saída inclusivo → fim exclusivo 11/10)
+  const a = countStorageDays('2026-10-01', '2026-10-11'); // período cheio até saída
+  const b = countStorageDays('2026-10-09', '2026-10-11'); // filtro 09/10 → 2 dias (09 e 10)
+  assert('01→10 inclusivo = 10 dias', a === 10);
+  assert('09→10 inclusivo = 2 dias', b === 2);
 }
 
 console.log('Teste 9 — Granel excluído (filtro tipo)');

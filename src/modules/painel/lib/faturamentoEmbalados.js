@@ -685,7 +685,7 @@ function applySaidaMovimentacao(row, ev, tarifas, from, to) {
 
 /**
  * Armazenagem da linha de saída: paletes expedidos (mesmos da movimentação)
- * × dias entre a entrada e o carregamento, clipados ao período.
+ * × dias entre a entrada e o carregamento (inclusivo do dia da saída), clipados ao período.
  * Independe do ledger de saldo: arredondamento por item (ceil) ou saídas acima
  * do saldo registrado não podem zerar a armazenagem de paletes que de fato saíram.
  */
@@ -698,7 +698,7 @@ function applySaidaArmazenagem(row, ev, { dataEntrada, local, tarifas, from, to 
   const store = calcArmazenagemCents({
     paletes,
     startInclusive: dataEntrada,
-    endExclusive: exitDate,
+    endExclusive: addDays(exitDate, 1),
     local,
     tarifas,
     periodFrom: from,
