@@ -18,7 +18,7 @@ import { parseJsonArray } from '@industrializacao/lib/equipmentFiles';
 
 export default function EquipamentosLab() {
   const { t } = useTranslation();
-  const { data: equipments, loading } = useRealtimeEntity('LabEquipment', () => base44.entities.LabEquipment.list('-created_date'));
+  const { data: rawEquipments, loading } = useRealtimeEntity('LabEquipment', () => base44.entities.LabEquipment.list('-created_date'));
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -28,6 +28,44 @@ export default function EquipamentosLab() {
   const [calibrating, setCalibrating] = useState(null);
   const [labelTarget, setLabelTarget] = useState(null);
   const equipmentFile = useEquipmentFile();
+
+  // Agrupa múltiplas linhas de calibração pelo id do equipamento (01_cadastro_equipamentoslab)
+  const equipments = useMemo(() => {
+    const rows = rawEquipments || [];
+    const byId = new Map();
+    for (const row of rows) {
+      const key = row.id;
+      if (!byId.has(key)) byId.set(key, []);
+      byId.get(key).push(row);
+    }
+    const grouped = [];
+    for (const [, list] of byId) {
+      const sorted = [...list].sort((a, b) => {
+        const da = a.last_calibration_date ? new Date(a.last_calibration_date).getTime() : 0;
+        const db = b.last_calibration_date ? new Date(b.last_calibration_date).getTime() : 0;
+        if (db !== da) return db - da;
+        return new Date(b.created_date || 0).getTime() - new Date(a.created_date || 0).getTime();
+      });
+      const current = sorted[0];
+      const rowHistory = sorted.slice(1).map((r) => ({
+        registro_id: r.registro_id,
+        date: r.last_calibration_date,
+        next_calibration_date: r.next_calibration_date,
+        certificate_number: r.certificate_number,
+        company: r.calibration_company,
+        responsible: r.calibration_responsible,
+        certificate_url: r.certificate_url,
+        observations: r.observations,
+      }));
+      const legacyHistory = parseJsonArray(current.calibration_history);
+      grouped.push({
+        ...current,
+        calibration_history: rowHistory.length ? rowHistory : legacyHistory,
+        _all_rows: sorted,
+      });
+    }
+    return grouped;
+  }, [rawEquipments]);
 
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
@@ -39,11 +77,22 @@ export default function EquipamentosLab() {
     });
   }, [equipments, search, statusFilter, typeFilter]);
 
+  const sanitizePayload = (data) => {
+    const next = { ...data };
+    delete next.acquisition_date;
+    delete next.attachments;
+    delete next.calibration_history;
+    delete next._all_rows;
+    delete next.registro_id;
+    return next;
+  };
+
   const handleSave = async (formData) => {
+    const payload = sanitizePayload(formData);
     if (editing) {
-      await base44.entities.LabEquipment.update(editing.id, formData);
+      await base44.entities.LabEquipment.update(editing.id, payload);
     } else {
-      await base44.entities.LabEquipment.create(formData);
+      await base44.entities.LabEquipment.create(payload);
     }
   };
 
@@ -54,15 +103,29 @@ export default function EquipamentosLab() {
 
   const handleCalibration = async (cal) => {
     const eq = calibrating;
-    const history = [...parseJsonArray(eq.calibration_history), cal];
-    await base44.entities.LabEquipment.update(eq.id, {
-      last_calibration_date: cal.date,
-      next_calibration_date: cal.next_calibration_date,
-      certificate_number: cal.certificate_number || eq.certificate_number,
-      calibration_company: cal.company || eq.calibration_company,
-      calibration_responsible: cal.responsible || eq.calibration_responsible,
-      calibration_history: history,
-      ...(cal.certificate_url ? { certificate_url: cal.certificate_url } : {}),
+    // Registra a nova calibração como uma nova linha vinculada ao mesmo id do equipamento
+    await base44.entities.LabEquipment.create({
+      id: eq.id,
+      name: eq.name,
+      type: eq.type || null,
+      manufacturer: eq.manufacturer || null,
+      model: eq.model || null,
+      serial_number: eq.serial_number || null,
+      patrimony_number: eq.patrimony_number || null,
+      location: eq.location || null,
+      responsible: eq.responsible || null,
+      lab_responsible: eq.lab_responsible || null,
+      calibration_periodicity_days: eq.calibration_periodicity_days ?? 365,
+      calibration_company: cal.company || eq.calibration_company || null,
+      calibration_responsible: cal.responsible || eq.calibration_responsible || null,
+      certificate_number: cal.certificate_number || eq.certificate_number || null,
+      last_calibration_date: cal.date || null,
+      next_calibration_date: cal.next_calibration_date || null,
+      observations: cal.observations || eq.observations || null,
+      image_url: eq.image_url || null,
+      certificate_url: cal.certificate_url || eq.certificate_url || null,
+      manual_url: eq.manual_url || null,
+      public_token: eq.public_token || null,
     });
   };
 

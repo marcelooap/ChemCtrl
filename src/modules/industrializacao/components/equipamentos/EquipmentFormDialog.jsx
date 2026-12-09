@@ -15,7 +15,7 @@ import UploadField from './UploadField';
 const EMPTY = {
   name: '', type: 'Balança', manufacturer: '', model: '', serial_number: '',
   patrimony_number: '', location: '', responsible: '', lab_responsible: '',
-  acquisition_date: '', calibration_periodicity_days: 365, calibration_company: '',
+  calibration_periodicity_days: 365, calibration_company: '',
   calibration_responsible: '', certificate_number: '', last_calibration_date: '',
   next_calibration_date: '', observations: '', image_url: '', certificate_url: '', manual_url: '',
 };

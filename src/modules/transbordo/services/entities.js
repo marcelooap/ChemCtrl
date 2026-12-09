@@ -110,9 +110,9 @@ async function fetchAllPages({
 }
 
 const TABLE_FALLBACKS = {
-  cadastro_produtos: ['cadastro_produtos', 't_produtos'],
-  // Pós-049 cutover: mestre único (sem fallback t_isotanques).
-  cadastro_tanka: ['cadastro_tanka'],
+  '01_cadastro_produtos': ['01_cadastro_produtos', 'cadastro_produtos', 't_produtos'],
+  // Ajuste 01: mestre único com fallback transitório durante rollout.
+  '01_cadastro_tanka': ['01_cadastro_tanka', 'cadastro_tanka'],
 };
 const physicalTableCache = new Map();
 const physicalTableInFlight = new Map();
@@ -376,9 +376,9 @@ function createEntity(preferredTable) {
 
 export const entities = {
   clientes: createEntity('t_clientes'),
-  produtos: createEntity('cadastro_produtos'),
-  /** Mestre único cadastro_tanka (pós-049 cutover). */
-  isotanques: createEntity('cadastro_tanka'),
+  produtos: createEntity('01_cadastro_produtos'),
+  /** Mestre único 01_cadastro_tanka (Ajuste 01). */
+  isotanques: createEntity('01_cadastro_tanka'),
   descontaminacoes: createEntity('t_descontaminacoes'),
   entradas: createEntradaEntity(),
   estoque: createEstoqueEntity(),

@@ -6,7 +6,7 @@
 
 export const PAINEL_RT = Object.freeze({
   dashboardTransbordo: Object.freeze({
-    tables: ['t_transbordos', 'cadastro_produtos'],
+    tables: ['t_transbordos', '01_cadastro_produtos'],
     entities: ['Production'],
   }),
 
@@ -21,8 +21,8 @@ export const PAINEL_RT = Object.freeze({
       't_vasilhames',
       't_transbordo_validacoes',
       't_clientes',
-      'cadastro_tanka',
-      'cadastro_produtos',
+      '01_cadastro_tanka',
+      '01_cadastro_produtos',
       'estoque_produtos',
     ],
     entities: ['RawMaterialStock', 'Recipe', 'IndValidacao', 'Container', 'Transfer'],
@@ -33,7 +33,7 @@ export const PAINEL_RT = Object.freeze({
       't_clientes',
       't_vasilhames',
       't_transbordo_validacoes',
-      'cadastro_produtos',
+      '01_cadastro_produtos',
       'estoque_produtos',
     ],
     entities: ['RawMaterialStock', 'Recipe', 'IndValidacao'],
@@ -46,7 +46,7 @@ export const PAINEL_RT = Object.freeze({
       't_vasilhames',
       't_clientes',
       't_material_reservas',
-      'cadastro_tanka',
+      '01_cadastro_tanka',
       'estoque_produtos',
     ],
     entities: [
@@ -92,7 +92,7 @@ export const PAINEL_RT = Object.freeze({
   }),
 
   quitacaoOt: Object.freeze({
-    tables: ['t_transbordos', 'cadastro_produtos'],
+    tables: ['t_transbordos', '01_cadastro_produtos'],
     entities: ['Production', 'Transfer', 'Container', 'Recipe'],
   }),
 
@@ -100,7 +100,7 @@ export const PAINEL_RT = Object.freeze({
     tables: [
       't_saidas',
       't_clientes',
-      'cadastro_produtos',
+      '01_cadastro_produtos',
       'estoque_produtos',
       't_agendamentos_carregamento',
     ],

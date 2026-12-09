@@ -36,29 +36,29 @@ const entityTableMap = {
   PerfilPermissao: 'perfil_permissoes',
   Production: 'ind_lista_producoes',
   RawMaterialStock: 'estoque_produtos',
-  // Mestre único cadastro_tanka (pós-049 cutover).
-  Tank: 'cadastro_tanka',
+  // Mestre único 01_cadastro_tanka (Ajuste 01).
+  Tank: '01_cadastro_tanka',
   Transfer: 'ind_transbordo_ind',
   Container: 'ind_lista_vasilhames',
   ContainerOrigin: 'ind_composicao_vasilhame',
-  // Pós-055; resolvePhysicalTable faz fallback para ind_lista_pedidos.
-  Order: 'cadastro_pedidos_ind',
+  // Ajuste 01; resolvePhysicalTable faz fallback transitório.
+  Order: '01_cadastro_pedidos_ind',
   // Preferência pós-046; resolvePhysicalTable faz fallback para ind_lista_receitas.
   Recipe: 'receitas',
   // Pós-053: 1 linha por análise; a tela agrupa por resultado_id.
   // resolvePhysicalTable faz fallback para ind_cq_resultados.
   QualityResult: 'resultados_cq',
-  // Pós-051; resolvePhysicalTable faz fallback para ind_cq_esp_tec.
-  QualityTest: 'cadastro_analises',
-  // Pós-052; resolvePhysicalTable faz fallback para ind_lista_ensaios.
-  QualityAnalysis: 'cadastro_analises_metodologia',
+  // Ajuste 01; resolvePhysicalTable faz fallback transitório.
+  QualityTest: '01_cadastro_analises',
+  // Ajuste 01; resolvePhysicalTable faz fallback transitório.
+  QualityAnalysis: '01_cadastro_analises_metodologia',
   // Pós-058: 1 linha por produto; a tela agrupa por inventario_id.
   // resolvePhysicalTable faz fallback para ind_lista_inventario.
   Inventory: 'inventario',
   IndValidacao: 'ind_validacoes',
   StockMovement: 'ind_retornos_perdas',
-  // Pós-054; resolvePhysicalTable faz fallback para ind_lista_equipamentoslab.
-  LabEquipment: 'cadastro_equipamentolab',
+  // Ajuste 01; resolvePhysicalTable faz fallback transitório.
+  LabEquipment: '01_cadastro_equipamentoslab',
   ProductionChecklist: 'checklist_op',
   ProductionSchedule: 'ind_programacao_demanda',
 };
@@ -89,16 +89,16 @@ const tableColumnsInFlight = new Map();
 /** Fallbacks durante rollout da migration 046 (rename de tabelas). */
 const TABLE_FALLBACKS = {
   receitas: ['receitas', 'ind_lista_receitas'],
-  cadastro_analises: ['cadastro_analises', 'ind_cq_esp_tec'],
-  cadastro_analises_metodologia: ['cadastro_analises_metodologia', 'ind_lista_ensaios'],
+  '01_cadastro_analises': ['01_cadastro_analises', 'cadastro_analises', 'ind_cq_esp_tec'],
+  '01_cadastro_analises_metodologia': ['01_cadastro_analises_metodologia', 'cadastro_analises_metodologia', 'ind_lista_ensaios'],
   resultados_cq: ['resultados_cq', 'ind_cq_resultados'],
-  cadastro_equipamentolab: ['cadastro_equipamentolab', 'ind_lista_equipamentoslab'],
-  cadastro_pedidos_ind: ['cadastro_pedidos_ind', 'ind_lista_pedidos'],
+  '01_cadastro_equipamentoslab': ['01_cadastro_equipamentoslab', 'cadastro_equipamentolab', 'ind_lista_equipamentoslab'],
+  '01_cadastro_pedidos_ind': ['01_cadastro_pedidos_ind', 'cadastro_pedidos_ind', 'ind_lista_pedidos'],
   estoque_produtos: ['estoque_produtos'],
   inventario: ['inventario', 'ind_lista_inventario'],
-  cadastro_produtos: ['cadastro_produtos', 't_produtos'],
-  // Pós-049 cutover: mestre único (sem fallback ind_cadastro_tanka).
-  cadastro_tanka: ['cadastro_tanka'],
+  '01_cadastro_produtos': ['01_cadastro_produtos', 'cadastro_produtos', 't_produtos'],
+  // Ajuste 01: mestre único com fallback transitório durante rollout.
+  '01_cadastro_tanka': ['01_cadastro_tanka', 'cadastro_tanka'],
 };
 const physicalTableCache = new Map();
 const physicalTableInFlight = new Map();

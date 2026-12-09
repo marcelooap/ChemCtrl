@@ -21,9 +21,9 @@ export function parseAnalysesField(raw) {
   return [];
 }
 
-/** Linha física pós-051. Objetos já agrupados trazem `_is_grouped`. */
+/** Linha física pós-051 / Ajuste 01. Objetos já agrupados trazem `_is_grouped`. */
 export function isLineModelRow(row) {
-  return Boolean(row && !row._is_grouped && row.ensaio_id);
+  return Boolean(row && !row._is_grouped && (row.registro != null || row.ensaio_id));
 }
 
 function numOrNull(value) {
@@ -86,7 +86,7 @@ export function groupQualityTestRows(rows) {
   const groups = new Map();
   for (const row of list) {
     if (!isLineModelRow(row)) continue;
-    const key = String(row.ensaio_id);
+    const key = String(row.registro ?? row.ensaio_id);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(row);
   }
@@ -232,7 +232,7 @@ export async function removeAnalysisFromSpecs(rows, analysisName) {
     const byEnsaio = new Map();
     for (const row of physical) {
       if (!isLineModelRow(row)) continue;
-      const id = String(row.ensaio_id);
+      const id = String(row.registro ?? row.ensaio_id);
       if (!byEnsaio.has(id)) byEnsaio.set(id, []);
       byEnsaio.get(id).push(row);
     }
