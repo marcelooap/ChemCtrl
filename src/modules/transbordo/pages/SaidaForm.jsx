@@ -1024,9 +1024,17 @@ export default function SaidaForm({
               (item.quantidade_solicitada || 0);
           }
         } else if (item.tipo === TIPO_CONVENCIONAL && item.vasilhame_id) {
-          vasilhameVolumes[item.vasilhame_id] =
-            (vasilhameVolumes[item.vasilhame_id] || 0) +
-            (item.volume_solicitado || 0);
+          const vasRef = vasilhames.find((v) => sameId(v.id, item.vasilhame_id));
+          const jaExpedidoComVolume =
+            vasRef &&
+            (String(vasRef.status || "") === "Expedido" ||
+              (vasRef.data_saida != null && String(vasRef.data_saida).trim() !== "")) &&
+            Number(vasRef.volume) > 0;
+          if (!jaExpedidoComVolume) {
+            vasilhameVolumes[item.vasilhame_id] =
+              (vasilhameVolumes[item.vasilhame_id] || 0) +
+              (item.volume_solicitado || 0);
+          }
         } else if (item.tipo === TIPO_IND_VASILHAME && item.container_id) {
           containerVolumes[item.container_id] =
             (containerVolumes[item.container_id] || 0) +

@@ -1094,9 +1094,16 @@ export async function resyncTransbordoStockAfterSaidaEdit(
       seenTargets.add(String(v.id));
       const oldVol = oldConv.map[vid] || 0;
       const newVolTaken = newConv.map[vid] || 0;
-      // Estado atual já reflete a baixa do item antigo → devolve o delta
-      const volAdj = oldVol - newVolTaken;
       const currentVol = Number(v.volume) || 0;
+      const wasExpedido =
+        String(v.status || "") === "Expedido" ||
+        (v.data_saida != null && String(v.data_saida).trim() !== "");
+      // Saída total mantém volume/peso no cadastro (auditoria). Nesses casos,
+      // currentVol já é o volume total do vasilhame — não somar oldVol em cima.
+      const expedidoComVolumePreservado = wasExpedido && currentVol > 0;
+      const volAdj = expedidoComVolumePreservado
+        ? -newVolTaken
+        : oldVol - newVolTaken;
       const nextVol = Math.max(0, roundVolume(currentVol + volAdj));
       const dens = resolveDensidade(v, item);
       const oldPeso =
@@ -1107,23 +1114,22 @@ export async function resyncTransbordoStockAfterSaidaEdit(
         Number(newConv.itemById[vid]?.peso_liquido) ||
         Number(newConv.itemById[vid]?.quantidade_solicitada) ||
         0;
-      const pesoAdj = oldPeso - newPeso;
+      const pesoAdj = expedidoComVolumePreservado
+        ? -newPeso
+        : oldPeso - newPeso;
       const newPesoLiq =
         dens > 0
           ? roundMass(nextVol * dens)
           : Math.max(0, roundMass((Number(v.peso_liquido) || 0) + pesoAdj));
 
       const expedir = newVolTaken > 0 && roundVolume(nextVol) <= 0;
-      const wasExpedido =
-        String(v.status || "") === "Expedido" ||
-        (v.data_saida != null && String(v.data_saida).trim() !== "");
       // Saída total: não zera volume/peso — só Expedido + data_saida.
       let patch;
       if (expedir) {
         patch = {
           id: v.id,
           status: "Expedido",
-          data_saida: dataSaidaRegistro || null,
+          data_saida: v.data_saida || dataSaidaRegistro || null,
         };
       } else if (wasExpedido && newVolTaken <= 0 && currentVol > 0) {
         patch = {
