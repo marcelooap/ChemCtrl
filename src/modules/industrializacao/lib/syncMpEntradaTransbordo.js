@@ -413,53 +413,10 @@ async function destinosInformadosFromMpStock(entrada) {
   return destinosFromTankEntries(merged);
 }
 
-async function findValidacaoRow(entrada) {
-  const mpIds = collectMpIdsFromEntrada(entrada);
-  const entradaId = entrada?.id != null ? String(entrada.id) : "";
-
-  // Vínculo direto gravado na efetivação — não depende da grafia do lote.
-  if (entradaId) {
-    const byEntrada =
-      (await base44.entities.IndValidacao.filter({ entrada_id: entradaId })) ||
-      [];
-    const hit = pickValidacaoRowForEntrada(entrada, byEntrada, mpIds);
-    if (hit) return hit;
-  }
-
-  const lote = entrada?.lote || entrada?.lotes?.[0]?.lote || "";
-  let rows = [];
-  if (lote) {
-    rows = await base44.entities.IndValidacao.filter({
-      lote,
-      status: "validado",
-    });
-  }
-
-  // Lote com espaços ("0591 / 26E") vs sem ("0591/26E"): busca por produto+cliente
-  // e filtra com chave normalizada.
-  const loteKey = normalizeLoteKey(lote);
-  const exactMiss =
-    !rows?.length ||
-    !rows.some((row) => normalizeLoteKey(row?.lote) === loteKey);
-  if (
-    exactMiss &&
-    loteKey &&
-    entrada?.produto_codigo &&
-    entrada?.cliente_nome
-  ) {
-    const byProd =
-      (await base44.entities.IndValidacao.filter({
-        produto_codigo: entrada.produto_codigo,
-        cliente_nome: entrada.cliente_nome,
-        status: "validado",
-      })) || [];
-    const byLoteNorm = byProd.filter(
-      (row) => normalizeLoteKey(row?.lote) === loteKey
-    );
-    if (byLoteNorm.length > 0) rows = byLoteNorm;
-  }
-
-  return pickValidacaoRowForEntrada(entrada, rows || [], mpIds);
+async function findValidacaoRow() {
+  // Na arquitetura unificada não há tabela intermediária ind_validacoes;
+  // todos os dados de recebimento/pesagem residem diretamente em 01_estoque_produtos.
+  return null;
 }
 
 function destinosInformadosFromValidacao(row) {

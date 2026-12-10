@@ -13,6 +13,7 @@ import {
   loadUnreadValidacaoIds,
   markValidacaoLida,
   normalizeValidacaoModulo,
+  sourceTablesForModulo,
   subscribeChemflowTable,
   POLL_INTERVAL_MS,
   MODULO_INDUSTRIALIZACAO,
@@ -31,6 +32,22 @@ const ValidacaoNovasContext = createContext({
   lastValidacaoChange: null,
 });
 
+function rowMatchesModulo(table, row, isInd) {
+  if (!row) return true;
+  if (table === "01_estoque_produtos") {
+    const origem = String(row.origem || "").toUpperCase();
+    return isInd ? origem === "MATERIA_PRIMA" : origem === "ARMAZENAGEM";
+  }
+  if (table === "01_vasilhames") {
+    const origem = String(row.origem || "").toUpperCase();
+    return isInd ? origem === "INDUSTRIALIZACAO" : origem === "TRANSBORDO";
+  }
+  if (table === "ind_transbordo_ind") {
+    return isInd;
+  }
+  return true;
+}
+
 export function ValidacaoNovasProvider({ children, onlyIndustrializacao = false }) {
   const { user } = useInternalAuth();
   const usuarioId = user?.id ? String(user.id) : "";
@@ -41,9 +58,7 @@ export function ValidacaoNovasProvider({ children, onlyIndustrializacao = false 
   usuarioIdRef.current = usuarioId;
   const channelKey = onlyIndustrializacao ? "ind-val" : "tb-val";
   const modulo = onlyIndustrializacao ? MODULO_INDUSTRIALIZACAO : MODULO_TRANSBORDO;
-  const sourceTable = onlyIndustrializacao
-    ? "ind_validacoes"
-    : "t_transbordo_validacoes";
+  const sourceTables = useMemo(() => sourceTablesForModulo(modulo), [modulo]);
 
   const bumpRevision = useCallback((payload) => {
     if (payload) {
@@ -67,7 +82,7 @@ export function ValidacaoNovasProvider({ children, onlyIndustrializacao = false 
       const ids = await loadUnreadValidacaoIds(id, modulo);
       setUnreadIds(ids.length ? new Set(ids.map(String)) : EMPTY_SET);
     } catch {
-      // Tabela ainda não migrada: não quebra o módulo.
+      // Migration 085 ainda não aplicada no banco: não quebra o módulo.
     }
   }, [modulo]);
 
@@ -79,56 +94,67 @@ export function ValidacaoNovasProvider({ children, onlyIndustrializacao = false 
 
     refreshUnread();
 
-    const unsubSource = subscribeChemflowTable(
-      sourceTable,
-      (payload) => {
-        const eventType = payload?.eventType;
-        bumpRevision(payload);
+    const unsubs = sourceTables.map((table) =>
+      subscribeChemflowTable(
+        table,
+        (payload) => {
+          const eventType = payload?.eventType;
+          const row = payload?.new || payload?.old;
+          if (!rowMatchesModulo(table, row, onlyIndustrializacao)) return;
 
-        if (eventType === "DELETE") {
-          const deletedId = payload?.old?.id;
-          if (!deletedId) return;
-          const key = String(deletedId);
-          setUnreadIds((prev) => {
-            if (!prev.has(key)) return prev;
-            const next = new Set(prev);
-            next.delete(key);
-            return next.size ? next : EMPTY_SET;
-          });
-          return;
-        }
+          const relevant =
+            eventType === "DELETE" ||
+            isValidacaoNovaCandidata(payload?.new) ||
+            isValidacaoNovaCandidata(payload?.old);
+          if (!relevant) return;
 
-        const row = payload?.new;
-        if (!row?.id) {
-          refreshUnread();
-          return;
-        }
-        const key = String(row.id);
+          bumpRevision(payload);
 
-        if (eventType === "INSERT") {
-          if (isValidacaoNovaCandidata(row)) {
-            setUnreadIds((prev) => {
-              if (prev.has(key)) return prev;
-              const next = new Set(prev);
-              next.add(key);
-              return next;
-            });
-          }
-          return;
-        }
-
-        if (eventType === "UPDATE") {
-          if (!isValidacaoNovaCandidata(row)) {
+          if (eventType === "DELETE") {
+            const deletedId = payload?.old?.id;
+            if (!deletedId) return;
+            const key = String(deletedId);
             setUnreadIds((prev) => {
               if (!prev.has(key)) return prev;
               const next = new Set(prev);
               next.delete(key);
               return next.size ? next : EMPTY_SET;
             });
+            return;
           }
-        }
-      },
-      { channelKey }
+
+          const newRow = payload?.new;
+          if (!newRow?.id) {
+            refreshUnread();
+            return;
+          }
+          const key = String(newRow.id);
+
+          if (eventType === "INSERT") {
+            if (isValidacaoNovaCandidata(newRow)) {
+              setUnreadIds((prev) => {
+                if (prev.has(key)) return prev;
+                const next = new Set(prev);
+                next.add(key);
+                return next;
+              });
+            }
+            return;
+          }
+
+          if (eventType === "UPDATE") {
+            if (!isValidacaoNovaCandidata(newRow)) {
+              setUnreadIds((prev) => {
+                if (!prev.has(key)) return prev;
+                const next = new Set(prev);
+                next.delete(key);
+                return next.size ? next : EMPTY_SET;
+              });
+            }
+          }
+        },
+        { channelKey }
+      )
     );
 
     const unsubLeituras = subscribeChemflowTable(
@@ -158,19 +184,21 @@ export function ValidacaoNovasProvider({ children, onlyIndustrializacao = false 
 
     const poll = setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-      const s1 = getChemflowChannelStatus(sourceTable);
-      const s2 = getChemflowChannelStatus("t_validacao_leituras");
-      if (s1 === "connected" && s2 === "connected") return;
-      if (s1 === "connecting" || s2 === "connecting") return;
+      const statuses = [
+        ...sourceTables.map((t) => getChemflowChannelStatus(t)),
+        getChemflowChannelStatus("t_validacao_leituras"),
+      ];
+      if (statuses.every((s) => s === "connected")) return;
+      if (statuses.some((s) => s === "connecting")) return;
       refreshUnread();
     }, POLL_INTERVAL_MS);
 
     return () => {
-      unsubSource();
+      unsubs.forEach((fn) => fn());
       unsubLeituras();
       clearInterval(poll);
     };
-  }, [usuarioId, refreshUnread, bumpRevision, modulo, channelKey, sourceTable]);
+  }, [usuarioId, refreshUnread, bumpRevision, modulo, channelKey, sourceTables, onlyIndustrializacao]);
 
   const markAsRead = useCallback(
     async (validacaoId) => {

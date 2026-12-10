@@ -19,17 +19,17 @@ export const PAINEL_RT = Object.freeze({
     tables: [
       't_transbordos',
       '01_vasilhames',
-      't_transbordo_validacoes',
+      '01_estoque_produtos',
     ],
-    entities: ['RawMaterialStock', 'IndValidacao', 'Container', 'Transfer'],
+    entities: ['RawMaterialStock', 'Container', 'Transfer'],
   }),
 
   recebimento: Object.freeze({
     tables: [
       '01_vasilhames',
-      't_transbordo_validacoes',
+      '01_estoque_produtos',
     ],
-    entities: ['RawMaterialStock', 'IndValidacao'],
+    entities: ['RawMaterialStock', 'Container'],
   }),
 
   estoqueOperacional: Object.freeze({

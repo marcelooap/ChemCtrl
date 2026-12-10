@@ -304,46 +304,38 @@ export default function Estoque() {
           : [];
     let tankStorage = Boolean(item.tank_storage) || tankEntries.length > 0;
 
-    // Ordens validadas antes do fix: recupera tankas/volumes do payload da validação.
-    if ((!tankStorage || tankEntries.length === 0) && item?.id) {
+    // Tankas/volumes vivem diretamente em 01_estoque_produtos (tanque_mp / validacao_meta).
+    if ((!tankStorage || tankEntries.length === 0) && item?.validacao_meta?.transbordo_payload) {
       try {
-        const vals = await base44.entities.IndValidacao.list('-created_date', 500);
-        const match = (vals || []).find((v) => {
-          const ids = parseJsonArray(v.estoque_mp_ids).map(String);
-          return ids.includes(String(item.id));
-        });
-        if (match) {
-          const recovered = tankEntriesFromDestinos(
-            match.transbordo_payload,
-            item.density || match.entrada_payload?.densidade
+        const recovered = tankEntriesFromDestinos(
+          item.validacao_meta.transbordo_payload,
+          item.density || item.validacao_meta?.entrada_payload?.densidade
+        );
+        if (recovered.length > 0) {
+          const beforeEntries = parseJsonArray(item.tank_entries);
+          tankEntries = recovered;
+          tankStorage = true;
+          await base44.entities.RawMaterialStock.update(item.id, {
+            tank_storage: true,
+            tank_entries: recovered,
+          }).catch(() => {});
+          const nextItems = (items || []).map((row) =>
+            row.id === item.id
+              ? { ...row, tank_storage: true, tank_entries: recovered }
+              : row
           );
-          if (recovered.length > 0) {
-            const beforeEntries = parseJsonArray(item.tank_entries);
-            tankEntries = recovered;
-            tankStorage = true;
-            await base44.entities.RawMaterialStock.update(item.id, {
-              tank_storage: true,
-              tank_entries: recovered,
-            }).catch(() => {});
-            const nextItems = (items || []).map((row) =>
-              row.id === item.id
-                ? { ...row, tank_storage: true, tank_entries: recovered }
-                : row
-            );
-            setItems(nextItems);
-            // Soma no Container da Tankagem (não deixa volume só no estoque MP).
-            await syncIndContainersFromMpTankEntries({
-              oldEntries: beforeEntries,
-              newEntries: recovered,
-              allStockEntries: nextItems,
-              densidade: item.density,
-              produtoNome: item.mp_name || '',
-              clienteNome: item.client || '',
-              lote: item.lot || '',
-            }).catch((err) => {
-              console.warn('[Estoque] sync tankagem on hydrate:', err);
-            });
-          }
+          setItems(nextItems);
+          await syncIndContainersFromMpTankEntries({
+            oldEntries: beforeEntries,
+            newEntries: recovered,
+            allStockEntries: nextItems,
+            densidade: item.density,
+            produtoNome: item.mp_name || '',
+            clienteNome: item.client || '',
+            lote: item.lot || '',
+          }).catch((err) => {
+            console.warn('[Estoque] sync tankagem on hydrate:', err);
+          });
         }
       } catch (err) {
         console.warn('[Estoque] hydrate tank entries:', err);
@@ -506,8 +498,10 @@ export default function Estoque() {
           data.entry_id = entryIds[i];
         });
         const created = rows.length === 1
-          ? [await base44.entities.RawMaterialStock.create(rows[0])]
-          : await base44.entities.RawMaterialStock.bulkCreate(rows);
+          ? [await base44.entities.RawMaterialStock.create({ ...rows[0], validacao: 'VALIDADO' })]
+          : await base44.entities.RawMaterialStock.bulkCreate(
+              rows.map((r) => ({ ...r, validacao: 'VALIDADO' }))
+            );
         try {
           const synced = (created || [])
             .map((row, i) => (row?.id ? { ...rows[i], ...row, id: row.id } : null))

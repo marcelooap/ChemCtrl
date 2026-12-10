@@ -15,7 +15,8 @@ export const VASILHAMES_SELECT_ALL =
   'placa,barril,tipo,produto_id,produto_nome,produto_codigo,cliente_id,cliente_nome,lote,densidade,' +
   'volume,capacidade,tara,peso_liquido,peso_bruto,lacres,eslinga,gps,menor_teste,observacao,' +
   'status,data_saida,responsavel,fracionado,composicao,destino_index,original_package_qty,' +
-  'package_exits,created_by_id,created_at,updated_at';
+  'package_exits,validacao,validado_por_id,validado_por_nome,validado_em,criado_por_nome,validacao_meta,' +
+  'created_by_id,created_at,updated_at';
 
 export const DB_COLUMN_SET = new Set(VASILHAMES_SELECT_ALL.split(','));
 
@@ -223,6 +224,10 @@ export function toDbTransbordoPayload(payload, { isCreate = false } = {}) {
     if (out.fracionado === undefined || out.fracionado === null) out.fracionado = false;
     if (!Array.isArray(out.composicao)) out.composicao = ensureArray(out.composicao);
     if (!Array.isArray(out.package_exits)) out.package_exits = ensureArray(out.package_exits);
+    out.validacao =
+      String(src.validacao || '').trim().toUpperCase() === 'PENDENTE'
+        ? 'PENDENTE'
+        : 'VALIDADO';
   }
 
   return out;
@@ -281,6 +286,12 @@ export const IND_TO_DB_FIELD = Object.freeze({
   original_package_qty: 'original_package_qty',
   package_exits: 'package_exits',
   tipo_origem_cadastro: 'tipo_origem_cadastro',
+  validacao: 'validacao',
+  validado_por_id: 'validado_por_id',
+  validado_por_nome: 'validado_por_nome',
+  validado_em: 'validado_em',
+  criado_por_nome: 'criado_por_nome',
+  validacao_meta: 'validacao_meta',
 });
 
 export function presentIndContainer(row, onRegisterOrigin) {
@@ -325,6 +336,12 @@ export function presentIndContainer(row, onRegisterOrigin) {
     composicao: compNormalized,
     original_package_qty: row.original_package_qty ?? null,
     package_exits: ensureArray(row.package_exits),
+    validacao: String(row.validacao || '').toUpperCase() === 'PENDENTE' ? 'PENDENTE' : 'VALIDADO',
+    validado_por_id: row.validado_por_id ?? null,
+    validado_por_nome: row.validado_por_nome ?? null,
+    validado_em: row.validado_em ?? null,
+    criado_por_nome: row.criado_por_nome ?? null,
+    validacao_meta: row.validacao_meta ?? null,
     created_by_id: row.created_by_id ?? null,
     created_at: row.created_at ?? null,
     updated_at: row.updated_at ?? null,
@@ -393,6 +410,10 @@ export function toDbIndContainerPayload(payload, { isCreate = false } = {}) {
     if (out.fracionado === undefined || out.fracionado === null) out.fracionado = false;
     if (!Array.isArray(out.composicao)) out.composicao = [];
     if (!Array.isArray(out.package_exits)) out.package_exits = [];
+    out.validacao =
+      String(src.validacao || '').trim().toUpperCase() === 'PENDENTE'
+        ? 'PENDENTE'
+        : 'VALIDADO';
   }
 
   return out;
@@ -405,6 +426,13 @@ export function normalizeContainerRealtimePayload(payload, onRegisterOrigin) {
   const rawOld = payload.old || null;
   const origem = rawNew?.origem || rawOld?.origem;
   if (origem && origem !== VASILHAME_ORIGEM.INDUSTRIALIZACAO) {
+    return null;
+  }
+  // Registros PENDENTE não integram o controle operacional de vasilhames até validação.
+  if (
+    (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') &&
+    String(rawNew?.validacao || '').toUpperCase() === 'PENDENTE'
+  ) {
     return null;
   }
   return {

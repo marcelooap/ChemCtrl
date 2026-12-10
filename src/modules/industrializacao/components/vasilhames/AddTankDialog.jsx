@@ -163,6 +163,7 @@ export default function AddTankDialog({ open, onOpenChange, onSaved }) {
         type: form.type,
         volume: parseFloat(form.volume) || 0,
         tare: parseFloat(form.tare) || 0,
+        validacao: 'VALIDADO',
         net_weight: netWeight,
         gross_weight: grossWeight,
         seals: form.seals || '',

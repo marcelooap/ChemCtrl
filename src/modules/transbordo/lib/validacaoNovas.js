@@ -1,12 +1,16 @@
 /**
  * Validações "novas" no Transbordo e na Industrialização.
  *
- * Origem: Painel → Recebimento e Painel → Ordem de Transbordo.
- * Controle: usuário + módulo + validação (visualizar num módulo
- * não marca como lida no outro).
+ * Consulta diretamente as tabelas centrais (`01_estoque_produtos`,
+ * `01_vasilhames` e `ind_transbordo_ind`) onde `validacao = 'PENDENTE'`.
+ * Controle de leitura por usuário + módulo em `t_validacao_leituras`.
  */
 import { chemflowSupabase, isChemFlowConfigured } from "@/services/supabase/chemflow";
 import { subscribeChemflowTable, POLL_INTERVAL_MS } from "@transbordo/lib/saidaNovas";
+import {
+  VALIDACAO_STATUS,
+  VALIDACAO_TABELA,
+} from "@shared/services/validacaoUnificadaRules";
 
 export const VALIDACAO_PATH_TRANSBORDO = "/chemflow/validacao";
 export const VALIDACAO_PATH_INDUSTRIALIZACAO = "/validacao";
@@ -22,28 +26,64 @@ export function normalizeValidacaoModulo(modulo) {
 
 export function isValidacaoNovaCandidata(row) {
   if (!row?.id) return false;
-  return row.status !== "validado";
+  if (row.validacao !== undefined) {
+    return String(row.validacao).toUpperCase() === VALIDACAO_STATUS.PENDENTE;
+  }
+  return row.status === "pendente";
 }
 
 function emptyClient() {
   return !isChemFlowConfigured || !chemflowSupabase;
 }
 
-function sourceTable(modulo) {
+export function sourceTablesForModulo(modulo) {
   return normalizeValidacaoModulo(modulo) === MODULO_INDUSTRIALIZACAO
-    ? "ind_validacoes"
-    : "t_transbordo_validacoes";
+    ? [
+        VALIDACAO_TABELA.ESTOQUE,
+        VALIDACAO_TABELA.VASILHAME,
+        VALIDACAO_TABELA.EXPEDICAO,
+      ]
+    : [VALIDACAO_TABELA.ESTOQUE, VALIDACAO_TABELA.VASILHAME];
 }
 
 export async function listValidacoesPendentes(modulo) {
   if (emptyClient()) return [];
-  const table = sourceTable(modulo);
-  const { data, error } = await chemflowSupabase
-    .from(table)
-    .select("id, status")
-    .neq("status", "validado");
-  if (error) throw error;
-  return (data || []).filter(isValidacaoNovaCandidata);
+  const isInd = normalizeValidacaoModulo(modulo) === MODULO_INDUSTRIALIZACAO;
+  const origemEstoque = isInd ? "MATERIA_PRIMA" : "ARMAZENAGEM";
+  const origemVasilhame = isInd ? "INDUSTRIALIZACAO" : "TRANSBORDO";
+
+  const queries = [
+    chemflowSupabase
+      .from(VALIDACAO_TABELA.ESTOQUE)
+      .select("id, validacao")
+      .eq("origem", origemEstoque)
+      .eq("validacao", VALIDACAO_STATUS.PENDENTE),
+    chemflowSupabase
+      .from(VALIDACAO_TABELA.VASILHAME)
+      .select("id, validacao")
+      .eq("origem", origemVasilhame)
+      .eq("validacao", VALIDACAO_STATUS.PENDENTE),
+  ];
+
+  if (isInd) {
+    queries.push(
+      chemflowSupabase
+        .from(VALIDACAO_TABELA.EXPEDICAO)
+        .select("id, validacao")
+        .eq("destination_type", "Expedição")
+        .eq("validacao", VALIDACAO_STATUS.PENDENTE)
+    );
+  }
+
+  const results = await Promise.all(queries);
+  const rows = [];
+  for (const res of results) {
+    if (res.error) throw res.error;
+    for (const row of res.data || []) {
+      if (isValidacaoNovaCandidata(row)) rows.push(row);
+    }
+  }
+  return rows;
 }
 
 export async function listValidacaoIdsLidas(usuarioId, modulo) {

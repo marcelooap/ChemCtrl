@@ -100,7 +100,8 @@ export default function Transbordo() {
   const { hasPermission } = usePermissions();
   const canEdit = !isReadOnly && hasPermission('transfer.edit');
   const canDelete = !isReadOnly && hasPermission('transfer.delete');
-  const { data: transfers, loading, reload: load } = useRealtimeEntity('Transfer', () => base44.entities.Transfer.list('-created_date', 500));
+  const { data: transfersRaw, loading, reload: load } = useRealtimeEntity('Transfer', () => base44.entities.Transfer.list('-created_date', 500));
+  const transfers = (transfersRaw || []).filter((t) => String(t?.validacao || '').toUpperCase() !== 'PENDENTE');
   const { data: allContainers } = useRealtimeEntity('Container', () => base44.entities.Container.list('-created_date', 500));
   const { data: recipes } = useRecipes('-created_date', 500);
   const [search, setSearch] = useState('');

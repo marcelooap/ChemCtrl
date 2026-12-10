@@ -1,5 +1,9 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import {
+  VALIDACAO_MODULO,
+  listValidacoesUnificadas,
+} from '@shared/services/validacaoUnificada';
 import { entities } from '@transbordo/services/entities';
 import { listProdutos } from '@transbordo/lib/cadastroProdutosCentral';
 import { listTankas } from '@transbordo/lib/cadastroTankaCentral';
@@ -288,7 +292,10 @@ async function fetchTransbordoLists({ force = false } = {}) {
       entities.clientes.list(),
       listTankas(),
       entities.entradas.list(undefined, { skipTankHydration: true }),
-      entities.transbordoValidacoes.filter({ status: "pendente" }).catch(() => []),
+      listValidacoesUnificadas({
+        modulo: VALIDACAO_MODULO.TRANSBORDO,
+        onlyPending: true,
+      }).catch(() => []),
     ]);
   return {
     trans: workspace.transbordos,

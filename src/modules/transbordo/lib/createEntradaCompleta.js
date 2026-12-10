@@ -104,6 +104,7 @@ export async function createEntradaCompleta({ data, produtos = [] }) {
       granel_peso_minimo: data.granel_peso_minimo ?? null,
       granel_peso_maximo: data.granel_peso_maximo ?? null,
       granel_margem: data.granel_margem || null,
+      validacao: data.validacao === "PENDENTE" ? "PENDENTE" : "VALIDADO",
       lotes: [lote],
     };
   });

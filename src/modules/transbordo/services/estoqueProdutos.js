@@ -322,14 +322,18 @@ function orderOf(sort, columnMap = {}) {
   return { column: columnMap[field] || shared[field] || field, ascending };
 }
 
-async function fetchAll(decorate, { limit } = {}) {
+async function fetchAll(decorate, { limit, includePending = false } = {}) {
   assertConfigured('select');
   const pageSize = 1000;
   const cap = Number(limit) > 0 ? Number(limit) : Number.POSITIVE_INFINITY;
   const all = [];
   for (let from = 0; all.length < cap; from += pageSize) {
     const size = Math.min(pageSize, cap - all.length);
-    const builder = decorate(chemflowSupabase.from(TABLE).select('*'))
+    let base = chemflowSupabase.from(TABLE).select('*');
+    if (!includePending) {
+      base = base.neq('validacao', 'PENDENTE');
+    }
+    const builder = decorate(base)
       .order('id', { ascending: true })
       .range(from, from + size - 1);
     const { data, error } = await builder;
@@ -766,6 +770,15 @@ function rowFromEstoquePayload(payload, ids) {
     legacy_entrada_id: ids.legacyEntradaId,
     comunicacao_enviada: Boolean(payload.comunicacao_enviada),
     public_token_entrada: nullIfEmpty(payload.public_token),
+    validacao:
+      String(payload.validacao || '').trim().toUpperCase() === 'PENDENTE'
+        ? 'PENDENTE'
+        : 'VALIDADO',
+    criado_por_nome: nullIfEmpty(payload.criado_por_nome),
+    numero_op: nullIfEmpty(payload.numero_op),
+    production_id: nullIfEmpty(payload.production_id),
+    transbordo_id: nullIfEmpty(payload.transbordo_id),
+    validacao_meta: payload.validacao_meta ?? null,
   };
 }
 
@@ -1273,6 +1286,15 @@ function toMateriaPrima(row) {
     saldo_tanka: row.saldo_tanka ?? 0,
     saldo_baixado: row.saldo_baixado ?? row.expedido ?? 0,
     public_token: row.public_token,
+    validacao: String(row.validacao || '').toUpperCase() === 'PENDENTE' ? 'PENDENTE' : 'VALIDADO',
+    validado_por_id: row.validado_por_id || null,
+    validado_por_nome: row.validado_por_nome || null,
+    validado_em: row.validado_em || null,
+    criado_por_nome: row.criado_por_nome || null,
+    numero_op: row.numero_op || null,
+    production_id: row.production_id || null,
+    transbordo_id: row.transbordo_id || null,
+    validacao_meta: row.validacao_meta ?? null,
   };
 }
 
@@ -1296,6 +1318,7 @@ export function normalizeMateriaPrimaRealtimeRecord(row) {
 
   if (!row.legacy_mp_id_text) return null;
   if (row.origem != null && origemCanon(row.origem) !== 'MATERIA_PRIMA') return null;
+  if (String(row.validacao || '').toUpperCase() === 'PENDENTE') return null;
   return toMateriaPrima(row);
 }
 
@@ -1367,6 +1390,15 @@ function rowFromMp(payload, ids) {
     legacy_mp_id_text: ids.mpId,
     legacy_mp_entry_id: ids.idEntrada,
     created_by_id: nullIfEmpty(payload.created_by_id),
+    validacao:
+      String(payload.validacao || '').trim().toUpperCase() === 'PENDENTE'
+        ? 'PENDENTE'
+        : 'VALIDADO',
+    criado_por_nome: nullIfEmpty(payload.criado_por_nome),
+    numero_op: nullIfEmpty(payload.numero_op),
+    production_id: nullIfEmpty(payload.production_id),
+    transbordo_id: nullIfEmpty(payload.transbordo_id),
+    validacao_meta: payload.validacao_meta ?? null,
   };
 }
 

@@ -503,5 +503,4 @@ export const entities = {
   checklistExpedicaoItens: createEntity('t_checklist_expedicao_itens'),
   checklistExpedicaoConfig: createEntity('t_checklist_expedicao_config'),
   checklistExpedicaoValidadeDestinos: createEntity('t_checklist_expedicao_validade_destinos'),
-  transbordoValidacoes: createEntity('t_transbordo_validacoes'),
 };

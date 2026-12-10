@@ -20,6 +20,10 @@ import { base44 } from "@industrializacao/api/base44Client";
 import { resumoQuantidadeValidacao } from "@transbordo/lib/validacaoTransbordo";
 import { toValidacaoViewModel } from "@industrializacao/lib/validacaoIndustrializacao";
 import {
+  VALIDACAO_MODULO,
+  getValidacaoUnificadaById,
+} from "@shared/services/validacaoUnificada";
+import {
   formatDensidade,
   formatMass,
   formatNum,
@@ -777,10 +781,16 @@ export default function OrdemTransbordoRelatorio() {
           record = await loadQuitacaoRelatorioValidacao(destino, id);
         } else if (destino === "industrializacao") {
           record = toValidacaoViewModel(
-            await base44.entities.IndValidacao.get(id)
+            await getValidacaoUnificadaById({
+              id,
+              modulo: VALIDACAO_MODULO.INDUSTRIALIZACAO,
+            })
           );
         } else {
-          record = await entities.transbordoValidacoes.get(id);
+          record = await getValidacaoUnificadaById({
+            id,
+            modulo: VALIDACAO_MODULO.TRANSBORDO,
+          });
         }
         if (!active) return;
         if (!record) {

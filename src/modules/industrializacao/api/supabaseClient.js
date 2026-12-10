@@ -60,7 +60,6 @@ const entityTableMap = {
   // Pós-058: 1 linha por produto; a tela agrupa por inventario_id.
   // resolvePhysicalTable faz fallback para ind_lista_inventario.
   Inventory: 'inventario',
-  IndValidacao: 'ind_validacoes',
   StockMovement: 'ind_retornos_perdas',
   // Ajuste 01; resolvePhysicalTable faz fallback transitório.
   LabEquipment: '01_cadastro_equipamentoslab',
@@ -223,7 +222,7 @@ const cleanData = (data) => {
 };
 
 /** Tables introduced by later migrations — list/filter must not break core flows if absent. */
-const OPTIONAL_TABLES = new Set(['ind_programacao_demanda', 'ind_validacoes']);
+const OPTIONAL_TABLES = new Set(['ind_programacao_demanda']);
 
 const isMissingTableError = (code, msg) => {
   const m = String(msg || '');

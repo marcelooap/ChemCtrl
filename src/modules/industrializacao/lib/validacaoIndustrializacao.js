@@ -32,6 +32,20 @@ import {
   ORIGEM_INDUSTRIALIZACAO,
   produtoIdentityKey,
 } from "@transbordo/lib/cadastroProdutosCentral";
+import {
+  VALIDACAO_MODULO,
+  VALIDACAO_STATUS,
+  VALIDACAO_TABELA,
+  ORIGEM_OPERACAO,
+  inferDestinoOperacao,
+  resolveDestinoEValidacao,
+  getValidacaoUnificadaById,
+  aprovarRegistroValidacaoAtomico,
+  excluirValidacaoUnificada,
+  presentEstoqueAsValidacao,
+  presentVasilhameAsValidacao,
+  presentExpedicaoAsValidacao,
+} from "@shared/services/validacaoUnificada";
 
 const nullIfEmpty = (v) => (v === "" || v === undefined ? null : v);
 
@@ -401,99 +415,179 @@ export async function criarValidacaoIndustrializacao({
           ""
         : transbordoPayload?.origens?.[0]?.lote || resumo.lote || "";
 
-  const record = {
+  const destinoOperacao = inferDestinoOperacao({
     tipo,
-    status: "pendente",
-    data:
-      header?.data ||
-      granel?.data ||
-      transbordoPayload?.date ||
-      transbordoPayload?.data ||
-      null,
-    cliente_nome:
-      header?.cliente_nome ||
-      granel?.cliente_nome ||
-      transbordoPayload?.client ||
-      transbordoPayload?.cliente_nome ||
-      null,
-    produto_nome:
-      header?.produto_nome ||
-      granel?.produto_nome ||
-      transbordoPayload?.product ||
-      transbordoPayload?.produto_nome ||
-      null,
-    produto_codigo:
-      header?.produto_codigo ||
-      granel?.produto_codigo ||
-      transbordoPayload?.produto_codigo ||
-      null,
-    lote: lote || null,
-    quantidade: resumo.quantidade || 0,
-    unidade_medida: resumo.unidade_medida || null,
+    origemTipo,
+    transbordoPayload,
+    entradaPayload: granel,
+  });
+  const origemOperacao =
+    tipo === "entrada"
+      ? ORIGEM_OPERACAO.RECEBIMENTO_LOGISTICA
+      : ORIGEM_OPERACAO.ORDEM_TRANSBORDO;
+  const { tabela, validacao } = resolveDestinoEValidacao({
+    origemOperacao,
+    destinoOperacao,
+  });
+
+  // 1. Expedição -> grava diretamente em ind_transbordo_ind com validacao = 'PENDENTE'
+  if (tabela === VALIDACAO_TABELA.EXPEDICAO || tipo === "expedicao") {
+    const origins = parseArr(transbordoPayload?.origins);
+    const destinations = parseArr(transbordoPayload?.destinations);
+    const transferRecord = {
+      date:
+        header?.data ||
+        transbordoPayload?.date ||
+        transbordoPayload?.data ||
+        new Date().toISOString().split("T")[0],
+      product:
+        header?.produto_nome ||
+        transbordoPayload?.product ||
+        transbordoPayload?.produto_nome ||
+        "Produto",
+      client:
+        header?.cliente_nome ||
+        transbordoPayload?.client ||
+        transbordoPayload?.cliente_nome ||
+        null,
+      operator: criadoPor?.nome || transbordoPayload?.operator || null,
+      observations:
+        transbordoPayload?.observations || transbordoPayload?.observacao || null,
+      origins,
+      destinations,
+      destination_type: "Expedição",
+      volume: Number(resumo.quantidade) || 0,
+      created_by_id: criadoPor?.id ? String(criadoPor.id) : null,
+      criado_por_nome: criadoPor?.nome || null,
+      validacao,
+    };
+    const created = await base44.entities.Transfer.create(transferRecord);
+    return presentExpedicaoAsValidacao(created);
+  }
+
+  const validacaoMeta = {
+    tipo,
     origem_tipo: origemTipo || null,
-    entrada_payload: tipo === "expedicao" ? null : granel,
-    transbordo_payload: transbordoPayload,
-    criado_por_id: criadoPor?.id ? String(criadoPor.id) : null,
+    data: header?.data || granel?.data || transbordoPayload?.data || null,
+    entrada_payload: granel || null,
+    granel_payload: granel || null,
+    transbordo_payload: transbordoPayload || null,
     criado_por_nome: criadoPor?.nome || null,
   };
-  try {
-    return await base44.entities.IndValidacao.create(record);
-  } catch (error) {
-    // Uma OT transferida de outra fila mantém seu número original.
-    // Se a sequência chegar a esse número, a próxima tentativa usa o seguinte.
-    if (!String(error?.message || "").includes("ind_validacoes_numero_key")) throw error;
-    return base44.entities.IndValidacao.create(record);
+
+  // 2. Destino Tanque / Vasilhame -> grava diretamente em 01_vasilhames (PENDENTE)
+  if (tabela === VALIDACAO_TABELA.VASILHAME) {
+    const destinos = Array.isArray(transbordoPayload?.destinos)
+      ? transbordoPayload.destinos
+      : [];
+    const firstDest = destinos[0] || {};
+    const created = await base44.entities.Container.create({
+      op_number: header?.numero_op || transbordoPayload?.numero_op || null,
+      production_id: header?.production_id || transbordoPayload?.production_id || null,
+      container_number: firstDest.placa || firstDest.tanka_codigo || null,
+      barril_number: firstDest.barril || null,
+      product:
+        header?.produto_nome ||
+        granel?.produto_nome ||
+        transbordoPayload?.produto_nome ||
+        "Produto",
+      produto_codigo:
+        header?.produto_codigo ||
+        granel?.produto_codigo ||
+        transbordoPayload?.produto_codigo ||
+        null,
+      client:
+        header?.cliente_nome ||
+        granel?.cliente_nome ||
+        transbordoPayload?.cliente_nome ||
+        null,
+      lot: lote || null,
+      type: firstDest.tipo_embalagem || "Vasilhame",
+      volume:
+        Number(firstDest.volume_total ?? firstDest.volume ?? resumo.quantidade) || 0,
+      tare: firstDest.tara ?? null,
+      net_weight: firstDest.peso_liquido ?? null,
+      gross_weight: firstDest.peso_bruto ?? null,
+      seals: firstDest.lacres || null,
+      sling: firstDest.eslinga || null,
+      gps: firstDest.gps || null,
+      min_test_date: firstDest.menor_teste || null,
+      observacao: firstDest.observacao || transbordoPayload?.observacoes || null,
+      operator: criadoPor?.nome || null,
+      status: "No Pátio",
+      is_fractional: Boolean(firstDest.fracionado),
+      tipo_origem_cadastro: tipo === "entrada" ? "recebimento" : "transbordo",
+      created_by_id: criadoPor?.id ? String(criadoPor.id) : null,
+      criado_por_nome: criadoPor?.nome || null,
+      validacao,
+      validacao_meta: validacaoMeta,
+    });
+    return presentVasilhameAsValidacao(created);
   }
+
+  // 3. Destino Estoque de produtos -> grava diretamente em 01_estoque_produtos (PENDENTE)
+  const mappedRows = granel ? entradaPayloadToMpRows(granel) : mpRowsFromOperacao(view);
+  const rowsToInsert = (mappedRows.length > 0 ? mappedRows : mpRowsFromOperacao(view)).map(
+    (row) => ({
+      ...row,
+      created_by_id: criadoPor?.id ? String(criadoPor.id) : null,
+      criado_por_nome: criadoPor?.nome || null,
+      numero_op: header?.numero_op || null,
+      production_id: header?.production_id || null,
+      validacao,
+      validacao_meta: validacaoMeta,
+    })
+  );
+
+  const created =
+    rowsToInsert.length === 1
+      ? [await base44.entities.RawMaterialStock.create(rowsToInsert[0])]
+      : await base44.entities.RawMaterialStock.bulkCreate(rowsToInsert);
+
+  const first = created[0];
+  const rowId = first?.estoque_produtos_id || first?.id;
+  if (rowId && chemflowSupabase) {
+    const { data: rawRow } = await chemflowSupabase
+      .from(VALIDACAO_TABELA.ESTOQUE)
+      .select("*")
+      .eq("id", rowId)
+      .maybeSingle();
+    if (rawRow) return presentEstoqueAsValidacao(rawRow);
+  }
+  return presentEstoqueAsValidacao({
+    ...first,
+    id: rowId,
+    origem: "MATERIA_PRIMA",
+    validacao,
+    validacao_meta: validacaoMeta,
+  });
 }
 
 export async function atualizarValidacaoIndustrializacao({
   id,
+  tabela = null,
   entradaPayload,
   transbordoPayload,
   header = null,
 }) {
   if (!id) throw new Error("id obrigatório");
-  const atual = await base44.entities.IndValidacao.get(id);
+  const atual = await getValidacaoUnificadaById({
+    id,
+    tabela,
+    modulo: VALIDACAO_MODULO.INDUSTRIALIZACAO,
+  });
   if (!atual) throw new Error("Validação não encontrada");
-  // Permite ajuste de dados do Resumo/Recebimento também após validado.
-  if (atual.status !== "pendente" && atual.status !== "validado") {
-    throw new Error("Não é possível editar uma validação neste status");
-  }
-  const anterior = parseEntradaPayload(atual.transbordo_payload);
-  const paGranel = isValidacaoPaGranel(atual.tipo, anterior);
-  if (paGranel && atual.transbordo_id) {
-    throw new Error("A operação já foi registrada. Retome a validação para concluir a gravação dos destinos.");
+  if (atual.validacao !== VALIDACAO_STATUS.PENDENTE) {
+    throw new Error("Não é possível editar uma validação já processada");
   }
 
+  const anterior = parseEntradaPayload(atual.transbordo_payload);
   const nextEntrada =
     entradaPayload !== undefined
       ? entradaPayload
       : parseEntradaPayload(atual.entrada_payload);
-  const transbordoEditado =
-    transbordoPayload !== undefined
-      ? transbordoPayload
-      : anterior;
-  const nextTransbordo = paGranel
-    ? { ...transbordoEditado, produto_acabado_industrializacao: true }
-    : transbordoEditado;
-
-  // Expedição validada já gerou o Transfer e baixou os containers.
-  if (
-    atual.status === "validado" &&
-    isExpedicaoValidacao(atual) &&
-    transbordoPayload !== undefined
-  ) {
-    const sameOps = ["origins", "destinations"].every(
-      (k) =>
-        JSON.stringify(parseArr(anterior?.[k])) ===
-        JSON.stringify(parseArr(nextTransbordo?.[k]))
-    );
-    if (!sameOps) {
-      throw new Error(
-        "Origens e destinos de uma Expedição validada não podem ser alterados."
-      );
-    }
-  }
+  const nextTransbordo =
+    transbordoPayload !== undefined ? transbordoPayload : anterior;
 
   const view = toValidacaoViewModel({
     ...atual,
@@ -510,8 +604,11 @@ export async function atualizarValidacaoIndustrializacao({
         resumo.lote ||
         atual.lote);
 
-  return base44.entities.IndValidacao.update(id, {
+  const nowIso = new Date().toISOString();
+  const nextMeta = {
+    ...(atual.validacao_meta || {}),
     entrada_payload: nextEntrada,
+    granel_payload: nextEntrada,
     transbordo_payload: nextTransbordo,
     data:
       header?.data ||
@@ -519,270 +616,200 @@ export async function atualizarValidacaoIndustrializacao({
       nextEntrada?.data ||
       atual.data ||
       null,
-    cliente_nome:
-      header?.cliente_nome ||
-      nextTransbordo?.cliente_nome ||
-      nextEntrada?.cliente_nome ||
-      atual.cliente_nome,
-    produto_nome:
-      nextTransbordo?.produto_nome ||
-      nextEntrada?.produto_nome ||
-      atual.produto_nome,
-    produto_codigo:
-      nextTransbordo?.produto_codigo ||
-      nextEntrada?.produto_codigo ||
-      atual.produto_codigo,
-    lote: lote || atual.lote || null,
-    quantidade:
-      header?.quantidade != null ? header.quantidade : resumo.quantidade || 0,
-    unidade_medida:
-      header?.unidade_medida || resumo.unidade_medida || null,
-  });
+  };
+
+  if (atual._sourceTable === VALIDACAO_TABELA.EXPEDICAO) {
+    const { data, error } = await chemflowSupabase
+      .from(VALIDACAO_TABELA.EXPEDICAO)
+      .update({
+        date: header?.data || nextTransbordo?.date || nextTransbordo?.data || atual.data,
+        client: header?.cliente_nome || nextTransbordo?.client || atual.cliente_nome,
+        product: nextTransbordo?.product || atual.produto_nome,
+        observations: nextTransbordo?.observations || atual.observacao,
+        origins: parseArr(nextTransbordo?.origins),
+        destinations: parseArr(nextTransbordo?.destinations),
+        volume:
+          header?.quantidade != null ? Number(header.quantidade) || 0 : resumo.quantidade || 0,
+        updated_date: nowIso,
+      })
+      .eq("id", atual._recordId)
+      .eq("validacao", VALIDACAO_STATUS.PENDENTE)
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return presentExpedicaoAsValidacao(data);
+  }
+
+  if (atual._sourceTable === VALIDACAO_TABELA.VASILHAME) {
+    const firstDest = Array.isArray(nextTransbordo?.destinos)
+      ? nextTransbordo.destinos[0] || {}
+      : {};
+    const { data, error } = await chemflowSupabase
+      .from(VALIDACAO_TABELA.VASILHAME)
+      .update({
+        cliente_nome:
+          header?.cliente_nome ||
+          nextTransbordo?.cliente_nome ||
+          nextEntrada?.cliente_nome ||
+          atual.cliente_nome,
+        produto_nome:
+          nextTransbordo?.produto_nome ||
+          nextEntrada?.produto_nome ||
+          atual.produto_nome,
+        produto_codigo:
+          nextTransbordo?.produto_codigo ||
+          nextEntrada?.produto_codigo ||
+          atual.produto_codigo,
+        lote: lote || atual.lote || null,
+        volume:
+          header?.quantidade != null
+            ? Number(header.quantidade) || 0
+            : Number(firstDest.volume_total ?? firstDest.volume ?? resumo.quantidade) || 0,
+        placa: firstDest.placa ?? atual.placa ?? null,
+        barril: firstDest.barril ?? atual.barril ?? null,
+        observacao: firstDest.observacao ?? atual.observacao ?? null,
+        validacao_meta: nextMeta,
+        updated_at: nowIso,
+      })
+      .eq("id", atual._recordId)
+      .eq("validacao", VALIDACAO_STATUS.PENDENTE)
+      .select("*")
+      .single();
+    if (error) throw new Error(error.message);
+    return presentVasilhameAsValidacao(data);
+  }
+
+  const nextQty =
+    header?.quantidade != null ? Number(header.quantidade) || 0 : resumo.quantidade || 0;
+  const { data, error } = await chemflowSupabase
+    .from(VALIDACAO_TABELA.ESTOQUE)
+    .update({
+      data:
+        header?.data ||
+        nextTransbordo?.data ||
+        nextEntrada?.data ||
+        atual.data ||
+        null,
+      cliente_nome:
+        header?.cliente_nome ||
+        nextTransbordo?.cliente_nome ||
+        nextEntrada?.cliente_nome ||
+        atual.cliente_nome,
+      produto_nome:
+        nextTransbordo?.produto_nome ||
+        nextEntrada?.produto_nome ||
+        atual.produto_nome,
+      produto_codigo:
+        nextTransbordo?.produto_codigo ||
+        nextEntrada?.produto_codigo ||
+        atual.produto_codigo,
+      lote: lote || atual.lote || null,
+      saldo_inicial: nextQty,
+      qtd_nota: nextQty,
+      saldo_embalado: nextQty,
+      unidade_medida:
+        header?.unidade_medida || resumo.unidade_medida || atual.unidade_medida || "kg",
+      validacao_meta: nextMeta,
+      updated_at: nowIso,
+    })
+    .eq("id", atual._recordId)
+    .eq("validacao", VALIDACAO_STATUS.PENDENTE)
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  return presentEstoqueAsValidacao(data);
 }
 
-export async function excluirValidacaoIndustrializacao(id) {
-  const atual = await base44.entities.IndValidacao.get(id);
+export async function excluirValidacaoIndustrializacao(id, tabela = null) {
+  const atual = await getValidacaoUnificadaById({
+    id,
+    tabela,
+    modulo: VALIDACAO_MODULO.INDUSTRIALIZACAO,
+  });
   if (!atual) return true;
-  if (atual.status !== "pendente") {
+  if (atual.validacao !== VALIDACAO_STATUS.PENDENTE) {
     throw new Error("Apenas validações pendentes podem ser excluídas");
   }
-  if (atual.transbordo_id && isValidacaoPaGranel(atual.tipo, asObject(atual.transbordo_payload))) {
-    throw new Error("A operação já foi registrada. Retome a validação para concluir a gravação dos destinos.");
-  }
-  return base44.entities.IndValidacao.delete(id);
-}
-
-async function efetivarTankagemPa(locked, granelPayload, payload, validadoPor) {
-  const rows = buildVasilhamesTankagemPa(locked, payload, validadoPor?.nome);
-  let transbordoPayload = payload;
-  if (!locked.transbordo_id) {
-    const persisted = await persistOperacaoFromValidacao({
-      tipo: locked.tipo,
-      granelPayload,
-      transbordoPayload: payload,
-    });
-    if (!persisted.transbordoId) throw new Error("A operação não foi registrada.");
-    transbordoPayload = {
-      ...persisted.transbordoPayload,
-      produto_acabado_industrializacao: true,
-    };
-    await base44.entities.IndValidacao.update(locked.id, {
-      entrada_id: persisted.entradaId,
-      transbordo_id: persisted.transbordoId,
-      transbordo_payload: transbordoPayload,
-    });
-  }
-
-  await saveVasilhamesTankagemPa(base44.entities.Container, rows);
-  return base44.entities.IndValidacao.update(locked.id, {
-    status: "validado",
-    transbordo_payload: transbordoPayload,
-    validado_por_id: validadoPor?.id ? String(validadoPor.id) : null,
-    validado_por_nome: validadoPor?.nome || null,
-    validado_em: new Date().toISOString(),
+  return excluirValidacaoUnificada({
+    tabela: atual._sourceTable,
+    id: atual._recordId,
   });
 }
 
-export async function efetivarValidacaoIndustrializacao({ id, validadoPor = null }) {
+/**
+ * Aprova o registro pendente DIRETAMENTE na tabela definitiva
+ * (`01_estoque_produtos`, `01_vasilhames` ou `ind_transbordo_ind`) de forma
+ * atômica, sem criar registros duplicados.
+ */
+export async function efetivarValidacaoIndustrializacao({
+  id,
+  tabela = null,
+  validadoPor = null,
+}) {
   if (!id) throw new Error("id obrigatório");
   if (!chemflowSupabase) throw new Error("Supabase não configurado");
 
-  const { data: locked, error: lockError } = await chemflowSupabase
-    .from("ind_validacoes")
-    .update({ status: "processando" })
-    .eq("id", id)
-    .eq("status", "pendente")
-    .select()
-    .maybeSingle();
-
-  if (lockError) throw new Error(lockError.message);
-  if (!locked) {
-    const atual = await base44.entities.IndValidacao.get(id);
-    if (atual?.status === "validado") {
-      throw new Error("Esta validação já foi processada anteriormente.");
-    }
-    throw new Error("Esta validação está sendo processada por outra sessão.");
+  const atual = await getValidacaoUnificadaById({
+    id,
+    tabela,
+    modulo: VALIDACAO_MODULO.INDUSTRIALIZACAO,
+  });
+  if (!atual) {
+    throw new Error("Registro de validação não encontrado.");
+  }
+  if (atual.validacao === VALIDACAO_STATUS.VALIDADO) {
+    throw new Error("Este registro já foi validado anteriormente.");
   }
 
-  try {
-    const transbordoInformado = asObject(locked.transbordo_payload);
-    const granelOrigem = asObject(locked.entrada_payload);
-
-    // Expedição (Ordem Operacional): materializa Transfer Ind + baixa pátio.
-    // Não passa por ChemFlow t_transbordos nem estoque MP de recebimento.
-    if (locked.tipo === "expedicao" || isExpedicaoValidacao(locked)) {
-      if (!transbordoInformado) {
-        throw new Error("transbordo_payload ausente na validação de Expedição");
-      }
-      const persisted = await persistIndExpedicaoFromValidacao({
-        transbordoPayload: transbordoInformado,
-        validadoPor,
-      });
-      return base44.entities.IndValidacao.update(id, {
-        status: "validado",
-        transbordo_id: persisted?.transferId
-          ? String(persisted.transferId)
-          : null,
-        transbordo_payload: {
-          ...transbordoInformado,
-          origins: persisted?.origins || transbordoInformado.origins,
-          destinations:
-            persisted?.destinations || transbordoInformado.destinations,
-          transfer_number: persisted?.transferNumber || null,
-        },
-        validado_por_id: validadoPor?.id ? String(validadoPor.id) : null,
-        validado_por_nome: validadoPor?.nome || null,
-        validado_em: new Date().toISOString(),
-      });
-    }
-
-    const destinos = Array.isArray(transbordoInformado?.destinos)
-      ? transbordoInformado.destinos
-      : [];
-    if (isValidacaoPaGranel(locked.tipo, transbordoInformado) &&
-      destinos.some((destino) => destino?.tipo_embalagem === "Tankagem")) {
-      return await efetivarTankagemPa(locked, granelOrigem, transbordoInformado, validadoPor);
-    }
-
-    const hasOperacaoDestinos = destinos.length > 0;
-    // Recebimento puro de MP (sem envase). Ordem Ind com destino Tankagem
-    // NÃO pode usar este atalho — senão a Tankagem Ind não recebe volume.
-    const somenteRecebimentoMp =
-      !hasOperacaoDestinos &&
-      (isValidacaoIndEntrada(locked) ||
-        granelOrigem?.origem === "industrializacao" ||
-        !transbordoInformado);
-
-    if (somenteRecebimentoMp) {
-      if (!locked.entrada_payload) {
-        throw new Error("entrada_payload ausente na validação");
-      }
-      const payload = asObject(locked.entrada_payload) || locked.entrada_payload;
-      const mapped = entradaPayloadToMpRows(payload);
-      if (mapped.length === 0) {
-        throw new Error("Nenhum lote para registrar no estoque de MP.");
-      }
-      const { rows: mpRows, createdIds } = await createMpStockRows(
-        mapped,
-        validadoPor
-      );
-      const pesagem = granelPesagemFields(payload);
-      try {
-        await createEntradaFromMpRows(
-          mpRows.map((row) => (pesagem ? { ...row, ...pesagem } : row))
+  // Baixa de origens na aprovação para Expedição (ind_transbordo_ind)
+  if (atual._sourceTable === VALIDACAO_TABELA.EXPEDICAO) {
+    const origins = parseArr(atual.transbordo_payload?.origins);
+    for (const o of origins) {
+      if (!o?.container_id) continue;
+      const live = await base44.entities.Container.get(o.container_id);
+      if (!live) {
+        throw new Error(
+          `Container de origem não encontrado (${o.container_number || o.container_id}).`
         );
-      } catch (syncErr) {
-        const createdSet = new Set(createdIds);
-        await rollbackMpRows(
-          mpRows.filter((row) => row?.id && createdSet.has(row.id))
+      }
+      const physical = Number(live.volume) || 0;
+      const withdrawn = Number(o.volume_used) || 0;
+      if (withdrawn > physical + 0.51) {
+        throw new Error(
+          `Saldo insuficiente no container ${live.container_number || o.container_id}.`
         );
-        throw syncErr;
       }
-      const ids = mpRows.map((r) => r.id).filter(Boolean);
-
-      return base44.entities.IndValidacao.update(id, {
-        status: "validado",
-        estoque_mp_ids: ids,
-        validado_por_id: validadoPor?.id ? String(validadoPor.id) : null,
-        validado_por_nome: validadoPor?.nome || null,
-        validado_em: new Date().toISOString(),
+      const remaining = Math.max(0, physical - withdrawn);
+      await base44.entities.Container.update(o.container_id, {
+        volume: remaining,
+        ...(remaining <= 0.001 ? { status: "Expedido" } : {}),
       });
     }
-
-    const granel = asObject(locked.entrada_payload) || locked.entrada_payload;
-    const transbordoPayload =
-      asObject(locked.transbordo_payload) || locked.transbordo_payload;
-    const densMp =
-      granel?.densidade ||
-      transbordoPayload?.densidade ||
-      locked.densidade ||
-      0;
-    // Preserva tankas/volumes do envase no estoque MP (edição).
-    const mpPayloads = applyTankEntriesToMpRows(
-      mpRowsFromOperacao(locked),
-      transbordoPayload,
-      densMp
-    );
-    const { rows: mpRows, createdIds } = await createMpStockRows(
-      mpPayloads,
-      validadoPor
-    );
-    const newMpIds = mpRows.map((r) => r.id).filter(Boolean);
-    const createdNowIds = new Set(createdIds);
-
-    let persisted = null;
-    try {
-      const pesagem = granelPesagemFields(granel);
-      persisted = await persistOperacaoFromValidacao({
-        tipo: locked.tipo,
-        granelPayload: granel
-          ? { ...granel, origem: "industrializacao" }
-          : null,
-        transbordoPayload,
-        existingMpRows: mpRows,
-      });
-      // Estoque unificado: MP já é a entrada — não cria espelho nem relinka.
-      // createEntradaFromMpRows ainda espelha a pesagem granel no recebimento.
-      const mpComPesagem = pesagem
-        ? mpRows.map((row) => ({ ...row, ...pesagem }))
-        : mpRows;
-      if (persisted?.entradaId) {
-        await linkExistingEntradaToMp(persisted.entradaId, mpComPesagem);
-      }
-      await createEntradaFromMpRows(mpComPesagem, {
-        entradaIdHint: persisted?.entradaId || null,
-      });
-
-      // Atualiza Containers Ind — soma se mesmo produto; substitui se produto diferente.
-      await applyTankagemDestinosToIndContainers(
-        persisted?.transbordoPayload || transbordoPayload,
-        {
-          clienteNome: locked.cliente_nome || granel?.cliente_nome || "",
-          produtoNome: locked.produto_nome || granel?.produto_nome || "",
-          densidade: densMp,
-          lote:
-            locked.lote ||
-            lotesLabelFromOrigens(
-              (persisted?.transbordoPayload || transbordoPayload)?.origens
-            ) ||
-            "",
-          operatorName: validadoPor?.nome || "",
-          excludeStockIds: newMpIds,
-        }
-      );
-
-      return base44.entities.IndValidacao.update(id, {
-        status: "validado",
-        estoque_mp_ids: mpRows.map((r) => r.id).filter(Boolean),
-        entrada_id: persisted?.entradaId ? String(persisted.entradaId) : null,
-        transbordo_id: persisted?.transbordoId
-          ? String(persisted.transbordoId)
-          : null,
-        transbordo_payload: isValidacaoPaGranel(locked.tipo, transbordoPayload)
-          ? { ...persisted?.transbordoPayload, produto_acabado_industrializacao: true }
-          : persisted?.transbordoPayload || transbordoPayload,
-        validado_por_id: validadoPor?.id ? String(validadoPor.id) : null,
-        validado_por_nome: validadoPor?.nome || null,
-        validado_em: new Date().toISOString(),
-      });
-    } catch (syncErr) {
-      await rollbackMpRows(
-        mpRows.filter((row) => row?.id && createdNowIds.has(row.id))
-      );
-      throw syncErr;
-    }
-  } catch (err) {
-    try {
-      await chemflowSupabase
-        .from("ind_validacoes")
-        .update({ status: "pendente" })
-        .eq("id", id)
-        .eq("status", "processando");
-    } catch (rollbackErr) {
-      console.error("[validacaoIndustrializacao] rollback:", rollbackErr);
-    }
-    throw err;
   }
+
+  const result = await aprovarRegistroValidacaoAtomico({
+    tabela: atual._sourceTable,
+    id: atual._recordId,
+    modulo: VALIDACAO_MODULO.INDUSTRIALIZACAO,
+    validadoPor,
+  });
+
+  const refreshed = await getValidacaoUnificadaById({
+    id: atual._recordId,
+    tabela: atual._sourceTable,
+    modulo: VALIDACAO_MODULO.INDUSTRIALIZACAO,
+  });
+
+  return (
+    refreshed || {
+      ...atual,
+      validacao: VALIDACAO_STATUS.VALIDADO,
+      status: "validado",
+      validado_por_id: result.validado_por_id,
+      validado_por_nome: result.validado_por_nome,
+      validado_em: result.validado_em,
+    }
+  );
 }
 
 export { nullIfEmpty };

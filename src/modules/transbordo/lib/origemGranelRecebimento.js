@@ -76,7 +76,7 @@ async function loadEntradaFromEstoqueId(estoqueId, estoqueList = []) {
 
 async function loadEntradaFromValidacao(transbordoId) {
   if (!transbordoId) return null;
-  const rows = await entities.transbordoValidacoes
+  const rows = await entities.estoque
     .filter({ transbordo_id: transbordoId })
     .catch(() => []);
   const entradaId = rows?.[0]?.entrada_id || null;

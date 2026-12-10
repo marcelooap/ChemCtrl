@@ -297,74 +297,16 @@ function pickSyncFields(payload) {
 }
 
 /**
- * Validada, a Expedição vira um Transfer Ind — que passa a ser a fonte da
- * verdade (pode ser editado em Industrialização → Transbordo). Espelha o
- * Transfer no payload da validação. Retorna a validação atualizada ou null
- * se já estava em dia.
+ * Na arquitetura unificada, Expedições vivem diretamente em `ind_transbordo_ind`
+ * (sem espelho em `ind_validacoes`). Mantido como no-op compatível.
  */
-export async function syncIndValidacaoExpedicaoFromTransfer(validacao, transfer) {
-  if (!validacao?.id || !transfer) return null;
-  const payload = asObject(validacao.transbordo_payload) || {};
-  const origins = parseArr(transfer.origins);
-  const destinations = parseArr(transfer.destinations);
-  const date = transfer.date || payload.date || payload.data || null;
-  const client = transfer.client || payload.client || payload.cliente_nome || "";
-  const observations =
-    transfer.observations ?? payload.observations ?? payload.observacao ?? "";
-
-  const nextPayload = {
-    ...payload,
-    origins,
-    destinations,
-    ...buildExpedicaoEspelhos({
-      origins,
-      destinations,
-      productName: transfer.product || payload.product || "",
-    }),
-    date,
-    data: date,
-    client,
-    cliente_nome: client,
-    observations,
-    observacao: observations,
-    transfer_number: transfer.transfer_number || payload.transfer_number || null,
-  };
-
-  if (
-    JSON.stringify(pickSyncFields(payload)) ===
-    JSON.stringify(pickSyncFields(nextPayload))
-  ) {
-    return null;
-  }
-
-  // Lote do cabeçalho só acompanha a 1ª origem se ainda for o valor derivado dela.
-  const lotePrev = parseArr(payload.origins)[0]?.lot || "";
-  const loteDerivado = !validacao.lote || validacao.lote === lotePrev;
-
-  return base44.entities.IndValidacao.update(validacao.id, {
-    transbordo_payload: nextPayload,
-    data: date || validacao.data || null,
-    cliente_nome: client || validacao.cliente_nome || null,
-    ...(loteDerivado && origins[0]?.lot ? { lote: origins[0].lot } : {}),
-    quantidade:
-      resumoQuantidadeExpedicao(nextPayload).quantidade || validacao.quantidade,
-    unidade_medida: "L",
-  });
+export async function syncIndValidacaoExpedicaoFromTransfer() {
+  return null;
 }
 
-/** Sincroniza as validações de Expedição vinculadas a um Transfer Ind. */
-export async function syncIndValidacoesFromTransfer(transfer) {
-  if (!transfer?.id) return [];
-  const vinculadas = await base44.entities.IndValidacao.filter({
-    transbordo_id: String(transfer.id),
-  });
-  const updated = [];
-  for (const v of vinculadas || []) {
-    if (v.status !== "validado" || !isExpedicaoValidacao(v)) continue;
-    const u = await syncIndValidacaoExpedicaoFromTransfer(v, transfer);
-    if (u) updated.push(u);
-  }
-  return updated;
+/** Mantido como no-op compatível (sem tabela `ind_validacoes`). */
+export async function syncIndValidacoesFromTransfer() {
+  return [];
 }
 
 /**

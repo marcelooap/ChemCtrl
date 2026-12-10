@@ -524,7 +524,9 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       gps: payload.gps || null,
       min_test_date: payload.min_test_date || null,
       operator: operatorName,
+      criado_por_nome: operatorName || null,
       status: 'No Pátio',
+      validacao: 'PENDENTE',
       original_package_qty: isUnitPackagingType(payload.type)
         ? parsePackageQty(payload.package_qty) || suggestPackageQty(payload.type, volume)
         : null,

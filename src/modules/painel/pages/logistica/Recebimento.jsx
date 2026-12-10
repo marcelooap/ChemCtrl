@@ -26,6 +26,10 @@ import {
   resumoQuantidadeValidacaoInd,
 } from "@industrializacao/lib/validacaoIndustrializacao";
 import {
+  VALIDACAO_MODULO,
+  listValidacoesUnificadas,
+} from "@shared/services/validacaoUnificada";
+import {
   applyTipoRecebimento,
   buildEntradaPayload,
   todayISO,
@@ -108,8 +112,8 @@ export default function LogisticaRecebimento() {
         entities.vasilhames.list(),
         base44.entities.Recipe.list("-created_date", 2000),
         base44.entities.RawMaterialStock.list("-created_date", 2000),
-        entities.transbordoValidacoes.list("-created_at").catch(() => []),
-        base44.entities.IndValidacao.list("-created_date", 500).catch(() => []),
+        listValidacoesUnificadas({ modulo: VALIDACAO_MODULO.TRANSBORDO, onlyPending: true }).catch(() => []),
+        listValidacoesUnificadas({ modulo: VALIDACAO_MODULO.INDUSTRIALIZACAO, onlyPending: true }).catch(() => []),
       ]);
       setClientesTb(cliens || []);
       setProdutosTb(filterProdutosArmazenagem(prods || []));

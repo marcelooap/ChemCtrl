@@ -41,6 +41,10 @@ import {
   toValidacaoViewModel,
 } from "@industrializacao/lib/validacaoIndustrializacao";
 import {
+  VALIDACAO_MODULO,
+  listValidacoesUnificadas,
+} from "@shared/services/validacaoUnificada";
+import {
   isExpedicaoValidacao,
   syncIndValidacaoExpedicaoFromTransfer,
 } from "@industrializacao/lib/persistIndExpedicaoFromValidacao";
@@ -170,8 +174,11 @@ export default function ValidacaoIndustrializacao() {
         conts,
         recipeRows,
       ] = await Promise.all([
-        base44.entities.IndValidacao.list("-created_date"),
-        entities.transbordoValidacoes.list("-created_at").catch(() => []),
+        listValidacoesUnificadas({ modulo: VALIDACAO_MODULO.INDUSTRIALIZACAO }),
+        listValidacoesUnificadas({
+          modulo: VALIDACAO_MODULO.TRANSBORDO,
+          onlyPending: true,
+        }).catch(() => []),
         entities.clientes.list(),
         listProdutos({ modulo: "INDUSTRIALIZACAO" }),
         listProdutos({ origem: ORIGEM_ARMAZENAGEM }),
@@ -463,7 +470,8 @@ export default function ValidacaoIndustrializacao() {
     if (!deleteId) return;
     setDeleting(true);
     try {
-      await excluirValidacaoIndustrializacao(deleteId);
+      const target = validacoes.find((v) => String(v.id) === String(deleteId));
+      await excluirValidacaoIndustrializacao(deleteId, target?._sourceTable || null);
       await loadData({ silent: true });
       toast({ title: t("industrializacao.validacao.deleteSuccessTitle") });
     } catch (err) {
@@ -482,8 +490,10 @@ export default function ValidacaoIndustrializacao() {
     if (!validarId) return;
     setValidating(true);
     try {
+      const target = validacoes.find((v) => String(v.id) === String(validarId));
       await efetivarValidacaoIndustrializacao({
         id: validarId,
+        tabela: target?._sourceTable || null,
         validadoPor: user
           ? { id: user.id, nome: user.nome || user.email || null }
           : null,

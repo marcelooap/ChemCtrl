@@ -11,9 +11,11 @@ describe('PAINEL_RT sources', () => {
     );
   });
 
-  it('cobre OT e estoque com fontes Ind + ChemFlow', () => {
-    assert.ok(PAINEL_RT.ordemTransbordo.tables.includes('t_transbordo_validacoes'));
-    assert.ok(PAINEL_RT.ordemTransbordo.entities.includes('IndValidacao'));
+  it('cobre OT e estoque com fontes Ind + ChemFlow (tabelas centrais 01_*)', () => {
+    assert.ok(PAINEL_RT.ordemTransbordo.tables.includes('01_estoque_produtos'));
+    assert.ok(PAINEL_RT.ordemTransbordo.tables.includes('01_vasilhames'));
+    assert.ok(!PAINEL_RT.ordemTransbordo.tables.includes('t_transbordo_validacoes'));
+    assert.ok(!PAINEL_RT.ordemTransbordo.entities.includes('IndValidacao'));
     assert.ok(PAINEL_RT.estoqueOperacional.tables.includes('t_material_reservas'));
     assert.ok(PAINEL_RT.estoqueOperacional.entities.includes('Container'));
   });

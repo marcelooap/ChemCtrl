@@ -118,6 +118,7 @@ async function fetchAllPages({
   column = 'created_at',
   ascending = false,
   applyFilters,
+  includePending = false,
   limit,
   offset = 0,
   signal,
@@ -139,6 +140,9 @@ async function fetchAllPages({
       .order(column, { ascending });
     if (origem) {
       builder = builder.eq('origem', origem);
+    }
+    if (!includePending) {
+      builder = builder.neq('validacao', 'PENDENTE');
     }
     if (column !== 'id') {
       builder = builder.order('id', { ascending });
@@ -212,6 +216,9 @@ export function createTransbordoVasilhamesEntity() {
         .select(select, count ? { count: 'exact' } : undefined)
         .eq('origem', ORIGEM)
         .order(column, { ascending });
+      if (!filters?.validacao) {
+        builder = builder.neq('validacao', 'PENDENTE');
+      }
       if (column !== 'id') builder = builder.order('id', { ascending });
       if (filters && typeof filters === 'object') {
         for (const [rawKey, value] of Object.entries(filters)) {
@@ -278,6 +285,7 @@ export function createTransbordoVasilhamesEntity() {
         select: options.select || VASILHAMES_SELECT_ALL,
         column,
         ascending,
+        includePending: Boolean(options.includePending || query?.validacao),
         applyFilters: (b) => applyQueryFilters(b, query, mapTransbordoFilterKey),
         limit: options.limit,
         offset: options.offset,
@@ -413,6 +421,9 @@ export function createIndContainerEntity() {
         .select(VASILHAMES_SELECT_ALL, count ? { count: 'exact' } : undefined)
         .eq('origem', ORIGEM)
         .order(column, { ascending });
+      if (!filters?.validacao) {
+        builder = builder.neq('validacao', 'PENDENTE');
+      }
       if (column !== 'id') builder = builder.order('id', { ascending });
       builder = applyQueryFilters(builder, filters, mapIndFilterKey);
       const { data, error, count: total } = await builder.range(from, to);
@@ -433,6 +444,7 @@ export function createIndContainerEntity() {
         select: VASILHAMES_SELECT_ALL,
         column,
         ascending,
+        includePending: Boolean(queryObj?.validacao),
         applyFilters: (b) => applyQueryFilters(b, queryObj, mapIndFilterKey),
         limit: Number.isFinite(limit) && limit > 0 ? limit : 1000,
         context: 'ind.Container.filter',

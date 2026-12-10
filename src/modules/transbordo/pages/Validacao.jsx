@@ -40,6 +40,10 @@ import {
   filterValidacoesTransbordo,
   resumoQuantidadeValidacao,
 } from "@transbordo/lib/validacaoTransbordo";
+import {
+  VALIDACAO_MODULO,
+  listValidacoesUnificadas,
+} from "@shared/services/validacaoUnificada";
 import { healValidacoesLotes } from "@transbordo/lib/cascadeEntradaUpdate";
 import { formatNum } from "@transbordo/lib/format";
 import { useValidacaoNovas } from "@transbordo/context/ValidacaoNovasContext";
@@ -204,7 +208,7 @@ export default function Validacao() {
         "@transbordo/services/transbordoWorkspace"
       );
       const [vals, cliens, prods, prodsInd, isos, workspace] = await Promise.all([
-        entities.transbordoValidacoes.list("-created_at"),
+        listValidacoesUnificadas({ modulo: VALIDACAO_MODULO.TRANSBORDO }),
         entities.clientes.list("nome", { select: "id,nome,created_at" }),
         listProdutos({ modulo: "ARMAZENAGEM" }),
         listProdutos({ origem: ORIGEM_INDUSTRIALIZACAO }),
@@ -235,7 +239,9 @@ export default function Validacao() {
             validacoes: valsInitial,
           });
           if (heal?.validacoes > 0) {
-            const refreshed = await entities.transbordoValidacoes.list("-created_at");
+            const refreshed = await listValidacoesUnificadas({
+              modulo: VALIDACAO_MODULO.TRANSBORDO,
+            });
             if (refreshed) {
               setValidacoes(
                 filterValidacoesTransbordo(refreshed, {
@@ -484,7 +490,8 @@ export default function Validacao() {
     if (!deleteId) return;
     setDeleting(true);
     try {
-      await excluirValidacao(deleteId);
+      const target = validacoes.find((v) => String(v.id) === String(deleteId));
+      await excluirValidacao(deleteId, target?._sourceTable || null);
       await loadData({ silent: true });
       toast({
         title: t("transbordo.validacao.deleteSuccessTitle"),
@@ -506,8 +513,10 @@ export default function Validacao() {
     if (!validarId) return;
     setValidating(true);
     try {
+      const target = validacoes.find((v) => String(v.id) === String(validarId));
       await efetivarValidacao({
         id: validarId,
+        tabela: target?._sourceTable || null,
         validadoPor: user
           ? { id: user.id, nome: user.nome || user.email || null }
           : null,

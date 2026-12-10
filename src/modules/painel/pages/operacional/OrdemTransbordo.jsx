@@ -25,6 +25,10 @@ import {
   atualizarValidacaoIndustrializacao,
   criarValidacaoIndustrializacao,
 } from "@industrializacao/lib/validacaoIndustrializacao";
+import {
+  VALIDACAO_MODULO,
+  listValidacoesUnificadas,
+} from "@shared/services/validacaoUnificada";
 import { isProdutoAcabadoDaOrdem } from "@industrializacao/lib/paValidacaoOrdem";
 import {
   emptyDest,
@@ -376,10 +380,10 @@ export default function OrdemTransbordo() {
         entities.estoque.list(),
         listTankas(),
         entities.vasilhames.list(),
-        entities.transbordoValidacoes.list("-created_at"),
+        listValidacoesUnificadas({ modulo: VALIDACAO_MODULO.TRANSBORDO, onlyPending: true }).catch(() => []),
         base44.entities.Recipe.list("-created_date", 2000),
         base44.entities.RawMaterialStock.list("-created_date", 2000),
-        base44.entities.IndValidacao.list("-created_date", 500).catch(() => []),
+        listValidacoesUnificadas({ modulo: VALIDACAO_MODULO.INDUSTRIALIZACAO, onlyPending: true }).catch(() => []),
         base44.entities.Container.list("-created_date", 500).catch(() => []),
       ]);
       setTransbordos(trans || []);
