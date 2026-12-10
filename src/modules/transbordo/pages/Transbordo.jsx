@@ -565,6 +565,9 @@ export default function Transbordo() {
   ]);
 
   const filtered = useMemo(() => transbordos.filter((t) => {
+    if (String(t?.origem_modulo || "TRANSBORDO").toUpperCase() !== "TRANSBORDO") {
+      return false;
+    }
     const q = debouncedSearch.toLowerCase().trim();
     const matchSearch =
       !q ||

@@ -9,6 +9,8 @@
 -- 2) Ressincroniza public."01_transbordos" (origem_modulo = 'TRANSBORDO') com
 --    public.t_transbordos: atualiza registros editados em produção após a
 --    migração e insere registros novos. Reexecutável (use no dia da virada).
+--    Se um código da produção já estiver em uso por registro criado direto em
+--    01_transbordos, o da produção mantém o código e o outro é renumerado.
 --
 -- NÃO altera t_transbordos nem ind_transbordo_ind. NÃO exclui nada.
 -- Pré-requisito: 087a (e 087d) aplicados. Depois rode novamente o 087c.
@@ -179,27 +181,60 @@ SELECT
   ) AS updated_at
 FROM public.t_transbordos t;
 
--- Um registro legado novo não pode reutilizar um código já usado em 01_transbordos
+CREATE TEMP TABLE IF NOT EXISTS _tmp_resync_result (acao text, qtd integer);
+TRUNCATE _tmp_resync_result;
+
+-- ---------------------------------------------------------------------------
+-- 4. Conflito de código: o registro da produção (legado) mantém o código e o
+--    registro criado direto em 01_transbordos recebe o próximo T### livre.
+-- ---------------------------------------------------------------------------
 DO $$
 DECLARE
-  v_conflitos text;
+  v_max_t integer;
+  r       record;
+  v_novo  text;
+  v_qtd   integer := 0;
 BEGIN
-  SELECT string_agg(l.codigo_transbordo, ', ')
-    INTO v_conflitos
-    FROM _tmp_tb_legado l
-    JOIN public."01_transbordos" n ON n.codigo_transbordo = l.codigo_transbordo
-   WHERE n.id <> l.id;
+  SELECT COALESCE(MAX((regexp_match(upper(c), '^T([0-9]+)$'))[1]::integer), 0)
+    INTO v_max_t
+    FROM (
+      SELECT codigo_transbordo AS c FROM public."01_transbordos"
+      UNION ALL
+      SELECT codigo_transbordo FROM _tmp_tb_legado
+    ) codigos
+   WHERE c ~* '^T[0-9]+$';
 
-  IF v_conflitos IS NOT NULL THEN
-    RAISE EXCEPTION '087e: códigos legados já usados por outro registro em 01_transbordos: %', v_conflitos;
+  IF v_max_t > 0 AND v_max_t > (SELECT last_value FROM public.seq_01_transbordos_codigo) THEN
+    PERFORM setval('public.seq_01_transbordos_codigo', v_max_t, true);
   END IF;
+
+  FOR r IN
+    SELECT n.id, n.codigo_transbordo
+      FROM public."01_transbordos" n
+      JOIN _tmp_tb_legado l ON l.codigo_transbordo = n.codigo_transbordo AND l.id <> n.id
+     WHERE NOT EXISTS (SELECT 1 FROM _tmp_tb_legado x WHERE x.id = n.id)
+     ORDER BY n.created_at
+  LOOP
+    v_novo := public.allocate_transbordo_codigo();
+
+    UPDATE public."01_transbordos" SET codigo_transbordo = v_novo WHERE id = r.id;
+
+    UPDATE public."01_vasilhames"
+       SET numero_op = v_novo
+     WHERE transbordo_id::text = r.id::text
+       AND numero_op = r.codigo_transbordo;
+
+    RAISE NOTICE '087e: % (criado no sistema novo) renumerado para %', r.codigo_transbordo, v_novo;
+    INSERT INTO _tmp_resync_result VALUES ('renumerado ' || r.codigo_transbordo || ' -> ' || v_novo, 1);
+    v_qtd := v_qtd + 1;
+  END LOOP;
+
+  INSERT INTO _tmp_resync_result VALUES ('renumerados', v_qtd);
 END $$;
 
 -- ---------------------------------------------------------------------------
--- 4. Atualiza registros alterados e insere registros novos
+-- 5. Atualiza registros alterados e insere registros novos
 -- ---------------------------------------------------------------------------
-CREATE TEMP TABLE IF NOT EXISTS _tmp_resync_result (acao text, qtd integer);
-TRUNCATE _tmp_resync_result;
 
 WITH upd AS (
   UPDATE public."01_transbordos" n
@@ -275,7 +310,7 @@ BEGIN
 END $$;
 
 -- ---------------------------------------------------------------------------
--- 5. Conferência antes do COMMIT (aborta tudo se não bater)
+-- 6. Conferência antes do COMMIT (aborta tudo se não bater)
 -- ---------------------------------------------------------------------------
 DO $$
 DECLARE

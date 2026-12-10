@@ -244,7 +244,7 @@ export function buildEstoqueEmbaladoFromDestino({
 export async function deleteEstoqueDoTransbordo(transbordoId) {
   if (!transbordoId) return;
   await entities.estoque.deleteMany({
-    grupo_entrada: estoqueGrupoDoTransbordo(transbordoId),
+    transbordo_id: transbordoId,
   });
 }
 

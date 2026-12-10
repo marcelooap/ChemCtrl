@@ -1231,6 +1231,36 @@ export async function efetivarValidacao({ id, tabela = null, validadoPor = null 
     validadoPor,
   });
 
+  // Quando a validação em 01_vasilhames representa uma operação completa
+  // (`granel_transbordo` ou `transbordo`) ainda sem transbordo efetivado,
+  // cria a entrada em 01_estoque_produtos (se granel_transbordo) e o transbordo em 01_transbordos.
+  if (
+    atual._sourceTable === VALIDACAO_TABELA.VASILHAME &&
+    (atual.tipo === "granel_transbordo" || atual.tipo === "transbordo") &&
+    !atual.transbordo_id &&
+    atual.transbordo_payload
+  ) {
+    const opResult = await persistOperacaoFromValidacao({
+      tipo: atual.tipo,
+      granelPayload: atual.granel_payload,
+      transbordoPayload: atual.transbordo_payload,
+    });
+
+    const nextMeta = {
+      ...(atual.validacao_meta || {}),
+      entrada_id: opResult.entradaId || null,
+      transbordo_id: opResult.transbordoId || null,
+    };
+
+    await chemflowSupabase
+      .from(VALIDACAO_TABELA.VASILHAME)
+      .update({
+        transbordo_id: opResult.transbordoId || null,
+        validacao_meta: nextMeta,
+      })
+      .eq("id", atual._recordId);
+  }
+
   const refreshed = await getValidacaoUnificadaById({
     id: atual._recordId,
     tabela: atual._sourceTable,

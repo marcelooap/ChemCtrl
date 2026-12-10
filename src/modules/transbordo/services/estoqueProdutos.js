@@ -821,9 +821,6 @@ function headerPatch(payload) {
   if (Object.prototype.hasOwnProperty.call(payload, 'fornecedor')) {
     patch.fornecedor = nullIfEmpty(payload.fornecedor);
   }
-  if (Object.prototype.hasOwnProperty.call(payload, 'grupo_entrada')) {
-    patch.grupo_entrada = nullIfEmpty(payload.grupo_entrada);
-  }
   const origem = origemCanon(payload.origem);
   if (origem && Object.prototype.hasOwnProperty.call(payload, 'origem')) patch.origem = origem;
   return patch;
@@ -852,7 +849,11 @@ function applyEstoqueFilter(builder, query) {
     if (key === 'id') next = next.eq('legacy_estoque_id', value);
     else if (key === 'entrada_id') next = next.eq('legacy_entrada_id', value);
     else if (key === 'entrada_codigo') next = next.eq('id_entrada', value);
-    else if (key === 'origem') {
+    else if (key === 'grupo_entrada') {
+      const str = String(value || '');
+      if (str.startsWith('TB:')) next = next.eq('transbordo_id', str.slice(3));
+      else next = next.eq('id_entrada', str);
+    } else if (key === 'origem') {
       if (!byEntrada) continue;
       const origem = origemCanon(value);
       if (origem) next = next.eq('origem', origem);

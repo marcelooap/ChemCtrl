@@ -230,7 +230,7 @@ export default function OrdemTransbordoEnvaseModal({
   indContainers = [],
   /** Estoque MP Ind com tank_storage — fallback de volume ocupado. */
   indStock = [],
-  /** Observação da operação (Nova ordem) — gravada em t_transbordos.observacoes. */
+  /** Observação da operação (Nova ordem) — gravada em 01_transbordos.observacoes. */
   observacoes = "",
   lote = "",
   quantidade = 0,

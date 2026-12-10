@@ -196,7 +196,12 @@ WITH checks AS (
            WHERE pubname = 'supabase_realtime' AND schemaname = 'public'
              AND tablename IN ('01_transbordos', '01_expedicao'))::text
   UNION ALL
-  SELECT 14, 'Próximo código de transbordo', 'T635',
+  SELECT 14, 'Próximo código de transbordo (maior T### + 1)',
+         'T' || lpad((
+           SELECT COALESCE(MAX((regexp_match(upper(codigo_transbordo), '^T([0-9]+)$'))[1]::integer), 0) + 1
+             FROM public."01_transbordos"
+            WHERE codigo_transbordo ~* '^T[0-9]+$'
+         )::text, 3, '0'),
          'T' || lpad((
            CASE WHEN (SELECT is_called FROM public.seq_01_transbordos_codigo)
                 THEN (SELECT last_value FROM public.seq_01_transbordos_codigo) + 1
