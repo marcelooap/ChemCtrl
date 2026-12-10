@@ -59,10 +59,12 @@
 
 .a4-header__title {
   margin: 0;
-  font-size: 19pt;
+  font-size: 15.5pt;
   font-weight: 700;
+  line-height: 1.15;
   color: #1c355b;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
 }
 
 .a4-header__meta {

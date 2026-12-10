@@ -1224,9 +1224,14 @@ export default function OrdemTransbordoRelatorio() {
   const operacaoLabel = t(
     OPERACAO_LABEL_KEY[operacao] || OPERACAO_LABEL_KEY[OPERACAO.CONVENCIONAL]
   );
-  const reportTitle = `${t(
-    "painel.operacional.ordemTransbordo.relatorio.title"
-  )} — ${operacaoLabel}`;
+  const rawNumero = String(validacao?.numero ?? "").trim();
+  const numeroLabel = /^\d+$/.test(rawNumero)
+    ? rawNumero.padStart(2, "0")
+    : rawNumero;
+  const reportTitleBase = numeroLabel
+    ? `${t("painel.operacional.ordemTransbordo.relatorio.title")} Nº ${numeroLabel}`
+    : t("painel.operacional.ordemTransbordo.relatorio.title");
+  const reportTitle = `${reportTitleBase} — ${operacaoLabel}`;
 
   return (
     <A4Viewer

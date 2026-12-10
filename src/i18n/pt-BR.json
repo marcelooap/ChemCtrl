@@ -352,7 +352,7 @@
       "empty": "Nenhuma validação encontrada.",
       "viewTitle": "Validação #{{numero}}",
       "table": {
-        "id": "ID",
+        "id": "Reg.",
         "data": "Data",
         "operador": "Operador",
         "origem": "Origem",
@@ -457,7 +457,7 @@
       "searchPlaceholder": "Buscar por ID, produto, cliente ou lote...",
       "empty": "Nenhuma validação encontrada.",
       "table": {
-        "id": "ID",
+        "id": "Reg.",
         "operador": "Operador",
         "produto": "Produto",
         "cliente": "Cliente",
@@ -3994,6 +3994,7 @@
     "subtitle": "{{count}} receita(s) · {{lines}} linha(s) de MP",
     "simulateVolume": "Simular Volume",
     "newRecipe": "Nova Receita",
+    "exportExcel": "Exportar Excel",
     "editRecipe": "Editar Receita · {{product}}",
     "searchPlaceholder": "Buscar por produto, cliente, código ou MP...",
     "table": {
@@ -4005,6 +4006,7 @@
       "priceWithoutTax": "Preço sem Imposto (R$)",
       "revision": "Revisão",
       "revisionDate": "Dt. Revisão",
+      "density": "Densidade PA",
       "mpCount": "Qtd. MP",
       "mpCode": "Código MP",
       "mpName": "Matéria prima",
@@ -4100,6 +4102,7 @@
     },
     "messages": {
       "productRequired": "Informe o nome do produto",
+      "noItemsExport": "Nenhuma receita para exportar",
       "duplicateMpCode": "Código de MP duplicado: {{code}}",
       "duplicateMpDesc": "Não é permitido cadastrar matérias primas com o mesmo código.",
       "mpOrganRequired": "Selecione o órgão regulamentador da MP controlada {{mp}}",

@@ -13,6 +13,7 @@ import {
   presentEstoqueAsValidacao,
   presentVasilhameAsValidacao,
   presentExpedicaoAsValidacao,
+  omitEstoqueMaterializadoPorTransbordo,
 } from './validacaoUnificadaRules.js';
 import {
   toDbTransbordoPayload,
@@ -200,5 +201,46 @@ describe('Validação Unificada — Matriz Obrigatória e Regras de Negócio', (
     assert.ok(rtApproved);
     assert.equal(rtApproved.new.validacao, 'VALIDADO');
     assert.equal(rtApproved.new.status, 'No Pátio');
+  });
+
+  it('esconde a entrada de granel que já está na validação do tanque', () => {
+    const entradaId = 'a0cd3cef-1ccf-4c93-901b-c9bac93a98a5';
+    const estoque = presentEstoqueAsValidacao({
+      id: 1025,
+      id_entrada: 'E814',
+      legacy_entrada_id: entradaId,
+      origem: 'ARMAZENAGEM',
+      produto_nome: 'REPCLEAN',
+      lote: 'OF-1538-26',
+      saldo_inicial: 15000,
+      validacao: 'VALIDADO',
+      validado_em: '2026-12-10T20:04:45.93584+00:00',
+    });
+    const tanque = presentVasilhameAsValidacao({
+      id: '9d58cdff-47b6-40d6-bf1f-91dca4385104',
+      id_registro: 1963,
+      origem: 'TRANSBORDO',
+      produto_nome: 'REPCLEAN',
+      lote: 'OF-1538-26',
+      volume: 15000,
+      validacao: 'VALIDADO',
+      validacao_meta: {
+        tipo: 'granel_transbordo',
+        entrada_id: entradaId,
+        transbordo_payload: { volume_total: 15000 },
+      },
+    });
+    const outra = presentEstoqueAsValidacao({
+      id: 1965,
+      id_entrada: 'E1965',
+      origem: 'ARMAZENAGEM',
+      produto_nome: 'PROSOL',
+      lote: '3751277',
+      saldo_inicial: 4500,
+      validacao: 'PENDENTE',
+    });
+
+    const visiveis = omitEstoqueMaterializadoPorTransbordo([estoque, tanque, outra]);
+    assert.deepEqual(visiveis.map((row) => row.numero), [1963, 1965]);
   });
 });

@@ -9,7 +9,7 @@ import {
   salvarRevisaoReceita,
   parseRawMaterialsField,
 } from '@industrializacao/lib/recipeComposition';
-import { Plus, Search, Eye, EyeOff, Pencil, Trash2, X, FileText, FlaskConical, Loader2, Flame, GripVertical } from 'lucide-react';
+import { Plus, Search, Eye, EyeOff, Pencil, Trash2, X, FileText, FlaskConical, Loader2, Flame, GripVertical, Download } from 'lucide-react';
 import { Button } from '@shared/components/ui/button';
 import { Input } from '@shared/components/ui/input';
 import { Switch } from '@shared/components/ui/switch';
@@ -27,6 +27,7 @@ import RevisionExpiryCell from '@industrializacao/components/RevisionExpiryCell'
 import { fmtNumber, fmtCurrency, fmtVolume, fmtDate, todayDateInputValue } from '@/i18n/formatters';
 import { canManageRecipeFds, canRemoveRecipeFds, canViewRecipeFds, hasPermission } from '@industrializacao/lib/permissions';
 import { calcPriceWithoutTax } from '@industrializacao/lib/recipePricing';
+import { exportReceitasToExcel } from '@industrializacao/lib/exportReceitasExcel';
 import { uploadRecipeDocument, deleteRecipeDocument, copyRecipeDocument, getRecipeDocStorageUrl, validatePdfFile, DOC_TYPES } from '@industrializacao/api/storage';
 import { useChemflowClientes } from '@transbordo/hooks/useChemflowCatalogs';
 import { ensureClienteByNome } from '@transbordo/lib/ensureCliente';
@@ -267,6 +268,7 @@ export default function Receitas() {
     return { volume, limitante };
   };
   const [search, setSearch] = useState('');
+  const [exporting, setExporting] = useState(false);
   const debouncedSearch = useDebouncedValue(search);
 
   // Numeração RC estável por produto (não por linha), já que cada produto agora
@@ -461,6 +463,35 @@ export default function Receitas() {
     (sum, recipe) => sum + (Array.isArray(recipe.raw_materials) ? recipe.raw_materials.length : 0),
     0,
   );
+
+  const handleExportExcel = async () => {
+    if (!filtered.length) {
+      toast({ title: t('recipes.messages.noItemsExport'), variant: 'destructive' });
+      return;
+    }
+    setExporting(true);
+    try {
+      await exportReceitasToExcel(filtered.map((r) => {
+        const hasPrice = Boolean(Number(r.price));
+        const densityNum = r.density === '' || r.density == null ? null : Number(r.density);
+        return {
+          id: `RC${String(regNumMap[r.product_name] || 0).padStart(2, '0')}`,
+          product: r.product_name || '',
+          client: r.client || '',
+          priceWithTax: hasPrice ? Number(r.price) : null,
+          priceWithoutTax: hasPrice ? calcPriceWithoutTax(r.price) : null,
+          revision: r.revision || '',
+          density: Number.isFinite(densityNum) ? densityNum : null,
+          createdBy: resolveCreatedBy(r),
+        };
+      }));
+      toast({ title: t('success.exported') });
+    } catch (err) {
+      toast({ title: t('errors.exportFailed'), description: err?.message, variant: 'destructive' });
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const openNew = () => {
     setEditing(null);
@@ -836,7 +867,15 @@ export default function Receitas() {
           <h1 className="text-2xl font-bold">🧪 {t('recipes.title')}</h1>
           <p className="text-sm text-muted-foreground">{t('recipes.subtitle', { count: latestRecipes.length, lines: mpLineCount })}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          <Button
+            onClick={handleExportExcel}
+            disabled={exporting || loading}
+            className="bg-green-600 text-white hover:bg-green-700"
+          >
+            {exporting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Download className="w-4 h-4 mr-2" />}
+            {t('recipes.exportExcel')}
+          </Button>
           <Button onClick={() => setShowSimulador(true)} style={{ background: '#1a5fb4' }} className="text-white hover:opacity-90">
             <FlaskConical className="w-4 h-4 mr-2" /> {t('recipes.simulateVolume')}
           </Button>

@@ -352,7 +352,7 @@
       "empty": "No validation found.",
       "viewTitle": "Validation #{{numero}}",
       "table": {
-        "id": "ID",
+        "id": "Reg.",
         "data": "Date",
         "operador": "Operator",
         "origem": "Origin",
@@ -456,7 +456,7 @@
       "searchPlaceholder": "Search by ID, product, client or lot...",
       "empty": "No validations found.",
       "table": {
-        "id": "ID",
+        "id": "Reg.",
         "operador": "Operator",
         "produto": "Product",
         "cliente": "Client",
@@ -4070,6 +4070,7 @@
     "subtitle": "{{count}} recipe(s) · {{lines}} raw material line(s)",
     "simulateVolume": "Simulate Volume",
     "newRecipe": "New Recipe",
+    "exportExcel": "Export Excel",
     "editRecipe": "Edit Recipe · {{product}}",
     "searchPlaceholder": "Search by product, client, code or raw material...",
     "table": {
@@ -4081,6 +4082,7 @@
       "priceWithoutTax": "Price without Tax (R$)",
       "revision": "Revision",
       "revisionDate": "Rev. Date",
+      "density": "PA Density",
       "mpCount": "RM Qty",
       "mpCode": "RM Code",
       "mpName": "Raw material",
@@ -4176,6 +4178,7 @@
     },
     "messages": {
       "productRequired": "Enter product name",
+      "noItemsExport": "No recipes to export",
       "duplicateMpCode": "Duplicate RM code: {{code}}",
       "duplicateMpDesc": "Raw materials with the same code are not allowed.",
       "mpOrganRequired": "Select the regulatory agency for the controlled RM {{mp}}",

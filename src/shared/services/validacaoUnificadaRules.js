@@ -166,6 +166,27 @@ function asObject(value) {
   return null;
 }
 
+/**
+ * A entrada de granel gravada ao efetivar um transbordo para tanque já está
+ * na linha de `01_vasilhames`. Essa entrada não é uma segunda validação.
+ */
+export function omitEstoqueMaterializadoPorTransbordo(items) {
+  const list = Array.isArray(items) ? items : [];
+  const entradaIds = new Set();
+  for (const item of list) {
+    if (item?._sourceTable !== VALIDACAO_TABELA.VASILHAME) continue;
+    const entradaId = item?.validacao_meta?.entrada_id;
+    if (entradaId) entradaIds.add(String(entradaId));
+  }
+  if (entradaIds.size === 0) return list;
+  return list.filter((item) => {
+    if (item?._sourceTable !== VALIDACAO_TABELA.ESTOQUE) return true;
+    const legacy = item?.legacy_entrada_id;
+    if (!legacy) return true;
+    return !entradaIds.has(String(legacy));
+  });
+}
+
 function uiStatusFromValidacao(validacao) {
   return normalizeValidacaoStatus(validacao) === VALIDACAO_STATUS.PENDENTE
     ? 'pendente'
@@ -204,6 +225,7 @@ export function presentEstoqueAsValidacao(row) {
     numero_op: row.numero_op || meta.numero_op || null,
     production_id: row.production_id || meta.production_id || null,
     transbordo_id: row.transbordo_id || null,
+    legacy_entrada_id: row.legacy_entrada_id || null,
     tipo,
     validacao,
     status: uiStatusFromValidacao(validacao),

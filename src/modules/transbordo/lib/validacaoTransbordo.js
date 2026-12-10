@@ -1130,6 +1130,7 @@ export async function persistOperacaoFromValidacao({
   existingMpRows = null,
 }) {
   let entradaId = null;
+  let estoqueProdutosIds = [];
   const { produto_acabado_industrializacao: _pa, ...dadosTransbordo } =
     transbordoPayload || {};
   let nextTransbordo = sanitizeFkIdsInPayload(dadosTransbordo);
@@ -1156,6 +1157,9 @@ export async function persistOperacaoFromValidacao({
       const { savedEntrada, savedEstoques, entrada_codigo } =
         await createGranelEntrada({ data: granelSafe });
       entradaId = savedEntrada?.id || null;
+      estoqueProdutosIds = (savedEstoques || [])
+        .map((row) => row?.estoque_produtos_id)
+        .filter((id) => id != null);
       nextTransbordo = swapGranelPlaceholders(
         nextTransbordo,
         savedEstoques || [],
@@ -1192,7 +1196,29 @@ export async function persistOperacaoFromValidacao({
     entradaId,
     transbordoId: savedTransbordo?.id || null,
     transbordoPayload: nextTransbordo,
+    estoqueProdutosIds,
   };
+}
+
+/**
+ * A entrada criada junto com o transbordo é estoque operacional.
+ * O carimbo de validação fica só na linha do tanque, senão a mesma
+ * operação aparece duas vezes na tela de Validação.
+ */
+async function soltarEstoqueDaListagemDeValidacao(ids) {
+  const numeric = [...new Set((ids || []).map((id) => Number(id)).filter((id) => id > 0))];
+  if (!numeric.length || !chemflowSupabase) return;
+  const { error } = await chemflowSupabase
+    .from(VALIDACAO_TABELA.ESTOQUE)
+    .update({
+      validado_em: null,
+      validado_por_id: null,
+      validado_por_nome: null,
+    })
+    .in("id", numeric);
+  if (error) {
+    console.error("[validacao] estoque espelho:", error.message);
+  }
 }
 
 /**
@@ -1259,6 +1285,8 @@ export async function efetivarValidacao({ id, tabela = null, validadoPor = null 
         validacao_meta: nextMeta,
       })
       .eq("id", atual._recordId);
+
+    await soltarEstoqueDaListagemDeValidacao(opResult.estoqueProdutosIds);
   }
 
   const refreshed = await getValidacaoUnificadaById({

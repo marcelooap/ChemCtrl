@@ -26,6 +26,7 @@ import {
   presentEstoqueAsValidacao,
   presentVasilhameAsValidacao,
   presentExpedicaoAsValidacao,
+  omitEstoqueMaterializadoPorTransbordo,
 } from './validacaoUnificadaRules';
 
 export {
@@ -42,6 +43,7 @@ export {
   presentEstoqueAsValidacao,
   presentVasilhameAsValidacao,
   presentExpedicaoAsValidacao,
+  omitEstoqueMaterializadoPorTransbordo,
 };
 
 function assertConfigured(context) {
@@ -125,11 +127,11 @@ export async function listValidacoesUnificadas({
     throw new Error(`[validacaoUnificada:expedicao] ${expedicaoRes.error.message}`);
   }
 
-  const items = [
+  const items = omitEstoqueMaterializadoPorTransbordo([
     ...(estoqueRes.data || []).map(presentEstoqueAsValidacao),
     ...(vasilhameRes.data || []).map(presentVasilhameAsValidacao),
     ...(expedicaoRes?.data || []).map(presentExpedicaoAsValidacao),
-  ].filter(Boolean);
+  ].filter(Boolean));
 
   items.sort(sortByCreatedDesc);
   return items;
