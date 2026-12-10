@@ -1169,6 +1169,7 @@ function TimeSlotButton({
   const summary = summarizeSlotBookings(list);
   const occupied = list.length > 0;
   const infoStatus = occupied ? slotStatusInformacoes(list, saidasById) : 'none';
+  const hasPendingInfo = infoStatus !== 'none';
   const infoLabel =
     infoStatus === 'parciais'
       ? partialInfoLabel || awaitingInfoLabel
@@ -1217,18 +1218,29 @@ function TimeSlotButton({
         badge: 'text-sky-700',
         eye: 'text-sky-700 hover:text-sky-900 hover:bg-sky-200/70',
       }
-    : occupied
+    : occupied && hasPendingInfo
       ? {
-          shell: 'border-red-200 bg-red-50',
-          hover: interactive ? 'hover:bg-red-100/80' : '',
-          icon: 'text-red-600',
-          title: 'text-red-800',
-          meta: 'text-red-800',
-          metaMuted: 'text-red-700/80',
-          badge: 'text-red-700/80',
-          eye: 'text-red-700 hover:text-red-900 hover:bg-red-200/70',
+          shell: 'border-amber-300 bg-amber-50',
+          hover: interactive ? 'hover:bg-amber-100/80' : '',
+          icon: 'text-amber-600',
+          title: 'text-amber-900',
+          meta: 'text-amber-900',
+          metaMuted: 'text-amber-800/80',
+          badge: 'text-amber-800',
+          eye: 'text-amber-700 hover:text-amber-900 hover:bg-amber-200/70',
         }
-      : {
+      : occupied
+        ? {
+            shell: 'border-red-200 bg-red-50',
+            hover: interactive ? 'hover:bg-red-100/80' : '',
+            icon: 'text-red-600',
+            title: 'text-red-800',
+            meta: 'text-red-800',
+            metaMuted: 'text-red-700/80',
+            badge: 'text-red-700/80',
+            eye: 'text-red-700 hover:text-red-900 hover:bg-red-200/70',
+          }
+        : {
           shell: encaixe
             ? 'border-dashed border-emerald-300 bg-emerald-50/70'
             : 'border-emerald-200 bg-emerald-50',
@@ -1354,9 +1366,13 @@ function TimeSlotButton({
                 className={`h-7 w-7 ${
                   carregado
                     ? tone.eye
-                    : filled
-                      ? 'text-red-800 hover:text-red-950 hover:bg-red-200/70'
-                      : 'text-red-600 hover:text-red-800 hover:bg-red-200/70'
+                    : hasPendingInfo
+                      ? filled
+                        ? 'text-amber-800 hover:text-amber-950 hover:bg-amber-200/70'
+                        : 'text-amber-600 hover:text-amber-800 hover:bg-amber-200/70'
+                      : filled
+                        ? 'text-red-800 hover:text-red-950 hover:bg-red-200/70'
+                        : 'text-red-600 hover:text-red-800 hover:bg-red-200/70'
                 }`}
                 title={transporteLabel}
                 aria-label={transporteLabel}
