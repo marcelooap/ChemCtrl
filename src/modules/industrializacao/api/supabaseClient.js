@@ -43,11 +43,11 @@ const entityTableMap = {
   ContainerOrigin: 'ind_composicao_vasilhame',
   // Ajuste 01; resolvePhysicalTable faz fallback transitório.
   Order: '01_cadastro_pedidos_ind',
-  // Preferência pós-046; resolvePhysicalTable faz fallback para ind_lista_receitas.
-  Recipe: 'receitas',
+  // Ajuste 01; resolvePhysicalTable faz fallback transitório.
+  Recipe: '01_receitas',
   // Pós-053: 1 linha por análise; a tela agrupa por resultado_id.
-  // resolvePhysicalTable faz fallback para ind_cq_resultados.
-  QualityResult: 'resultados_cq',
+  // Ajuste 01; resolvePhysicalTable faz fallback transitório.
+  QualityResult: '01_resultados_cq',
   // Ajuste 01; resolvePhysicalTable faz fallback transitório.
   QualityTest: '01_cadastro_analises',
   // Ajuste 01; resolvePhysicalTable faz fallback transitório.
@@ -98,10 +98,10 @@ const tableColumnsInFlight = new Map();
 
 /** Fallbacks durante rollout da migration 046 (rename de tabelas). */
 const TABLE_FALLBACKS = {
-  receitas: ['receitas', 'ind_lista_receitas'],
+  '01_receitas': ['01_receitas', 'receitas', 'ind_lista_receitas'],
   '01_cadastro_analises': ['01_cadastro_analises', 'cadastro_analises', 'ind_cq_esp_tec'],
   '01_cadastro_analises_metodologia': ['01_cadastro_analises_metodologia', 'cadastro_analises_metodologia', 'ind_lista_ensaios'],
-  resultados_cq: ['resultados_cq', 'ind_cq_resultados'],
+  '01_resultados_cq': ['01_resultados_cq', 'resultados_cq', 'ind_cq_resultados'],
   '01_cadastro_equipamentoslab': ['01_cadastro_equipamentoslab', 'cadastro_equipamentolab', 'ind_lista_equipamentoslab'],
   '01_cadastro_pedidos_ind': ['01_cadastro_pedidos_ind', 'cadastro_pedidos_ind', 'ind_lista_pedidos'],
   '01_estoque_produtos': ['01_estoque_produtos'],

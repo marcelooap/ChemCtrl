@@ -25,7 +25,7 @@ DECLARE
   v_result text[];
 BEGIN
   WITH raw_names AS (
-    SELECT btrim(client) AS nome FROM public.receitas WHERE client IS NOT NULL AND btrim(client) <> ''
+    SELECT btrim(client) AS nome FROM public."01_receitas" WHERE client IS NOT NULL AND btrim(client) <> ''
     UNION
     SELECT btrim(cliente_nome) AS nome FROM public."01_estoque_produtos" WHERE cliente_nome IS NOT NULL AND btrim(cliente_nome) <> ''
     UNION
@@ -66,7 +66,7 @@ DECLARE
     't_agendamentos_carregamento',
     't_filtracoes',
     'ind_lista_vasilhames',
-    'resultados_cq'
+    '01_resultados_cq'
   ];
   v_replident "char";
   v_has_pk boolean;

@@ -559,29 +559,21 @@ async function listQuitacaoOtFallback({
       'ind_transbordo_ind'
     ),
     (async () => {
-      try {
-        return await fetchAllPages(
-          () =>
-            chemflowSupabase
-              .from('receitas')
-              .select('id,code,product_name,revision_number')
-              .order('revision_number', { ascending: false }),
-          'receitas'
-        );
-      } catch {
+      for (const tbl of ['01_receitas', 'receitas', 'ind_lista_receitas']) {
         try {
           return await fetchAllPages(
             () =>
               chemflowSupabase
-                .from('ind_lista_receitas')
+                .from(tbl)
                 .select('id,code,product_name,revision_number')
                 .order('revision_number', { ascending: false }),
-            'ind_lista_receitas'
+            tbl
           );
         } catch {
-          return [];
+          // tenta próximo nome legado
         }
       }
+      return [];
     })(),
   ]);
 

@@ -80,7 +80,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_t_material_reservas_saida_id
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_t_transbordo_validacoes_status_created_desc
   ON public.t_transbordo_validacoes (status, created_at DESC);
 
--- 9) ind_lista_vasilhames e resultados_cq (Industrialização / CQ / COA)
+-- 9) ind_lista_vasilhames e 01_resultados_cq (Industrialização / CQ / COA)
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_ind_lista_vasilhames_status_created_desc
   ON public.ind_lista_vasilhames (status, created_date DESC);
 
@@ -88,10 +88,10 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_ind_lista_vasilhames_production_id
   ON public.ind_lista_vasilhames (production_id);
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_resultados_cq_created_id_desc
-  ON public.resultados_cq (created_date DESC, id DESC);
+  ON public."01_resultados_cq" (created_date DESC, id DESC);
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_resultados_cq_production_id
-  ON public.resultados_cq (production_id);
+  ON public."01_resultados_cq" (production_id);
 
 -- Atualiza estatísticas das tabelas tocadas
 ANALYZE public."01_estoque_produtos";
@@ -103,7 +103,7 @@ ANALYZE public.t_vasilhames;
 ANALYZE public.t_material_reservas;
 ANALYZE public.t_transbordo_validacoes;
 ANALYZE public.ind_lista_vasilhames;
-ANALYZE public.resultados_cq;
+ANALYZE public."01_resultados_cq";
 
 -- =============================================================================
 -- SEÇÃO B (SOMENTE LEITURA): Candidatos a remoção de índices não utilizados

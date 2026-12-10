@@ -104,19 +104,19 @@ BEGIN
         ARRAY['status','created_at'],
         'CREATE INDEX IF NOT EXISTS idx_t_transbordo_validacoes_status_created_desc ON public.t_transbordo_validacoes (status, created_at DESC)'),
 
-      -- 9) ind_lista_vasilhames e resultados_cq
+      -- 9) ind_lista_vasilhames e 01_resultados_cq
       ('ind_lista_vasilhames', 'idx_ind_lista_vasilhames_status_created_desc',
         ARRAY['status','created_date'],
         'CREATE INDEX IF NOT EXISTS idx_ind_lista_vasilhames_status_created_desc ON public.ind_lista_vasilhames (status, created_date DESC)'),
       ('ind_lista_vasilhames', 'idx_ind_lista_vasilhames_production_id',
         ARRAY['production_id'],
         'CREATE INDEX IF NOT EXISTS idx_ind_lista_vasilhames_production_id ON public.ind_lista_vasilhames (production_id)'),
-      ('resultados_cq', 'idx_resultados_cq_created_id_desc',
+      ('01_resultados_cq', 'idx_resultados_cq_created_id_desc',
         ARRAY['created_date','id'],
-        'CREATE INDEX IF NOT EXISTS idx_resultados_cq_created_id_desc ON public.resultados_cq (created_date DESC, id DESC)'),
-      ('resultados_cq', 'idx_resultados_cq_production_id',
+        'CREATE INDEX IF NOT EXISTS idx_resultados_cq_created_id_desc ON public."01_resultados_cq" (created_date DESC, id DESC)'),
+      ('01_resultados_cq', 'idx_resultados_cq_production_id',
         ARRAY['production_id'],
-        'CREATE INDEX IF NOT EXISTS idx_resultados_cq_production_id ON public.resultados_cq (production_id)')
+        'CREATE INDEX IF NOT EXISTS idx_resultados_cq_production_id ON public."01_resultados_cq" (production_id)')
     ) AS t(tbl, idx_name, cols, ddl)
   LOOP
     IF to_regclass(format('public.%I', v_def.tbl)) IS NULL THEN
@@ -166,7 +166,7 @@ BEGIN
     't_material_reservas',
     't_transbordo_validacoes',
     'ind_lista_vasilhames',
-    'resultados_cq'
+    '01_resultados_cq'
   ] LOOP
     IF to_regclass(format('public.%I', v_tbl)) IS NOT NULL THEN
       EXECUTE format('ANALYZE public.%I', v_tbl);
