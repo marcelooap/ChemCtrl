@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { Input } from "@shared/components/ui/input";
 import { Label } from "@shared/components/ui/label";
 import { Switch } from "@shared/components/ui/switch";
@@ -71,6 +71,10 @@ import {
   buildVasilhameReservaChave,
   isVasilhameReservado,
 } from "@painel/lib/vasilhameReservas";
+import {
+  buildMateriaPrimaEstoqueIdSet,
+  isVasilhameDeMateriaPrima,
+} from "@transbordo/lib/materiaPrimaIndustrializacao";
 import {
   getContainerPackageQty,
   isUnitPackagingType,
@@ -374,13 +378,20 @@ export default function SaidaItemRow({
     }
   }
 
+  const mpEstoqueIds = useMemo(
+    () => buildMateriaPrimaEstoqueIdSet(stocksInd),
+    [stocksInd]
+  );
+
   const vasilhamesDoCliente = hasCliente
     ? vasilhames.filter(
         (v) =>
           sameClienteRecord(v, clienteId, clienteNome) &&
           (v.status || "No Pátio") === "No Pátio" &&
           (v.volume || 0) > 0 &&
-          (!vasilhamesUsados.has(v.id) || v.id === item.vasilhame_id)
+          (!vasilhamesUsados.has(v.id) || v.id === item.vasilhame_id) &&
+          (v.id === item.vasilhame_id ||
+            !isVasilhameDeMateriaPrima(v, mpEstoqueIds))
       )
     : [];
   const vasilhamesDisponiveis = vasilhamesDoCliente.filter(

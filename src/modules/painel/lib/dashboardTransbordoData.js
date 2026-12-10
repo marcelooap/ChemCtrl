@@ -84,23 +84,23 @@ export async function fetchProducoesFinalizadasByYear(year) {
       fetchAllPages(
         () =>
           chemflowSupabase
-            .from('ind_lista_producoes')
+            .from('01_lista_producoes')
             .select(selectCols)
             .eq('status', 'Finalizado')
             .gte('end_time', fromTs)
             .lte('end_time', toTs)
             .order('end_time', { ascending: true }),
-        'ind_lista_producoes.end_time'
+        '01_lista_producoes.end_time'
       ),
       fetchAllPages(
         () =>
           chemflowSupabase
-            .from('ind_lista_producoes')
+            .from('01_lista_producoes')
             .select(selectCols)
             .eq('status', 'Finalizado')
             .is('end_time', null)
             .order('id', { ascending: true }),
-        'ind_lista_producoes.null_end'
+        '01_lista_producoes.null_end'
       ),
     ]);
 
@@ -117,11 +117,11 @@ export async function fetchProducoesFinalizadasByYear(year) {
     const all = await fetchAllPages(
       () =>
         chemflowSupabase
-          .from('ind_lista_producoes')
+          .from('01_lista_producoes')
           .select(selectCols)
           .eq('status', 'Finalizado')
           .order('id', { ascending: true }),
-      'ind_lista_producoes.fallback'
+      '01_lista_producoes.fallback'
     );
     return all.filter((p) => productionInYear(p, year));
   }

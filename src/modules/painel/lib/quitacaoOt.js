@@ -534,7 +534,7 @@ async function listQuitacaoOtFallback({
     fetchAllPages(
       () => {
         let b = chemflowSupabase
-          .from('ind_lista_producoes')
+          .from('01_lista_producoes')
           .select(
             'id,op_number,end_time,date,updated_date,created_date,product,client,lot,volume,operator,status,recipe_id,packaging_type,packaging_info,raw_materials_used,fractional_supply,complement_status,volume_apontado,volume_pendente'
           )
@@ -543,7 +543,7 @@ async function listQuitacaoOtFallback({
         if (clienteNorm) b = b.ilike('client', cliente);
         return b;
       },
-      'ind_lista_producoes'
+      '01_lista_producoes'
     ),
     fetchAllPages(
       () => {
@@ -930,7 +930,7 @@ export async function listQuitacaoOtClientes() {
     const [t, p, tr] = await Promise.all([
       chemflowSupabase.from('t_transbordos').select('cliente_nome').limit(2000),
       chemflowSupabase
-        .from('ind_lista_producoes')
+        .from('01_lista_producoes')
         .select('client')
         .eq('status', 'Finalizado')
         .limit(2000),
@@ -973,7 +973,7 @@ export async function getQuitacaoOtDetail(origemFluxo, recordId) {
 
   if (origemFluxo === ORIGEM_FLUXO.PRODUCAO) {
     const { data, error } = await chemflowSupabase
-      .from('ind_lista_producoes')
+      .from('01_lista_producoes')
       .select('*')
       .eq('id', id)
       .maybeSingle();

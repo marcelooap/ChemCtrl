@@ -1226,6 +1226,8 @@ function toMateriaPrima(row) {
     density: densityNumber(row.densidade),
     status_wms: row.status_wms,
     estoque_produtos_id: row.id,
+    legacy_estoque_id: row.legacy_estoque_id || null,
+    legacy_entrada_id: row.legacy_entrada_id || null,
     bloqueado: Boolean(row.bloqueado),
     bloqueio_motivo: row.bloqueio_motivo || null,
     bloqueado_em: row.bloqueado_em || null,

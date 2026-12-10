@@ -216,10 +216,12 @@ function rowCreatedAtMs(row) {
   return Number.isFinite(ms) ? ms : 0;
 }
 
+function normPlaca(placa) {
+  return String(placa ?? '').trim().toUpperCase();
+}
+
 function normPlacaBarril(placa, barril) {
-  return `${String(placa ?? '')
-    .trim()
-    .toUpperCase()}|${String(barril ?? '')
+  return `${normPlaca(placa)}|${String(barril ?? '')
     .trim()
     .toUpperCase()}`;
 }
@@ -598,8 +600,31 @@ export function buildVasilhameReservaRows({
   const estoqueById = new Map(
     (estoque || []).filter((row) => row?.id != null).map((row) => [String(row.id), row])
   );
+  const industrializacao = (containers || [])
+    .filter((c) => isIndContainerElegivel(c, includeSaidos))
+    .map((c) =>
+      mapIndContainer(c, reservas, recipes, productions, transfers, {
+        linkedItems: saidaItems.get(String(c.id)) || [],
+      })
+    );
+
+  // Quando o mesmo tanque físico está no pátio na Industrialização (produto acabado),
+  // oculta o registro Convencional no pátio da mesma placa para evitar duplicidade.
+  const indPlacasEmPatio = new Set(
+    industrializacao
+      .filter((row) => row.emPatio && row.placa && row.placa !== '—')
+      .map((row) => normPlaca(row.placa))
+      .filter(Boolean)
+  );
+
   const transbordo = (vasilhames || [])
     .filter((v) => isTransbordoVasilhameElegivel(v, includeSaidos))
+    .filter((v) => {
+      if (transbordoStatus(v) !== 'No Pátio') return true;
+      if (isDestinoEmbalagemUnitaria(v.tipo)) return true;
+      const placa = normPlaca(v.placa);
+      return !placa || !indPlacasEmPatio.has(placa);
+    })
     .map((v) =>
       mapTransbordoVasilhame(v, reservas, {
         linkedItems: resolveLinkedSaidaItems(v, saidaItems, saidas),
@@ -607,14 +632,6 @@ export function buildVasilhameReservaRows({
         linkedItemsById: saidaItems.get(String(v.id)),
         transbordos,
         estoqueById,
-      })
-    );
-
-  const industrializacao = (containers || [])
-    .filter((c) => isIndContainerElegivel(c, includeSaidos))
-    .map((c) =>
-      mapIndContainer(c, reservas, recipes, productions, transfers, {
-        linkedItems: saidaItems.get(String(c.id)) || [],
       })
     );
 

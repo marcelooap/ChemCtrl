@@ -105,7 +105,7 @@ async function main() {
   const productions = await fetchAll(
     url,
     key,
-    'ind_lista_producoes',
+    '01_lista_producoes',
     'id,product,recipe_id,recipe_revision'
   );
 

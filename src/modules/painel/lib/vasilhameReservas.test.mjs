@@ -133,3 +133,41 @@ test('reconciliação fiscal não marca como Expedido o saldo restante de uma sa
   assert.equal(result.vasilhamesFixed, 1);
   assert.equal(bulkUpdate.mock.calls[0].arguments[0][0].status, 'Expedido');
 });
+
+test('tanque no pátio na Industrialização oculta registro Convencional no pátio da mesma placa', () => {
+  const conv = {
+    id: 'conv-t571-26699',
+    codigo: 'T571',
+    tipo: 'Vasilhame',
+    placa: '26699-7',
+    produto_nome: 'DOWSIL 9945',
+    volume: 228,
+    status: 'No Pátio',
+  };
+  const ind = {
+    id: 'ind-575-26699',
+    registration_id: 575,
+    type: 'Vasilhame',
+    container_number: '26699-7',
+    product: 'RO SC F611 (Alto Teor)',
+    volume: 5000,
+    status: 'No Pátio',
+  };
+
+  const rows = buildVasilhameReservaRows({
+    vasilhames: [conv],
+    containers: [ind],
+    includeSaidos: true,
+  });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].produto, 'RO SC F611 (Alto Teor)');
+  assert.equal(rows[0].origem, 'industrializacao');
+
+  // Se o da Industrialização já foi expedido, o Convencional no pátio continua visível.
+  const rowsQuandoIndExpedido = buildVasilhameReservaRows({
+    vasilhames: [conv],
+    containers: [{ ...ind, status: 'Expedido', departure_date: '2026-12-01' }],
+    includeSaidos: true,
+  });
+  assert.equal(rowsQuandoIndExpedido.length, 2);
+});

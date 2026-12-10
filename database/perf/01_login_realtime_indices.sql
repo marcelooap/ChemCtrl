@@ -16,7 +16,7 @@
 
 -- -----------------------------------------------------------------------------
 -- 1) Otimização da RPC login_user
---    Base: migration_perfil_modulos.sql (ind_lista_usuarios + modules + rate limit)
+--    Base: migration_user_permissions.sql (_resolve_user_authz + ind_lista_usuarios + rate limit)
 -- -----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION login_user(p_username text, p_password text)
 RETURNS jsonb
@@ -30,6 +30,7 @@ DECLARE
   v_session_id text;
   v_permissions jsonb := '[]'::jsonb;
   v_modules text[] := ARRAY[]::text[];
+  v_authz jsonb;
   v_perfil jsonb;
   v_perfil_id text;
   v_senha_hash text;
@@ -74,13 +75,17 @@ BEGIN
   END IF;
 
   IF v_perfil_id IS NOT NULL THEN
-    v_permissions := get_profile_permission_keys(v_perfil_id);
-    v_modules := get_profile_module_keys(v_perfil_id);
     SELECT to_jsonb(p) INTO v_perfil
     FROM perfis p
     WHERE p.id = v_perfil_id
     LIMIT 1;
   END IF;
+
+  v_authz := _resolve_user_authz(v_row->>'id');
+  v_permissions := COALESCE(v_authz->'permissions', '[]'::jsonb);
+  SELECT COALESCE(array_agg(value), ARRAY[]::text[])
+  INTO v_modules
+  FROM jsonb_array_elements_text(COALESCE(v_authz->'modules', '[]'::jsonb)) AS value;
 
   v_session_id := gen_random_uuid()::text;
 

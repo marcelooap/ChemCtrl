@@ -35,7 +35,7 @@ export function nextOpNumberFromList(productions = []) {
 }
 
 const OP_NUMBER_CONFLICT =
-  /23505|duplicate key value|uq_ind_lista_producoes_op_number/i;
+  /23505|duplicate key value|uq_01_lista_producoes_op_number|uq_ind_lista_producoes_op_number/i;
 
 /** Identifica violação do índice único de op_number vinda do PostgREST. */
 export function isOpNumberConflict(error) {

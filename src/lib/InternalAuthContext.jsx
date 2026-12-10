@@ -200,6 +200,26 @@ export const InternalAuthProvider = ({ children }) => {
           ? { modules: normalizeModules(result.user.modules) ?? [] }
           : {}),
       };
+
+      // Garante sincronização das permissões individuais (`usuario_permissoes`)
+      // mesmo se `login_user` no banco ainda retornar apenas as do perfil base.
+      try {
+        const synced = await callRPC('validate_session', { p_session_id: result.session_id });
+        if (synced && synced.session_id) {
+          if (synced.permissions != null) {
+            userData.permissions = normalizePermissions(synced.permissions);
+          }
+          if (synced.modules != null) {
+            userData.modules = normalizeModules(synced.modules) ?? [];
+          }
+          if (synced.perfil_id) userData.perfil_id = synced.perfil_id;
+          if (synced.perfil && typeof synced.perfil === 'object') userData.perfil = synced.perfil;
+          if (synced.nivel_acesso) userData.nivel_acesso = synced.nivel_acesso;
+        }
+      } catch (_syncErr) {
+        // Fallback silencioso para o payload retornado por login_user.
+      }
+
       setSessionId(result.session_id);
       persistUserSession(userData);
       safeSessionStorage.setItem(WELCOME_SESSION_KEY, '1');

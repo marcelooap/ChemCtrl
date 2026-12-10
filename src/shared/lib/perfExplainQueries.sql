@@ -52,6 +52,6 @@ LIMIT 50;
 -- 6) Industrialização
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT id, op_number, product, client, lot, status, volume, end_time
-FROM public.ind_lista_producoes
+FROM public."01_lista_producoes"
 ORDER BY created_date DESC
 LIMIT 500;

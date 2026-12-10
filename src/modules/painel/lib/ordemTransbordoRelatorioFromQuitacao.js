@@ -1,6 +1,6 @@
 /**
  * Monta o view-model do relatório OT a partir dos registros finalizados
- * da Quitação OT (t_transbordos, ind_lista_producoes, ind_transbordo_ind).
+ * da Quitação OT (t_transbordos, 01_lista_producoes, ind_transbordo_ind).
  */
 
 import {
@@ -434,7 +434,7 @@ export async function loadQuitacaoRelatorioValidacao(destino, recordId) {
 
   if (destino === QUITACAO_RELATORIO_DESTINOS.PRODUCAO) {
     const { data: production, error } = await chemflowSupabase
-      .from('ind_lista_producoes')
+      .from('01_lista_producoes')
       .select('*')
       .eq('id', id)
       .maybeSingle();

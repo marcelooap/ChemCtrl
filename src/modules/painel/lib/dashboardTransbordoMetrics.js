@@ -3,7 +3,7 @@
  *
  * Fontes:
  * - t_transbordos (operações elegíveis de transbordo)
- * - ind_lista_producoes status=Finalizado (volume industrializado)
+ * - 01_lista_producoes status=Finalizado (volume industrializado)
  * - cadastro_produtos.filtrado (sinal de produto, não classificação sozinha)
  *
  * Não usa saldo de estoque, entradas brutas nem t_filtracoes (espelho).

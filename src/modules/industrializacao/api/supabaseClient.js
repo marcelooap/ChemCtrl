@@ -34,7 +34,7 @@ const entityTableMap = {
   Usuario: 'ind_lista_usuarios',
   Perfil: 'perfis',
   PerfilPermissao: 'perfil_permissoes',
-  Production: 'ind_lista_producoes',
+  Production: '01_lista_producoes',
   RawMaterialStock: '01_estoque_produtos',
   // Mestre único 01_cadastro_tanka (Ajuste 01).
   Tank: '01_cadastro_tanka',

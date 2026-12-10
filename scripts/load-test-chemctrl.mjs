@@ -91,7 +91,7 @@ function headers() {
 export function readHeavy() {
   group('list productions', () => {
     const res = http.get(
-      `${BASE}/rest/v1/ind_lista_producoes?select=id,op_number,status&order=created_date.desc&limit=100`,
+      `${BASE}/rest/v1/01_lista_producoes?select=id,op_number,status&order=created_date.desc&limit=100`,
       { headers: headers() }
     );
     check(res, { 'productions 200': (r) => r.status === 200 });
