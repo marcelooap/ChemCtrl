@@ -140,20 +140,51 @@ ORDER BY tablename, indexname;
 
 -- 9. RESUMO CONSOLIDADO (o SQL Editor do Supabase exibe apenas o último resultado;
 --    esta consulta reúne todas as verificações em uma única tabela: ok = true em todas)
-WITH checks AS (
-  SELECT 1 AS ordem, 'Transbordos (módulo Transbordo)' AS verificacao, '561' AS esperado,
-         (SELECT count(*) FROM public."01_transbordos" WHERE origem_modulo = 'TRANSBORDO')::text AS obtido
+-- Linhas 1–4, 7 e 8 comparam somente registros vindos das tabelas legadas;
+-- registros criados direto no sistema novo aparecem à parte (linha 18, informativa).
+WITH
+tb_legado AS (
+  SELECT t.id::text AS id,
+         COALESCE(NULLIF(replace(btrim(t.volume_total::text), ',', '.'), '')::numeric, 0) AS volume_total,
+         COALESCE(NULLIF(replace(btrim(t.massa_total::text), ',', '.'), '')::numeric, 0) AS massa_total
+    FROM public.t_transbordos t
+),
+tb_migrado AS (
+  SELECT n.*
+    FROM public."01_transbordos" n
+   WHERE n.origem_modulo = 'TRANSBORDO'
+     AND n.id::text IN (SELECT id FROM tb_legado)
+),
+ind_ids AS (
+  SELECT i.id::text AS id FROM public.ind_transbordo_ind i
+),
+ind_tb_migrado AS (
+  SELECT n.id
+    FROM public."01_transbordos" n
+   WHERE n.origem_modulo = 'INDUSTRIALIZACAO'
+     AND n.id::text IN (SELECT id FROM ind_ids)
+),
+ind_exp_migrado AS (
+  SELECT e.id
+    FROM public."01_expedicao" e
+   WHERE e.id::text IN (SELECT id FROM ind_ids)
+      OR e.transbordo_id::text IN (SELECT id FROM ind_ids)
+),
+checks AS (
+  SELECT 1 AS ordem, 'Transbordos da produção (t_transbordos) presentes no novo' AS verificacao,
+         (SELECT count(*) FROM tb_legado)::text AS esperado,
+         (SELECT count(*) FROM tb_migrado)::text AS obtido
   UNION ALL
-  SELECT 2, 'Transbordos (módulo Industrialização)', '35',
-         (SELECT count(*) FROM public."01_transbordos" WHERE origem_modulo = 'INDUSTRIALIZACAO')::text
+  SELECT 2, 'Transbordos da Industrialização migrados', '35',
+         (SELECT count(*) FROM ind_tb_migrado)::text
   UNION ALL
-  SELECT 3, 'Expedições', '72',
-         (SELECT count(*) FROM public."01_expedicao")::text
+  SELECT 3, 'Expedições migradas', '72',
+         (SELECT count(*) FROM ind_exp_migrado)::text
   UNION ALL
-  SELECT 4, 'Total migrado (legado = 668)', (
-           (SELECT count(*) FROM public.t_transbordos) + (SELECT count(*) FROM public.ind_transbordo_ind)
-         )::text,
-         ((SELECT count(*) FROM public."01_transbordos") + (SELECT count(*) FROM public."01_expedicao"))::text
+  SELECT 4, 'Total legado migrado (t_transbordos + ind_transbordo_ind)',
+         ((SELECT count(*) FROM tb_legado) + (SELECT count(*) FROM ind_ids))::text,
+         ((SELECT count(*) FROM tb_migrado) + (SELECT count(*) FROM ind_tb_migrado)
+           + (SELECT count(*) FROM ind_exp_migrado))::text
   UNION ALL
   SELECT 5, 'Códigos duplicados em 01_transbordos', '0',
          (SELECT count(*) FROM (SELECT 1 FROM public."01_transbordos" GROUP BY codigo_transbordo HAVING count(*) > 1) d)::text
@@ -162,12 +193,12 @@ WITH checks AS (
          (SELECT count(*) FROM (SELECT 1 FROM public."01_expedicao" GROUP BY codigo_expedicao HAVING count(*) > 1) d)::text
   UNION ALL
   SELECT 7, 'Soma de volume Transbordo (legado = novo)',
-         round((SELECT sum(COALESCE(NULLIF(replace(volume_total::text, ',', '.'), '')::numeric, 0)) FROM public.t_transbordos), 3)::text,
-         round((SELECT sum(volume_total) FROM public."01_transbordos" WHERE origem_modulo = 'TRANSBORDO'), 3)::text
+         round((SELECT sum(volume_total) FROM tb_legado), 3)::text,
+         round((SELECT sum(volume_total) FROM tb_migrado), 3)::text
   UNION ALL
   SELECT 8, 'Soma de massa Transbordo (legado = novo)',
-         round((SELECT sum(COALESCE(NULLIF(replace(massa_total::text, ',', '.'), '')::numeric, 0)) FROM public.t_transbordos), 3)::text,
-         round((SELECT sum(massa_total) FROM public."01_transbordos" WHERE origem_modulo = 'TRANSBORDO'), 3)::text
+         round((SELECT sum(massa_total) FROM tb_legado), 3)::text,
+         round((SELECT sum(massa_total) FROM tb_migrado), 3)::text
   UNION ALL
   SELECT 9, 'Órfãos 01_vasilhames -> 01_transbordos', '0',
          (SELECT count(*) FROM public."01_vasilhames" v
@@ -219,15 +250,20 @@ WITH checks AS (
   SELECT 16, 'Operador (ID de usuário) Transbordo (legado = novo)',
          (SELECT count(*) FROM public.t_transbordos
            WHERE NULLIF(btrim(operador_usuario_id::text), '') IS NOT NULL)::text,
-         (SELECT count(*) FROM public."01_transbordos"
-           WHERE origem_modulo = 'TRANSBORDO' AND operador_usuario_id IS NOT NULL)::text
+         (SELECT count(*) FROM tb_migrado WHERE operador_usuario_id IS NOT NULL)::text
   UNION ALL
   SELECT 17, 'Colunas de ID de usuário em text (087e)', '3',
          (SELECT count(*) FROM information_schema.columns
            WHERE table_schema = 'public' AND data_type = 'text'
              AND ((table_name = '01_transbordos' AND column_name IN ('operador_usuario_id', 'created_by_id'))
                OR (table_name = '01_expedicao' AND column_name = 'created_by_id')))::text
+  UNION ALL
+  SELECT 18, 'Criados direto no sistema novo (informativo: transbordos / expedições)', 'info',
+         ((SELECT count(*) FROM public."01_transbordos") - (SELECT count(*) FROM tb_migrado)
+           - (SELECT count(*) FROM ind_tb_migrado))::text
+         || ' / ' ||
+         ((SELECT count(*) FROM public."01_expedicao") - (SELECT count(*) FROM ind_exp_migrado))::text
 )
-SELECT ordem, verificacao, esperado, obtido, (esperado = obtido) AS ok
+SELECT ordem, verificacao, esperado, obtido, (esperado = 'info' OR esperado = obtido) AS ok
 FROM checks
 ORDER BY ordem;
