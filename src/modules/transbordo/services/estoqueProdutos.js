@@ -51,6 +51,28 @@ function origemCanon(value) {
   return 'ARMAZENAGEM';
 }
 
+function tipoRecebimentoCanon(value, embaladoFallback = false) {
+  const raw = String(value || '').trim().toUpperCase();
+  if (raw === 'EMBALADO' || raw === 'GRANEL' || raw === 'VASILHAME') return raw;
+  if (embaladoFallback) return 'EMBALADO';
+  return null;
+}
+
+function resolveModalidadeSaldos({ origem, tipoRecebimento, vasilhameId, tankStorage, tanqueMp, saldoFinal }) {
+  const total = Math.max(0, Number(saldoFinal) || 0);
+  const tr = tipoRecebimentoCanon(tipoRecebimento);
+  if (origemCanon(origem) === 'MATERIA_PRIMA') {
+    const hasTanks = Boolean(tankStorage) || (Array.isArray(tanqueMp) && tanqueMp.length > 0);
+    return hasTanks
+      ? { saldo_embalado: 0, saldo_tanque: total, saldo_tanka: 0 }
+      : { saldo_embalado: total, saldo_tanque: 0, saldo_tanka: 0 };
+  }
+  if (tr === 'EMBALADO') return { saldo_embalado: total, saldo_tanque: 0, saldo_tanka: 0 };
+  if (tr === 'VASILHAME' || vasilhameId) return { saldo_embalado: 0, saldo_tanque: total, saldo_tanka: 0 };
+  if (tr === 'GRANEL') return { saldo_embalado: 0, saldo_tanque: 0, saldo_tanka: total };
+  return { saldo_embalado: total, saldo_tanque: 0, saldo_tanka: 0 };
+}
+
 function isSharedEntradaId(value) {
   return /^E[1-9]\d*$/.test(String(value || '').trim().toUpperCase());
 }
@@ -370,6 +392,7 @@ export function hydrateEstoqueTankFields(items, tanksById) {
 }
 
 function loteFromRow(row, tank) {
+  const tipoRec = tipoRecebimentoCanon(row.tipo_recebimento);
   return {
     produto_id: row.produto_id,
     produto_nome: row.produto_nome,
@@ -377,24 +400,22 @@ function loteFromRow(row, tank) {
     nota_fiscal: row.nota_fiscal,
     lote: row.lote,
     densidade: row.densidade,
+    qtd_nota: row.qtd_nota ?? receivedQty(row),
     quantidade: receivedQty(row),
     unidade_medida: row.unidade_medida,
     data_fabricacao: row.data_fabricacao,
     data_validade: row.validade_indeterminada ? null : row.data_validade,
     validade_indeterminada: Boolean(row.validade_indeterminada),
     preco_unitario: row.preco_unitario,
-    tipo_recebimento: row.tipo_recebimento,
+    tipo_recebimento: tipoRec,
     tipo_embalagem: row.tipo_embalagem,
-    embalado: row.embalado,
-    peso_liquido: row.peso_liquido,
+    embalado: tipoRec === 'EMBALADO',
+    capacidade_embalagem: row.capacidade_embalagem ?? null,
+    peso_liquido: row.capacidade_embalagem ?? null,
     quantidade_embalagens: row.quantidade_embalagens,
     local_armazenagem: row.local_armazenagem || null,
     qtd_paletes: row.qtd_paletes,
-    ind_mp_id: String(row.grupo_entrada || '').startsWith('INDMP:')
-      ? String(row.grupo_entrada).slice('INDMP:'.length) || null
-      : row.origem === 'MATERIA_PRIMA'
-        ? row.legacy_mp_id_text || null
-        : null,
+    ind_mp_id: row.origem === 'MATERIA_PRIMA' ? row.legacy_mp_id_text || null : null,
     vasilhame_id: row.vasilhame_id || null,
     ...tankFieldsFor(tank),
   };
@@ -416,7 +437,7 @@ function parseTankEntriesField(value) {
 function mergeTankEntriesFromRows(rows) {
   const byTank = new Map();
   for (const row of rows || []) {
-    const entries = parseTankEntriesField(row?.tank_entries);
+    const entries = parseTankEntriesField(row?.tanque_mp ?? row?.tank_entries);
     if (entries.length > 0) {
       for (const entry of entries) {
         const name = String(entry?.tank_name || '').trim();
@@ -448,13 +469,15 @@ function mergeTankEntriesFromRows(rows) {
 
 function toEstoque(row, tanks) {
   const tank = row.vasilhame_id ? tanks.get(row.vasilhame_id) : null;
-  const tankEntries = parseTankEntriesField(row.tank_entries);
+  const tankEntries = parseTankEntriesField(row.tanque_mp ?? row.tank_entries);
+  const tipoRec = tipoRecebimentoCanon(row.tipo_recebimento);
+  const saldoBaixado = row.saldo_baixado ?? row.expedido ?? 0;
   return {
     id: row.legacy_estoque_id || row.legacy_mp_id_text,
-    codigo_estoque: row.codigo_estoque,
+    codigo_estoque: row.id,
     entrada_id: row.legacy_entrada_id,
     entrada_codigo: row.id_entrada,
-    grupo_entrada: row.grupo_entrada,
+    grupo_entrada: row.id_entrada,
     cliente_id: row.cliente_id,
     cliente_nome: row.cliente_nome,
     produto_id: row.produto_id,
@@ -462,26 +485,33 @@ function toEstoque(row, tanks) {
     produto_codigo: row.produto_codigo,
     nota_fiscal: row.nota_fiscal,
     nota_fiscal_troca: row.nota_fiscal_troca,
+    qtd_nota: row.qtd_nota ?? row.saldo_inicial,
     lote: row.lote,
     densidade: row.densidade,
+    densidade_legacy: row.densidade_legacy || null,
     data_fabricacao: row.data_fabricacao,
     data_validade: row.validade_indeterminada ? null : row.data_validade,
     validade_indeterminada: Boolean(row.validade_indeterminada),
     saldo_inicial: row.saldo_inicial,
+    saldo_embalado: row.saldo_embalado ?? 0,
+    saldo_tanque: row.saldo_tanque ?? 0,
+    saldo_tanka: row.saldo_tanka ?? 0,
     unidade_medida: row.unidade_medida,
     saldo_final: row.saldo_final,
-    expedido: row.expedido,
+    saldo_baixado: saldoBaixado,
+    expedido: saldoBaixado,
     // Aliases legados — consumidores ainda não migrados
     quantidade: row.saldo_inicial,
     saldo_atual: row.saldo_final,
     preco_unitario: row.preco_unitario,
     custo_total: row.custo_total,
-    embalado: row.embalado,
-    peso_liquido: row.peso_liquido,
+    embalado: tipoRec === 'EMBALADO',
+    capacidade_embalagem: row.capacidade_embalagem ?? null,
+    peso_liquido: row.capacidade_embalagem ?? null,
     quantidade_embalagens: row.quantidade_embalagens,
     local_armazenagem: row.local_armazenagem || null,
     qtd_paletes: row.qtd_paletes,
-    tipo_recebimento: row.tipo_recebimento,
+    tipo_recebimento: tipoRec,
     tipo_embalagem: row.tipo_embalagem,
     vasilhame_id: row.vasilhame_id,
     status_wms: row.status_wms,
@@ -492,6 +522,7 @@ function toEstoque(row, tanks) {
     bloqueado_por_id: row.bloqueado_por_id || null,
     bloqueado_por_nome: row.bloqueado_por_nome || null,
     tank_storage: Boolean(row.tank_storage) || tankEntries.length > 0,
+    tanque_mp: tankEntries,
     tank_entries: tankEntries,
     lotes: [loteFromRow(row, tank)],
     origem: row.origem,
@@ -545,15 +576,21 @@ function toEntrada(lines, tanks) {
     data_validade: first.validade_indeterminada ? null : first.data_validade,
     validade_indeterminada: Boolean(first.validade_indeterminada),
     saldo_inicial: sumQuantidade,
+    qtd_nota: sum('qtd_nota') || sumQuantidade,
     quantidade: sumQuantidade,
     unidade_medida: first.unidade_medida,
     preco_unitario: first.preco_unitario,
     custo_total: sum('custo_total'),
+    saldo_embalado: sum('saldo_embalado'),
+    saldo_tanque: sum('saldo_tanque'),
+    saldo_tanka: sum('saldo_tanka'),
     saldo_final: sum('saldo_final'),
     saldo_atual: sum('saldo_final'),
-    expedido: sum('expedido'),
-    embalado: first.embalado,
-    peso_liquido: first.peso_liquido,
+    saldo_baixado: sum('saldo_baixado') || sum('expedido'),
+    expedido: sum('saldo_baixado') || sum('expedido'),
+    embalado: tipoRecebimentoCanon(first.tipo_recebimento) === 'EMBALADO',
+    capacidade_embalagem: first.capacidade_embalagem ?? null,
+    peso_liquido: first.capacidade_embalagem ?? null,
     quantidade_embalagens: first.quantidade_embalagens,
     local_armazenagem: first.local_armazenagem || null,
     qtd_paletes: first.qtd_paletes,
@@ -568,8 +605,9 @@ function toEntrada(lines, tanks) {
     granel_peso_minimo: first.granel_peso_minimo,
     granel_peso_maximo: first.granel_peso_maximo,
     granel_margem: first.granel_margem,
-    grupo_entrada: first.grupo_entrada,
+    grupo_entrada: first.id_entrada,
     tank_storage: tankEntries.length > 0 || ordered.some((row) => row.tank_storage),
+    tanque_mp: tankEntries,
     tank_entries: tankEntries,
     lotes,
     origem: first.origem,
@@ -617,9 +655,35 @@ function firstLote(payload) {
 
 function rowFromEstoquePayload(payload, ids) {
   const lote = firstLote(payload) || {};
+  const origem = origemCanon(payload.origem) || 'ARMAZENAGEM';
+  const tipoRec = tipoRecebimentoCanon(
+    lote.tipo_recebimento ?? payload.tipo_recebimento,
+    Boolean(lote.embalado ?? payload.embalado)
+  );
+  const saldoInicial = resolveSaldoInicial(payload, lote);
+  const saldoFinal = resolveSaldoFinal(payload, lote, saldoInicial);
+  const qtdNotaRaw = payload.qtd_nota ?? lote.qtd_nota ?? payload.quantidade_nf ?? lote.quantidade_nf;
+  const qtdNota = qtdNotaRaw != null && qtdNotaRaw !== '' ? Number(qtdNotaRaw) || 0 : saldoInicial;
+  const vasilhameId = nullIfEmpty(lote.vasilhame_id || lote.vasilhame_existente_id || payload.vasilhame_id);
+  const saldos =
+    payload.saldo_embalado != null || payload.saldo_tanque != null || payload.saldo_tanka != null
+      ? {
+          saldo_embalado: Math.max(0, Number(payload.saldo_embalado) || 0),
+          saldo_tanque: Math.max(0, Number(payload.saldo_tanque) || 0),
+          saldo_tanka: Math.max(0, Number(payload.saldo_tanka) || 0),
+        }
+      : resolveModalidadeSaldos({
+          origem,
+          tipoRecebimento: tipoRec,
+          vasilhameId,
+          tankStorage: payload.tank_storage,
+          tanqueMp: payload.tanque_mp ?? payload.tank_entries,
+          saldoFinal,
+        });
+
   return {
     id_entrada: ids.idEntrada,
-    origem: origemCanon(payload.origem) || 'ARMAZENAGEM',
+    origem,
     produto_id: nullIfEmpty(lote.produto_id || payload.produto_id),
     produto_nome: lote.produto_nome || payload.produto_nome || 'Produto sem nome',
     produto_codigo: nullIfEmpty(lote.produto_codigo || payload.produto_codigo),
@@ -628,8 +692,10 @@ function rowFromEstoquePayload(payload, ids) {
     data: payload.data || todayISO(),
     nota_fiscal: nullIfEmpty(lote.nota_fiscal ?? payload.nota_fiscal),
     nota_fiscal_troca: nullIfEmpty(payload.nota_fiscal_troca),
+    qtd_nota: qtdNota,
     lote: nullIfEmpty(lote.lote ?? payload.lote),
     densidade: densidadeForDb(lote.densidade ?? payload.densidade),
+    densidade_legacy: nullIfEmpty(lote.densidade_legacy ?? payload.densidade_legacy),
     data_fabricacao: nullIfEmpty(lote.data_fabricacao ?? payload.data_fabricacao),
     data_validade:
       lote.validade_indeterminada || payload.validade_indeterminada
@@ -639,21 +705,32 @@ function rowFromEstoquePayload(payload, ids) {
       lote.validade_indeterminada || payload.validade_indeterminada
     ),
     fornecedor: nullIfEmpty(payload.fornecedor),
-    saldo_inicial: resolveSaldoInicial(payload, lote),
+    saldo_inicial: saldoInicial,
+    ...saldos,
     unidade_medida: lote.unidade_medida || payload.unidade_medida || 'kg',
     preco_unitario: payload.preco_unitario ?? lote.preco_unitario ?? null,
     custo_total: payload.custo_total ?? null,
-    saldo_final: resolveSaldoFinal(payload, lote, resolveSaldoInicial(payload, lote)),
-    embalado: Boolean(lote.embalado ?? payload.embalado),
-    peso_liquido: lote.peso_liquido ?? payload.peso_liquido ?? null,
-    quantidade_embalagens: lote.quantidade_embalagens ?? payload.quantidade_embalagens ?? null,
+    capacidade_embalagem:
+      lote.capacidade_embalagem ??
+      payload.capacidade_embalagem ??
+      payload.packaging_capacity ??
+      lote.peso_liquido ??
+      payload.peso_liquido ??
+      null,
+    quantidade_embalagens:
+      lote.quantidade_embalagens ??
+      payload.quantidade_embalagens ??
+      payload.packaging_quantity ??
+      null,
     local_armazenagem: nullIfEmpty(
       lote.local_armazenagem ?? payload.local_armazenagem
     ),
     qtd_paletes: lote.qtd_paletes ?? payload.qtd_paletes ?? null,
-    tipo_recebimento: nullIfEmpty(lote.tipo_recebimento),
-    tipo_embalagem: nullIfEmpty(lote.tipo_embalagem),
-    vasilhame_id: nullIfEmpty(lote.vasilhame_id || lote.vasilhame_existente_id),
+    tipo_recebimento: tipoRec,
+    tipo_embalagem: nullIfEmpty(
+      lote.tipo_embalagem ?? payload.tipo_embalagem ?? payload.packaging_type
+    ),
+    vasilhame_id: vasilhameId,
     status_wms: Boolean(payload.status_wms),
     granel_pesagem: Boolean(payload.granel_pesagem),
     granel_ticket: nullIfEmpty(payload.granel_ticket),
@@ -667,9 +744,6 @@ function rowFromEstoquePayload(payload, ids) {
     granel_margem: margem(payload.granel_margem),
     legacy_estoque_id: ids.legacyEstoqueId,
     legacy_entrada_id: ids.legacyEntradaId,
-    legacy_entrada_codigo: nullIfEmpty(payload.entrada_codigo),
-    grupo_entrada: nullIfEmpty(payload.grupo_entrada),
-    codigo_estoque: payload.codigo_estoque ?? null,
     comunicacao_enviada: Boolean(payload.comunicacao_enviada),
     public_token_entrada: nullIfEmpty(payload.public_token),
   };
@@ -692,7 +766,6 @@ const HEADER_KEYS = [
   'granel_peso_minimo',
   'granel_peso_maximo',
   'granel_margem',
-  'grupo_entrada',
 ];
 
 function headerPatch(payload) {
@@ -846,8 +919,7 @@ export function createEntradaEntity() {
         const { error } = await chemflowSupabase
           .from(TABLE)
           .update(stamp(patch))
-          .eq('legacy_entrada_id', id)
-          .or('grupo_entrada.is.null,grupo_entrada.not.like.TB*');
+          .eq('legacy_entrada_id', id);
         throwIfError(error, 'entrada.update');
       }
       return this.get(id);
@@ -971,15 +1043,31 @@ export function createEstoqueEntity() {
       const patch = {};
       const copy = [
         'produto_id', 'produto_nome', 'produto_codigo', 'cliente_id', 'cliente_nome',
-        'nota_fiscal', 'nota_fiscal_troca', 'lote', 'densidade', 'data_fabricacao',
-        'data_validade', 'validade_indeterminada', 'saldo_inicial', 'unidade_medida',
-        'preco_unitario', 'custo_total', 'saldo_final', 'embalado', 'peso_liquido',
+        'nota_fiscal', 'nota_fiscal_troca', 'qtd_nota', 'lote', 'densidade', 'densidade_legacy',
+        'data_fabricacao', 'data_validade', 'validade_indeterminada', 'saldo_inicial',
+        'saldo_embalado', 'saldo_tanque', 'saldo_tanka', 'unidade_medida',
+        'preco_unitario', 'custo_total', 'capacidade_embalagem', 'tipo_embalagem',
         'quantidade_embalagens', 'local_armazenagem', 'qtd_paletes', 'status_wms',
-        'grupo_entrada', 'codigo_estoque',
       ];
       for (const key of copy) {
         if (!Object.prototype.hasOwnProperty.call(payload, key)) continue;
         patch[key] = key === 'densidade' ? densidadeForDb(payload[key]) : payload[key];
+      }
+      if (Object.prototype.hasOwnProperty.call(payload, 'tipo_recebimento') || Object.prototype.hasOwnProperty.call(payload, 'embalado')) {
+        patch.tipo_recebimento = tipoRecebimentoCanon(payload.tipo_recebimento, Boolean(payload.embalado));
+      }
+      if (!Object.prototype.hasOwnProperty.call(patch, 'capacidade_embalagem')) {
+        if (Object.prototype.hasOwnProperty.call(payload, 'packaging_capacity')) {
+          patch.capacidade_embalagem = payload.packaging_capacity;
+        } else if (Object.prototype.hasOwnProperty.call(payload, 'peso_liquido')) {
+          patch.capacidade_embalagem = payload.peso_liquido;
+        }
+      }
+      if (!Object.prototype.hasOwnProperty.call(patch, 'tipo_embalagem') && Object.prototype.hasOwnProperty.call(payload, 'packaging_type')) {
+        patch.tipo_embalagem = nullIfEmpty(payload.packaging_type);
+      }
+      if (!Object.prototype.hasOwnProperty.call(patch, 'quantidade_embalagens') && Object.prototype.hasOwnProperty.call(payload, 'packaging_quantity')) {
+        patch.quantidade_embalagens = payload.packaging_quantity;
       }
       if (Object.prototype.hasOwnProperty.call(patch, 'local_armazenagem')) {
         patch.local_armazenagem = nullIfEmpty(patch.local_armazenagem);
@@ -998,15 +1086,31 @@ export function createEstoqueEntity() {
       ) {
         patch.saldo_inicial = resolveSaldoInicial(payload, lote || {});
       }
+      const hasExplicitModalidade =
+        Object.prototype.hasOwnProperty.call(patch, 'saldo_embalado') ||
+        Object.prototype.hasOwnProperty.call(patch, 'saldo_tanque') ||
+        Object.prototype.hasOwnProperty.call(patch, 'saldo_tanka');
       if (
-        !Object.prototype.hasOwnProperty.call(patch, 'saldo_final') &&
-        (Object.prototype.hasOwnProperty.call(payload, 'saldo_atual') ||
+        !hasExplicitModalidade &&
+        (Object.prototype.hasOwnProperty.call(payload, 'saldo_final') ||
+          Object.prototype.hasOwnProperty.call(payload, 'saldo_atual') ||
           Object.prototype.hasOwnProperty.call(payload, 'current_stock'))
       ) {
-        patch.saldo_final = resolveSaldoFinal(
+        const nextTotal = resolveSaldoFinal(
           payload,
           lote || {},
           patch.saldo_inicial ?? resolveSaldoInicial(payload, lote || {})
+        );
+        Object.assign(
+          patch,
+          resolveModalidadeSaldos({
+            origem: payload.origem || 'ARMAZENAGEM',
+            tipoRecebimento: patch.tipo_recebimento ?? lote?.tipo_recebimento,
+            vasilhameId: patch.vasilhame_id ?? lote?.vasilhame_id,
+            tankStorage: payload.tank_storage,
+            tanqueMp: payload.tanque_mp ?? payload.tank_entries,
+            saldoFinal: nextTotal,
+          })
         );
       }
       Object.assign(patch, headerPatch(payload));
@@ -1014,12 +1118,11 @@ export function createEstoqueEntity() {
         if (lote.produto_nome) patch.produto_nome = lote.produto_nome;
         if (lote.lote != null) patch.lote = nullIfEmpty(lote.lote);
         if (lote.nota_fiscal != null) patch.nota_fiscal = nullIfEmpty(lote.nota_fiscal);
-        if (lote.tipo_recebimento) patch.tipo_recebimento = lote.tipo_recebimento;
+        if (lote.tipo_recebimento) {
+          patch.tipo_recebimento = tipoRecebimentoCanon(lote.tipo_recebimento);
+        }
         if (lote.vasilhame_id || lote.vasilhame_existente_id) {
           patch.vasilhame_id = nullIfEmpty(lote.vasilhame_id || lote.vasilhame_existente_id);
-        }
-        if (lote.ind_mp_id && !patch.grupo_entrada) {
-          patch.grupo_entrada = `INDMP:${lote.ind_mp_id}`;
         }
         if (Object.prototype.hasOwnProperty.call(lote, 'validade_indeterminada')) {
           patch.validade_indeterminada = !!lote.validade_indeterminada;
@@ -1038,8 +1141,14 @@ export function createEstoqueEntity() {
       for (const key of ['produto_id', 'cliente_id', 'vasilhame_id']) {
         if (Object.prototype.hasOwnProperty.call(patch, key)) patch[key] = nullIfEmpty(patch[key]);
       }
-      // Nunca gravar coluna gerada
+      // Nunca gravar colunas geradas ou excluídas
       delete patch.expedido;
+      delete patch.saldo_baixado;
+      delete patch.saldo_final;
+      delete patch.grupo_entrada;
+      delete patch.codigo_estoque;
+      delete patch.embalado;
+      delete patch.peso_liquido;
       assertConfigured('estoque.update');
       const data = await updateByLegacyId(id, patch, 'estoque.update');
       if (!data) return null;
@@ -1124,10 +1233,18 @@ function toMateriaPrima(row) {
     bloqueado_por_nome: row.bloqueado_por_nome || null,
     observations: row.observations,
     tank_storage: row.tank_storage,
-    tank_entries: row.tank_entries,
-    packaging_type: row.packaging_type,
-    packaging_capacity: row.packaging_capacity,
-    packaging_quantity: row.packaging_quantity,
+    tanque_mp: row.tanque_mp ?? row.tank_entries,
+    tank_entries: row.tanque_mp ?? row.tank_entries,
+    tipo_embalagem: row.tipo_embalagem,
+    packaging_type: row.tipo_embalagem,
+    capacidade_embalagem: row.capacidade_embalagem,
+    packaging_capacity: row.capacidade_embalagem,
+    quantidade_embalagens: row.quantidade_embalagens,
+    packaging_quantity: row.quantidade_embalagens,
+    saldo_embalado: row.saldo_embalado ?? 0,
+    saldo_tanque: row.saldo_tanque ?? 0,
+    saldo_tanka: row.saldo_tanka ?? 0,
+    saldo_baixado: row.saldo_baixado ?? row.expedido ?? 0,
     public_token: row.public_token,
   };
 }
@@ -1183,6 +1300,15 @@ export function normalizeMateriaPrimaRealtimePayload(payload) {
 
 function rowFromMp(payload, ids) {
   const nome = payload.mp_name || payload.produto_nome || 'Matéria-prima sem nome';
+  const saldoInicial = Number(payload.initial_stock ?? payload.current_stock) || 0;
+  const saldoFinal = Number(payload.current_stock ?? payload.initial_stock) || 0;
+  const tanqueMp = payload.tanque_mp ?? payload.tank_entries ?? null;
+  const saldos = resolveModalidadeSaldos({
+    origem: 'MATERIA_PRIMA',
+    tankStorage: payload.tank_storage,
+    tanqueMp,
+    saldoFinal,
+  });
   return {
     id_entrada: ids.idEntrada,
     origem: 'MATERIA_PRIMA',
@@ -1191,22 +1317,23 @@ function rowFromMp(payload, ids) {
     cliente_nome: nullIfEmpty(payload.client),
     data: payload.entry_date || todayISO(),
     nota_fiscal: nullIfEmpty(payload.nota_fiscal),
+    qtd_nota: Number(payload.qtd_nota ?? saldoInicial) || 0,
     lote: nullIfEmpty(payload.lot),
     densidade: densityText(payload.density),
     data_fabricacao: nullIfEmpty(payload.manufacture_date),
     data_validade: nullIfEmpty(payload.expiry_date),
     fornecedor: nullIfEmpty(payload.supplier),
-    saldo_inicial: Number(payload.initial_stock ?? payload.current_stock) || 0,
+    saldo_inicial: saldoInicial,
+    ...saldos,
     unidade_medida: payload.unit || 'kg',
     preco_unitario: payload.unit_price ?? null,
-    saldo_final: Number(payload.current_stock ?? payload.initial_stock) || 0,
     status_wms: Boolean(payload.status_wms),
     observations: nullIfEmpty(payload.observations),
     tank_storage: payload.tank_storage ?? null,
-    tank_entries: payload.tank_entries ?? null,
-    packaging_type: nullIfEmpty(payload.packaging_type),
-    packaging_capacity: payload.packaging_capacity ?? null,
-    packaging_quantity: payload.packaging_quantity ?? null,
+    tanque_mp: tanqueMp,
+    tipo_embalagem: nullIfEmpty(payload.tipo_embalagem ?? payload.packaging_type),
+    capacidade_embalagem: payload.capacidade_embalagem ?? payload.packaging_capacity ?? null,
+    quantidade_embalagens: payload.quantidade_embalagens ?? payload.packaging_quantity ?? null,
     public_token: nullIfEmpty(payload.public_token),
     legacy_entrada_id: ids.legacyEntradaId,
     legacy_estoque_id: ids.legacyEstoqueId || null,
@@ -1268,8 +1395,8 @@ async function syncEntradaMirrorsFromMp(canonical, patch) {
   for (const key of [
     'produto_nome', 'produto_codigo', 'cliente_nome', 'nota_fiscal', 'lote',
     'densidade', 'data_fabricacao', 'data_validade', 'fornecedor',
-    'saldo_inicial', 'unidade_medida', 'preco_unitario',
-    'saldo_final', 'status_wms',
+    'saldo_inicial', 'saldo_embalado', 'saldo_tanque', 'saldo_tanka',
+    'unidade_medida', 'preco_unitario', 'status_wms',
   ]) {
     if (Object.prototype.hasOwnProperty.call(patch, key)) mirrorPatch[key] = patch[key];
   }
@@ -1366,14 +1493,32 @@ export function createMateriaPrimaEntity() {
       }
       if (payload.unit != null) patch.unidade_medida = payload.unit || 'kg';
       if (payload.unit_price != null) patch.preco_unitario = payload.unit_price;
-      if (payload.current_stock != null) patch.saldo_final = payload.current_stock;
+      if (payload.current_stock != null) {
+        Object.assign(
+          patch,
+          resolveModalidadeSaldos({
+            origem: 'MATERIA_PRIMA',
+            tankStorage: payload.tank_storage,
+            tanqueMp: payload.tanque_mp ?? payload.tank_entries,
+            saldoFinal: payload.current_stock,
+          })
+        );
+      }
       if (payload.status_wms != null) patch.status_wms = Boolean(payload.status_wms);
       if (payload.observations != null) patch.observations = nullIfEmpty(payload.observations);
       if (payload.tank_storage != null) patch.tank_storage = payload.tank_storage;
-      if (payload.tank_entries != null) patch.tank_entries = payload.tank_entries;
-      if (payload.packaging_type != null) patch.packaging_type = nullIfEmpty(payload.packaging_type);
-      if (payload.packaging_capacity != null) patch.packaging_capacity = payload.packaging_capacity;
-      if (payload.packaging_quantity != null) patch.packaging_quantity = payload.packaging_quantity;
+      if (payload.tanque_mp != null || payload.tank_entries != null) {
+        patch.tanque_mp = payload.tanque_mp ?? payload.tank_entries;
+      }
+      if (payload.tipo_embalagem != null || payload.packaging_type != null) {
+        patch.tipo_embalagem = nullIfEmpty(payload.tipo_embalagem ?? payload.packaging_type);
+      }
+      if (payload.capacidade_embalagem != null || payload.packaging_capacity != null) {
+        patch.capacidade_embalagem = payload.capacidade_embalagem ?? payload.packaging_capacity;
+      }
+      if (payload.quantidade_embalagens != null || payload.packaging_quantity != null) {
+        patch.quantidade_embalagens = payload.quantidade_embalagens ?? payload.packaging_quantity;
+      }
       if (payload.public_token != null) patch.public_token = nullIfEmpty(payload.public_token);
       assertConfigured('mp.update');
       const { data, error } = await chemflowSupabase
@@ -1415,4 +1560,34 @@ export function createMateriaPrimaEntity() {
     subscribe: () => () => {},
     schema: () => ({ properties: {} }),
   };
+}
+
+/**
+ * Transferência transacional interna entre modalidades ('embalado' | 'tanque' | 'tanka').
+ * Preserva saldo_final e saldo_baixado.
+ */
+export async function transferirModalidadeEstoque(estoqueProdutosId, de, para, quantidade) {
+  assertConfigured('transferir_modalidade');
+  const { data, error } = await chemflowSupabase.rpc('ep_transferir_modalidade', {
+    p_estoque_produtos_id: estoqueProdutosId,
+    p_de: de,
+    p_para: para,
+    p_quantidade: quantidade,
+  });
+  throwIfError(error, 'transferir_modalidade');
+  return data;
+}
+
+/**
+ * Baixa transacional atômica por modalidade ('embalado' | 'tanque' | 'tanka').
+ */
+export async function baixarSaldoEstoque(estoqueProdutosId, modalidade, quantidade) {
+  assertConfigured('baixar_saldo');
+  const { data, error } = await chemflowSupabase.rpc('ep_baixar_saldo', {
+    p_estoque_produtos_id: estoqueProdutosId,
+    p_modalidade: modalidade,
+    p_quantidade: quantidade,
+  });
+  throwIfError(error, 'baixar_saldo');
+  return data;
 }
