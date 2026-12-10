@@ -59,9 +59,12 @@ export default function FaturamentoVasilhames() {
       try {
         const isSelective =
           silent && changedSources && changedSources.size > 0 && !changedSources.has('*');
-        const needVas = !isSelective || changedSources.has('t_vasilhames');
+        const needVas = !isSelective || changedSources.has('01_vasilhames');
         const needSaidas = !isSelective || changedSources.has('t_saidas');
-        const needClientes = !isSelective || changedSources.has('t_clientes');
+        const needClientes =
+          !isSelective ||
+          changedSources.has('01_clientes') ||
+          changedSources.has('t_clientes');
         const needTarifas = !isSelective || changedSources.has('t_faturamento_tarifas_vasilhames');
         const needCap = !isSelective || changedSources.has('t_vasilhames_capacidade_nominal');
 
@@ -231,7 +234,7 @@ export default function FaturamentoVasilhames() {
           });
         }
       } catch (syncErr) {
-        console.warn('[FaturamentoVasilhames] sync capacidade t_vasilhames:', syncErr);
+        console.warn('[FaturamentoVasilhames] sync capacidade 01_vasilhames:', syncErr);
       }
 
       const [nextCaps, nextVasilhames] = await Promise.all([

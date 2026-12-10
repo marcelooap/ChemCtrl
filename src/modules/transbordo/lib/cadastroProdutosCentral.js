@@ -280,12 +280,29 @@ export async function registrarUsoProduto({
   const name = String(nome ?? '').trim();
   if (!code || !name) return null;
 
+  const nextAttrs = attrs && typeof attrs === 'object' ? { ...attrs } : {};
+  const clienteNome = String(nextAttrs.cliente_nome || '').trim();
+  if (clienteNome) {
+    try {
+      const { ensureClienteByNome } = await import('@transbordo/lib/ensureCliente');
+      const ensured = await ensureClienteByNome(clienteNome);
+      if (ensured?.id && !nextAttrs.cliente_id) {
+        nextAttrs.cliente_id = ensured.id;
+      }
+      if (ensured?.nome) {
+        nextAttrs.cliente_nome = ensured.nome;
+      }
+    } catch {
+      /* não bloqueia o cadastro do produto */
+    }
+  }
+
   try {
     const id = await callRPC('cadastro_produtos_registrar_uso', {
       p_codigo: code,
       p_nome: name,
       p_modulo: modulo,
-      p_attrs: attrs && typeof attrs === 'object' ? attrs : {},
+      p_attrs: nextAttrs,
     });
     invalidateEntityTableCache('01_cadastro_produtos');
     return id || null;

@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useChemflowClientes } from '@transbordo/hooks/useChemflowCatalogs';
 import { base44 } from '@industrializacao/api/base44Client';
 import { useRealtimeEntity } from '@industrializacao/hooks/useRealtimeEntity';
 import { useQualityResults } from '@industrializacao/hooks/useQualityResults';
@@ -80,12 +81,15 @@ export default function COA() {
     return map;
   }, [productions]);
 
+  const { data: clientesCatalog = [] } = useChemflowClientes();
+
   const clientOptions = useMemo(() => {
     const set = new Set();
+    clientesCatalog.forEach(c => { if (c?.nome?.trim()) set.add(c.nome.trim()); });
     (recipes || []).forEach(r => { if (r.client?.trim()) set.add(r.client.trim()); });
     results.forEach(r => { if (r.client?.trim()) set.add(r.client.trim()); });
     return Array.from(set).sort((a, b) => a.localeCompare(b, i18n.language));
-  }, [recipes, results, i18n.language]);
+  }, [clientesCatalog, recipes, results, i18n.language]);
 
   const debouncedSearch = useDebouncedValue(search, 250);
 

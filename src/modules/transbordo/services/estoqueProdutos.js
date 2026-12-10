@@ -362,7 +362,7 @@ async function vasilhamesById(ids) {
   for (let i = 0; i < unique.length; i += 200) {
     const slice = unique.slice(i, i + 200);
     const { data, error } = await chemflowSupabase
-      .from('t_vasilhames')
+      .from('01_vasilhames')
       .select('id, placa, barril, volume, tara, lacres, eslinga, gps, menor_teste, fracionado, peso_bruto')
       .in('id', slice);
     throwIfError(error, 'vasilhames');

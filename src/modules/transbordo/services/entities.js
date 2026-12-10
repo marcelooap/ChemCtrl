@@ -7,6 +7,7 @@ import { queryClientInstance, QUERY_STALE_TIMES } from '@/lib/query-client';
 import { LIST_PROJECTIONS } from '@shared/lib/pagination';
 import { withLoteList } from '@transbordo/lib/lotesList';
 import { createEntradaEntity, createEstoqueEntity } from '@transbordo/services/estoqueProdutos';
+import { createTransbordoVasilhamesEntity } from '@shared/services/vasilhames';
 
 /**
  * Tabelas de catálogo/configuração com cache compartilhado via TanStack Query.
@@ -15,7 +16,7 @@ import { createEntradaEntity, createEstoqueEntity } from '@transbordo/services/e
  * ficam explicitamente FORA deste mapa (staleTime = 0) para nunca servir saldo stale.
  */
 const CATALOG_TABLE_STALE_MS = Object.freeze({
-  t_clientes: QUERY_STALE_TIMES.catalog,
+  '01_clientes': QUERY_STALE_TIMES.catalog,
   '01_cadastro_produtos': QUERY_STALE_TIMES.catalog,
   '01_cadastro_tanka': QUERY_STALE_TIMES.catalog,
   t_operadores: QUERY_STALE_TIMES.catalog,
@@ -58,7 +59,7 @@ const LIST_HARD_CAP = 20000;
  * Demais tabelas continuam com `select *` + paginação em lotes.
  */
 const DEFAULT_LIST_SELECT = {
-  t_vasilhames: LIST_PROJECTIONS.t_vasilhames,
+  '01_vasilhames': LIST_PROJECTIONS['01_vasilhames'],
 };
 
 /** PK não é `id` (ex.: checklist config usa cliente_id). */
@@ -142,6 +143,7 @@ async function fetchAllPages({
 }
 
 const TABLE_FALLBACKS = {
+  '01_clientes': ['01_clientes', 't_clientes'],
   '01_cadastro_produtos': ['01_cadastro_produtos', 'cadastro_produtos', 't_produtos'],
   // Ajuste 01: mestre único com fallback transitório durante rollout.
   '01_cadastro_tanka': ['01_cadastro_tanka', 'cadastro_tanka'],
@@ -476,7 +478,7 @@ function createEntity(preferredTable) {
 }
 
 export const entities = {
-  clientes: createEntity('t_clientes'),
+  clientes: createEntity('01_clientes'),
   produtos: createEntity('01_cadastro_produtos'),
   /** Mestre único 01_cadastro_tanka (Ajuste 01). */
   isotanques: createEntity('01_cadastro_tanka'),
@@ -484,7 +486,7 @@ export const entities = {
   entradas: createEntradaEntity(),
   estoque: createEstoqueEntity(),
   transbordos: createEntity('t_transbordos'),
-  vasilhames: createEntity('t_vasilhames'),
+  vasilhames: createTransbordoVasilhamesEntity(),
   estoqueAjustesManuais: createEntity('01_estoque_ajuste'),
   saidas: createEntity('t_saidas'),
   filtracoes: createEntity('t_filtracoes'),

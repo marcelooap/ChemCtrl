@@ -22,10 +22,16 @@ import {
 } from '@industrializacao/api/supabaseClient';
 import { getSessionId } from '@industrializacao/api/rpcClient';
 import { normalizeMateriaPrimaRealtimePayload } from '@transbordo/services/estoqueProdutos';
+import {
+  normalizeContainerRealtimePayload,
+  normalizeContainerOriginRealtimePayload,
+} from '@shared/services/vasilhames';
 
 /** Normalizadores por entidade — raw postgres_changes → shape da API da tela. */
 const ENTITY_REALTIME_NORMALIZERS = {
   RawMaterialStock: normalizeMateriaPrimaRealtimePayload,
+  Container: normalizeContainerRealtimePayload,
+  ContainerOrigin: normalizeContainerOriginRealtimePayload,
 };
 
 function safeExecute(callback) {

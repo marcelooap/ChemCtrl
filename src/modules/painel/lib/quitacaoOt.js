@@ -905,11 +905,8 @@ export async function listQuitacaoOtClientes() {
   const names = new Set();
 
   try {
-    const { data } = await chemflowSupabase
-      .from('t_clientes')
-      .select('nome')
-      .order('nome', { ascending: true })
-      .limit(2000);
+    const { entities } = await import('@transbordo/services/entities');
+    const data = await entities.clientes.list('nome', { select: 'nome' });
     for (const c of data || []) {
       const n = asText(c?.nome);
       if (n) names.add(n);

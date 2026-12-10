@@ -12,7 +12,7 @@ DECLARE
     't_vasilhames',
     't_material_reservas',
     't_agendamentos_carregamento',
-    't_clientes',
+    '01_clientes',
     't_saidas',
     't_saida_leituras',
     't_transbordo_validacoes',

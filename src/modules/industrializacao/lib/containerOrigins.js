@@ -154,7 +154,7 @@ export function sliceOriginsForWithdrawal(origins, withdrawnVolume, decimals = 3
   return slices;
 }
 
-/** Synthetic origin from legacy container when no ind_composicao_vasilhame rows exist. */
+/** Synthetic origin from legacy container when no 01_vasilhames.composicao items exist. */
 export const legacyOriginFromContainer = (container) => {
   if (!container?.id) return null;
   if (!container.production_id && !container.op_number) return null;
@@ -242,12 +242,27 @@ export function collapseDuplicateOrigins(origins, containerVolume = null) {
 }
 
 /**
- * Effective origins for a container (DB rows or single legacy synthetic).
+ * Effective origins for a container (origin rows, embedded 01_vasilhames.composicao, or single legacy synthetic).
  */
 export const effectiveOriginsOfContainer = (origins, container) => {
   const fromDb = originsOfContainer(origins, container?.id);
   if (fromDb.length > 0) {
     return collapseDuplicateOrigins(fromDb, container?.volume);
+  }
+  const embedded = Array.isArray(container?.composicao) && container.composicao.length > 0
+    ? container.composicao.map((o) => ({
+        ...o,
+        container_id: o.container_id || container.id,
+        op_number: o.op_number ?? o.numero_op ?? null,
+        lot: o.lot ?? o.lote ?? null,
+        volume: o.volume ?? o.volume_atual ?? 0,
+        initial_volume: o.initial_volume ?? o.volume_inicial ?? o.volume ?? o.volume_atual ?? 0,
+        operator: o.operator ?? o.operador ?? null,
+        created_date: o.created_date ?? o.created_at ?? null,
+      }))
+    : [];
+  if (embedded.length > 0) {
+    return collapseDuplicateOrigins(embedded, container?.volume);
   }
   const legacy = legacyOriginFromContainer(container);
   return legacy ? [legacy] : [];

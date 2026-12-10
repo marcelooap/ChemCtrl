@@ -28,6 +28,8 @@ import {
   deleteTanka,
   normalizeTankaRow,
 } from '@transbordo/lib/cadastroTankaCentral';
+import { useChemflowClientes } from '@transbordo/hooks/useChemflowCatalogs';
+import { ensureClienteByNome } from '@transbordo/lib/ensureCliente';
 import { tankaUsadaNaIndustrializacao } from '@industrializacao/lib/tankaIndustrializacao';
 import { buildTankBalance } from '@industrializacao/lib/tankBalance';
 
@@ -138,18 +140,21 @@ export default function Tankagem() {
     };
   }, []);
 
+  const { data: clientesCatalog = [] } = useChemflowClientes();
+
   const clientOptions = useMemo(() => {
     const clients = new Map();
     const add = (nome) => {
       const value = String(nome || '').trim();
       if (value && !clients.has(value)) clients.set(value, true);
     };
+    clientesCatalog.forEach((c) => add(c?.nome));
     recipes.forEach((r) => add(r.client));
     produtos.forEach((p) => add(p.cliente_nome || p.client));
     return Array.from(clients.keys()).sort((a, b) =>
       a.localeCompare(b, 'pt-BR', { sensitivity: 'base' })
     );
-  }, [recipes, produtos]);
+  }, [clientesCatalog, recipes, produtos]);
 
   /** Produtos do cliente selecionado, sem duplicar por nome normalizado. */
   const produtoOptions = useMemo(() => {
@@ -331,10 +336,12 @@ export default function Tankagem() {
     }
     setSaving(true);
     try {
+      const ensuredCliente = await ensureClienteByNome(form.client.trim()).catch(() => null);
       const payload = {
         codigo_itku: form.codigo_itku?.trim() || null,
         nome: form.name.trim(),
-        cliente_nome: form.client.trim(),
+        cliente_id: ensuredCliente?.id || null,
+        cliente_nome: ensuredCliente?.nome || form.client.trim(),
         produto_id: form.produto_id || null,
         produto_nome: form.produto_nome?.trim() || null,
         capacidade: form.capacidade === '' || form.capacidade == null

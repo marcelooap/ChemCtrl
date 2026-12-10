@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useChemflowClientes } from '@transbordo/hooks/useChemflowCatalogs';
 import { base44 } from '@industrializacao/api/base44Client';
 import { useOutletContext } from 'react-router-dom';
 import { Package, Box as BoxIcon, Cylinder, FileText, Search, FileSpreadsheet } from 'lucide-react';
@@ -97,11 +98,14 @@ export default function EstoqueCliente() {
 
   const effectiveClient = externoClient || (showClientFilter && selectedClient !== 'all' ? selectedClient : null);
 
+  const { data: clientesCatalog = [] } = useChemflowClientes({ enabled: showClientFilter });
+
   const clientList = useMemo(() => {
     const allClients = new Set();
+    clientesCatalog.forEach(c => { if (c?.nome?.trim()) allClients.add(c.nome.trim()); });
     [...stocks, ...containers, ...tanks].forEach(i => { if (i.client) allClients.add(i.client); });
     return Array.from(allClients).sort((a, b) => a.localeCompare(b, i18n.language));
-  }, [stocks, containers, tanks, i18n.language]);
+  }, [clientesCatalog, stocks, containers, tanks, i18n.language]);
 
   const filteredStocks = useMemo(() => {
     let result = stocks;

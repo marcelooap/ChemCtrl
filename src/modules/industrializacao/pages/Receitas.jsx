@@ -28,6 +28,8 @@ import { fmtNumber, fmtCurrency, fmtVolume, fmtDate, todayDateInputValue } from 
 import { canManageRecipeFds, canRemoveRecipeFds, canViewRecipeFds, hasPermission } from '@industrializacao/lib/permissions';
 import { calcPriceWithoutTax } from '@industrializacao/lib/recipePricing';
 import { uploadRecipeDocument, deleteRecipeDocument, copyRecipeDocument, getRecipeDocStorageUrl, validatePdfFile, DOC_TYPES } from '@industrializacao/api/storage';
+import { useChemflowClientes } from '@transbordo/hooks/useChemflowCatalogs';
+import { ensureClienteByNome } from '@transbordo/lib/ensureCliente';
 import { useDebouncedValue } from '@industrializacao/hooks/useDebouncedValue';
 import {
   formatRevisionLabel,
@@ -299,12 +301,17 @@ export default function Receitas() {
   /** Uma linha por produto (sempre a revisão mais recente) — usada na listagem. */
   const latestRecipes = useMemo(() => getLatestRecipes(recipes), [recipes]);
 
+  const { data: clientesCatalog = [] } = useChemflowClientes();
+
   const clientOptions = useMemo(() => {
     const set = new Set();
-    recipes.forEach(r => { if (r.client) set.add(r.client); });
-    stocks.forEach(s => { if (s.client) set.add(s.client); });
-    return Array.from(set).map(v => ({ value: v, label: v }));
-  }, [recipes, stocks]);
+    clientesCatalog.forEach(c => { if (c?.nome?.trim()) set.add(c.nome.trim()); });
+    recipes.forEach(r => { if (r.client?.trim()) set.add(r.client.trim()); });
+    stocks.forEach(s => { if (s.client?.trim()) set.add(s.client.trim()); });
+    return Array.from(set)
+      .sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }))
+      .map(v => ({ value: v, label: v }));
+  }, [clientesCatalog, recipes, stocks]);
 
   const [catalogProdutos, setCatalogProdutos] = useState([]);
 
@@ -610,6 +617,10 @@ export default function Receitas() {
         toast({ title: t('recipes.fds.errors.title'), description: t(`recipes.fds.errors.${validation.error}`), variant: 'destructive' });
         return;
       }
+    }
+
+    if (form.client?.trim()) {
+      ensureClienteByNome(form.client.trim()).catch(() => {});
     }
 
     const mps = stripMpRowKeys(

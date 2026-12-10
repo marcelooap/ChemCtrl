@@ -6,6 +6,8 @@ import { Input } from '@shared/components/ui/input';
 import Combobox from '@shared/components/ui/combobox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@shared/components/ui/select';
 import { Switch } from '@shared/components/ui/switch';
+import SearchableSelect from '@transbordo/components/cadastro/SearchableSelect';
+import { useChemflowClientes } from '@transbordo/hooks/useChemflowCatalogs';
 import { fmtNumber, fmtMass, getIntlLocale } from '@/i18n/formatters';
 import { calcPackagingQty } from '@industrializacao/lib/stockUtils';
 import {
@@ -112,6 +114,8 @@ function MpEntryFormFields({
 }) {
   const { t } = useTranslation();
 
+  const { data: clientesCatalog = [] } = useChemflowClientes();
+
   const clientTanks = useMemo(() => {
     const client = (form.client || '').trim();
     if (!client) return [];
@@ -195,13 +199,15 @@ function MpEntryFormFields({
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="text-xs font-medium text-muted-foreground">{t('rawMaterialStock.form.client')}</label>
-          <Input
-            value={form.client}
-            onChange={(e) => {
-              const nextClient = e.target.value;
+          <SearchableSelect
+            value={form.client || ''}
+            options={clientesCatalog}
+            getOptionLabel={(c) => c.nome}
+            getOptionValue={(c) => c.id}
+            onChange={(label) => {
               onChange({
                 ...form,
-                client: nextClient,
+                client: label,
                 tank_entries: (form.tank_entries || []).map((entry) => ({ ...entry, tank_name: '' })),
               });
             }}

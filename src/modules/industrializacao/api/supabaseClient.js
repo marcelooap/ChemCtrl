@@ -9,6 +9,10 @@ import { HttpError, parseRetryAfterHeader } from '@industrializacao/lib/HttpErro
 import { withCache, invalidate } from '@industrializacao/lib/queryCache';
 import { getCacheTtlForEntity } from '@industrializacao/lib/rateLimitConfig';
 import { createMateriaPrimaEntity } from '@transbordo/services/estoqueProdutos';
+import {
+  createIndContainerEntity,
+  createIndContainerOriginEntity,
+} from '@shared/services/vasilhames';
 
 const supabaseUrl = 'https://cpzibnwytukcgxeamfhp.supabase.co';
 const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNwemlibnd5dHVrY2d4ZWFtZmhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE3NTcyMjksImV4cCI6MjA5NzMzMzIyOX0.28Y66Ba_u1GyQNnDpsdPXLiGHvcn_BkjGOyHsBPSqR0';
@@ -39,8 +43,9 @@ const entityTableMap = {
   // Mestre único 01_cadastro_tanka (Ajuste 01).
   Tank: '01_cadastro_tanka',
   Transfer: 'ind_transbordo_ind',
-  Container: 'ind_lista_vasilhames',
-  ContainerOrigin: 'ind_composicao_vasilhame',
+  // Tabela unificada de vasilhames (Industrialização + Transbordo + composição JSONB).
+  Container: '01_vasilhames',
+  ContainerOrigin: '01_vasilhames',
   // Ajuste 01; resolvePhysicalTable faz fallback transitório.
   Order: '01_cadastro_pedidos_ind',
   // Ajuste 01; resolvePhysicalTable faz fallback transitório.
@@ -218,7 +223,7 @@ const cleanData = (data) => {
 };
 
 /** Tables introduced by later migrations — list/filter must not break core flows if absent. */
-const OPTIONAL_TABLES = new Set(['ind_composicao_vasilhame', 'ind_programacao_demanda', 'ind_validacoes']);
+const OPTIONAL_TABLES = new Set(['ind_programacao_demanda', 'ind_validacoes']);
 
 const isMissingTableError = (code, msg) => {
   const m = String(msg || '');
@@ -536,17 +541,17 @@ const createEntity = (entityName, preferredTableName) => {
   };
 };
 
-function materiaPrimaEntity(entityName) {
-  const api = createMateriaPrimaEntity();
+function wrappedCustomEntity(entityName, api) {
   const touch = (eventType, record, old) => {
     invalidate(entityName);
     emitEntityChange(entityName, { eventType, new: record || null, old: old || null });
   };
   return {
     list: (...args) => api.list(...args),
+    ...(api.listPage ? { listPage: (...args) => api.listPage(...args) } : {}),
     filter: (...args) => api.filter(...args),
     get: (...args) => api.get(...args),
-    getByIds: (...args) => api.getByIds(...args),
+    ...(api.getByIds ? { getByIds: (...args) => api.getByIds(...args) } : {}),
     create: async (payload) => {
       const row = await api.create(payload);
       touch('INSERT', row);
@@ -562,16 +567,33 @@ function materiaPrimaEntity(entityName) {
       touch('DELETE', null, { id });
       return ok;
     },
-    bulkCreate: async (rows) => {
-      const created = await api.bulkCreate(rows);
-      created.forEach((row) => touch('INSERT', row));
-      return created;
-    },
-    bulkUpdate: async (rows) => {
-      const updated = await api.bulkUpdate(rows);
-      updated.forEach((row) => touch('UPDATE', row));
-      return updated;
-    },
+    ...(api.bulkCreate
+      ? {
+          bulkCreate: async (rows) => {
+            const created = await api.bulkCreate(rows);
+            created.forEach((row) => touch('INSERT', row));
+            return created;
+          },
+        }
+      : {}),
+    ...(api.bulkUpdate
+      ? {
+          bulkUpdate: async (rows) => {
+            const updated = await api.bulkUpdate(rows);
+            updated.forEach((row) => touch('UPDATE', row));
+            return updated;
+          },
+        }
+      : {}),
+    ...(api.updateMany
+      ? {
+          updateMany: async (query, patch) => {
+            const result = await api.updateMany(query, patch);
+            touch('REFRESH');
+            return result;
+          },
+        }
+      : {}),
     deleteMany: async (query) => {
       const result = await api.deleteMany(query);
       touch('REFRESH');
@@ -582,14 +604,24 @@ function materiaPrimaEntity(entityName) {
   };
 }
 
+function materiaPrimaEntity(entityName) {
+  return wrappedCustomEntity(entityName, createMateriaPrimaEntity());
+}
+
 export const createSupabaseEntities = () => {
   const entities = {};
   Object.entries(entityTableMap).forEach(([entityName, tableName]) => {
     // As colunas são descobertas na primeira escrita que precisar delas (getTableColumns),
     // e não no boot — evita 22 requisições antes do primeiro render.
-    entities[entityName] = entityName === 'RawMaterialStock'
-      ? materiaPrimaEntity(entityName)
-      : createEntity(entityName, tableName);
+    if (entityName === 'RawMaterialStock') {
+      entities[entityName] = materiaPrimaEntity(entityName);
+    } else if (entityName === 'Container') {
+      entities[entityName] = wrappedCustomEntity(entityName, createIndContainerEntity());
+    } else if (entityName === 'ContainerOrigin') {
+      entities[entityName] = wrappedCustomEntity(entityName, createIndContainerOriginEntity());
+    } else {
+      entities[entityName] = createEntity(entityName, tableName);
+    }
   });
   return entities;
 };

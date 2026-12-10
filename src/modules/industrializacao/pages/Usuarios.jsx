@@ -15,6 +15,8 @@ import { grantDefaultUserPermissions, listProfiles } from '@industrializacao/lib
 import { Can } from '@industrializacao/lib/rbac/Can';
 import { useDebouncedValue } from '@industrializacao/hooks/useDebouncedValue';
 import { useSubmitGuard } from '@industrializacao/hooks/useSubmitGuard';
+import SearchableSelect from '@transbordo/components/cadastro/SearchableSelect';
+import { useChemflowClientes } from '@transbordo/hooks/useChemflowCatalogs';
 
 const emptyForm = {
   nome_completo: '',
@@ -28,6 +30,7 @@ const emptyForm = {
 };
 
 export default function Usuarios() {
+  const { data: clientesCatalog = [] } = useChemflowClientes();
   const { t } = useTranslation();
   const { user: currentUser } = useInternalAuth();
   const { data: users, loading, reload: load } = useRealtimeEntity('Usuario', () => base44.entities.Usuario.list('-created_date', 200));
@@ -426,7 +429,14 @@ export default function Usuarios() {
             {form.tipo === 'externo' && (
               <div>
                 <label className="text-xs font-medium text-muted-foreground mb-1 block">{t('users.fields.client')} *</label>
-                <Input value={form.cliente} onChange={(e) => setForm({ ...form, cliente: e.target.value })} placeholder={t('users.placeholders.client')} />
+                <SearchableSelect
+                  value={form.cliente || ''}
+                  options={clientesCatalog}
+                  getOptionLabel={(c) => c.nome}
+                  getOptionValue={(c) => c.id}
+                  onChange={(label) => setForm({ ...form, cliente: label })}
+                  placeholder={t('users.placeholders.client')}
+                />
               </div>
             )}
           </div>

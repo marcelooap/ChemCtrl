@@ -427,9 +427,18 @@ export default function Vasilhames() {
         // gravações da própria tela (silent) forçam releitura.
         const [workspace, prods, cliens, ents] = await Promise.all([
           loadTransbordoWorkspaceLists({ force: silent }),
-          listProdutos({ modulo: "ARMAZENAGEM" }),
-          entities.clientes.list(),
-          entities.entradas.list(undefined, { skipTankHydration: true }),
+          listProdutos({ modulo: "ARMAZENAGEM" }).catch((err) => {
+            console.warn("[Transbordo] Falha ao carregar produtos:", err);
+            return [];
+          }),
+          entities.clientes.list().catch((err) => {
+            console.warn("[Transbordo] Falha ao carregar clientes:", err);
+            return [];
+          }),
+          entities.entradas.list(undefined, { skipTankHydration: true }).catch((err) => {
+            console.warn("[Transbordo] Falha ao carregar entradas:", err);
+            return [];
+          }),
         ]);
         if (isStale()) return;
 
@@ -438,7 +447,8 @@ export default function Vasilhames() {
         if (!silent) setLoading(false);
 
         void runBackgroundSync({ seq, isStale, workspace, prods, cliens, ents });
-      } catch {
+      } catch (err) {
+        console.error("[Transbordo] Falha ao carregar vasilhames:", err);
         if (isStale()) return;
         if (!silent) setVasilhames([]);
         if (!silent) setLoading(false);

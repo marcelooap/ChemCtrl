@@ -5,7 +5,7 @@ import { LIST_PROJECTIONS } from '@shared/lib/pagination';
 const indEntities = createSupabaseEntities();
 
 const VASILIAME_SELECT =
-  LIST_PROJECTIONS.t_vasilhames ||
+  LIST_PROJECTIONS['01_vasilhames'] ||
   'id,created_at,updated_at,placa,barril,volume,tara,lacres,eslinga,gps,menor_teste,status';
 
 const CONTAINER_SELECT =
@@ -131,7 +131,7 @@ async function lookupInIndustrializacao(placaKey) {
 }
 
 /**
- * Busca dados de embalagem já registrados (prioridade: OT / t_vasilhames).
+ * Busca dados de embalagem já registrados (prioridade: OT / 01_vasilhames).
  * Retorna campos no formato do formulário de Envase (EN keys).
  */
 export async function lookupEnvasePackagingByPlaca(placa) {
@@ -159,7 +159,7 @@ export async function lookupEnvasePackagingByPlaca(placa) {
     const fromInd = await lookupInIndustrializacao(placaKey);
     if (fromInd) return mapContainerToEnvaseFields(fromInd);
   } catch (err) {
-    console.warn('[envasePlacaLookup] falha ao consultar ind_lista_vasilhames:', err);
+    console.warn('[envasePlacaLookup] falha ao consultar 01_vasilhames (Industrialização):', err);
   }
 
   return null;

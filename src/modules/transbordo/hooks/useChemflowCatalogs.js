@@ -20,7 +20,7 @@ export function useChemflowClientes(options = {}) {
     queryKey: CHEM_FLOW_QUERY_KEYS.clientes,
     queryFn: () =>
       entities.clientes.list('nome', {
-        select: LIST_PROJECTIONS.t_clientes,
+        select: LIST_PROJECTIONS['01_clientes'],
       }),
     staleTime: CATALOG_STALE_MS,
     enabled: options.enabled !== false,
@@ -67,7 +67,7 @@ export function useChemflowVasilhamesPage(
         page,
         pageSize,
         sort,
-        select: select || LIST_PROJECTIONS.t_vasilhames,
+        select: select || LIST_PROJECTIONS['01_vasilhames'],
         filters,
       }),
     staleTime: OPERATIONAL_STALE_MS,

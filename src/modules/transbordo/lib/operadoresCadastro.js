@@ -217,7 +217,7 @@ export async function syncOperadorNomeNoHistorico(oldName, nextName) {
     await entities.transbordos.bulkUpdate(transbordoPatches);
   }
 
-  const vasilhames = await fetchAllRows('t_vasilhames', 'id, responsavel');
+  const vasilhames = await fetchAllRows('01_vasilhames', 'id, responsavel');
   const vasilhamePatches = [];
   for (const row of vasilhames) {
     const parts = String(row.responsavel || '')

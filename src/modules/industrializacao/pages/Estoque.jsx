@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useChemflowClientes } from '@transbordo/hooks/useChemflowCatalogs';
+import { ensureClienteByNome } from '@transbordo/lib/ensureCliente';
 import { base44 } from '@industrializacao/api/base44Client';
 import { useRealtimeEntity } from '@industrializacao/hooks/useRealtimeEntity';
 import { useRecipes } from '@industrializacao/hooks/useRecipes';
@@ -187,12 +189,15 @@ export default function Estoque() {
     );
   }, [catalogProdutos, recipes]);
 
+  const { data: clientesCatalog = [] } = useChemflowClientes();
+
   const clientOptions = useMemo(() => {
     const set = new Set();
+    clientesCatalog.forEach(c => { if (c?.nome?.trim()) set.add(c.nome.trim()); });
     items.forEach(i => { if (i.client && i.client.trim()) set.add(i.client.trim()); });
     movements.forEach(m => { if (m.client && m.client.trim()) set.add(m.client.trim()); });
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  }, [items, movements]);
+  }, [clientesCatalog, items, movements]);
 
   const productOptions = useMemo(() => {
     const byKey = new Map();
@@ -421,6 +426,10 @@ export default function Estoque() {
 
     setSaving(true);
     try {
+      const uniqueClients = [...new Set(forms.map((f) => String(f?.client || '').trim()).filter(Boolean))];
+      if (uniqueClients.length > 0) {
+        await Promise.all(uniqueClients.map((nome) => ensureClienteByNome(nome).catch(() => {})));
+      }
       if (editing) {
         const form = forms[0];
         const data = buildMpStockPayload(form, { isEditing: true });

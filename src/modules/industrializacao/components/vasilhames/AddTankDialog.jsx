@@ -20,6 +20,9 @@ import {
 } from '@industrializacao/lib/cadastroProdutosOptions';
 import { registrarUsoProduto } from '@transbordo/lib/cadastroProdutosCentral';
 import { ensureTankaByNome } from '@transbordo/lib/cadastroTankaCentral';
+import SearchableSelect from '@transbordo/components/cadastro/SearchableSelect';
+import { useChemflowClientes } from '@transbordo/hooks/useChemflowCatalogs';
+import { ensureClienteByNome } from '@transbordo/lib/ensureCliente';
 
 const emptyForm = () => ({
   container_number: '',
@@ -105,6 +108,8 @@ export default function AddTankDialog({ open, onOpenChange, onSaved }) {
 
   const fmt3 = (n) => fmtNumber(n, { minimumFractionDigits: 3, maximumFractionDigits: 3 }, lang);
 
+  const { data: clientesCatalog = [] } = useChemflowClientes();
+
   const handleSave = async () => {
     if (!isValid) {
       toast({ title: t('containers.addTank.errors.required'), variant: 'destructive' });
@@ -116,6 +121,9 @@ export default function AddTankDialog({ open, onOpenChange, onSaved }) {
       const maxRegId = existing.reduce((max, c) => Math.max(max, c.registration_id || 0), 0);
 
       const operatorName = internalUser?.nome_completo || internalUser?.nome || '';
+      if (form.client?.trim()) {
+        await ensureClienteByNome(form.client.trim()).catch(() => {});
+      }
       // Free-text / produto novo: garante presença no cadastro central
       try {
         await registrarUsoProduto({
@@ -200,7 +208,15 @@ export default function AddTankDialog({ open, onOpenChange, onSaved }) {
               </div>
               <div>
                 <label className="text-xs font-medium text-gray-500 mb-1 block">{t('common.client')}</label>
-                <Input value={form.client} onChange={e => set('client', e.target.value)} className="h-10 text-sm" placeholder={t('common.client')} />
+                <SearchableSelect
+                  value={form.client || ''}
+                  options={clientesCatalog}
+                  getOptionLabel={(c) => c.nome}
+                  getOptionValue={(c) => c.id}
+                  onChange={(label) => set('client', label)}
+                  placeholder={t('common.client')}
+                  inputClassName="h-10 text-sm"
+                />
               </div>
               <div>
                 <label className="text-xs font-medium text-gray-500 mb-1 block">{t('common.lot')}</label>
