@@ -328,7 +328,7 @@ export function toDbTransbordoPayload(
   }
 
   if (has('operador_usuario_id')) {
-    out.operador_usuario_id = nullIfInvalidUuid(payload.operador_usuario_id);
+    out.operador_usuario_id = nullIfEmptyText(payload.operador_usuario_id);
   }
 
   if (has('observacoes') || has('observations') || has('observacao')) {
@@ -356,7 +356,7 @@ export function toDbTransbordoPayload(
     out.validado_em = payload.validado_em || null;
   }
   if (has('created_by_id')) {
-    out.created_by_id = nullIfInvalidUuid(payload.created_by_id);
+    out.created_by_id = nullIfEmptyText(payload.created_by_id);
   }
   if (has('criado_por_nome')) {
     out.criado_por_nome = nullIfEmptyText(payload.criado_por_nome);
@@ -650,7 +650,7 @@ export function toDbExpedicaoPayload(
     out.validado_em = payload.validado_em || null;
   }
   if (has('created_by_id')) {
-    out.created_by_id = nullIfInvalidUuid(payload.created_by_id);
+    out.created_by_id = nullIfEmptyText(payload.created_by_id);
   }
   if (has('criado_por_nome')) {
     out.criado_por_nome = nullIfEmptyText(payload.criado_por_nome);

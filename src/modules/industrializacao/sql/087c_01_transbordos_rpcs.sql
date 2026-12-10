@@ -3,7 +3,8 @@
 -- PARTE 3 de 3 — Atualização das RPCs do sistema para public."01_transbordos"
 -- e public."01_expedicao" (zero lock de tabela, executa em < 1s).
 --
--- Pré-requisito: 087a_01_transbordos_e_01_expedicao_tabelas_e_dados.sql já aplicado.
+-- Pré-requisito: 087a_01_transbordos_e_01_expedicao_tabelas_e_dados.sql e
+-- 087e_ids_usuario_texto_e_ressincronizacao.sql (IDs de usuário em text) já aplicados.
 -- Idempotente: pode ser reexecutado com segurança.
 -- =============================================================================
 
@@ -209,12 +210,12 @@ BEGIN
     COALESCE((p_payload ->> 'volume_total')::numeric, 0),
     COALESCE((p_payload ->> 'massa_total')::numeric, 0),
     COALESCE(p_payload -> 'operadores', '[]'::jsonb),
-    NULLIF(p_payload ->> 'operador_usuario_id', '')::uuid,
+    NULLIF(btrim(p_payload ->> 'operador_usuario_id'), ''),
     NULLIF(p_payload ->> 'observacoes', ''),
     COALESCE(p_payload -> 'origens', '[]'::jsonb),
     COALESCE(p_payload -> 'destinos', '[]'::jsonb),
     CASE WHEN upper(COALESCE(p_payload ->> 'validacao', 'VALIDADO')) = 'PENDENTE' THEN 'PENDENTE' ELSE 'VALIDADO' END,
-    NULLIF(p_payload ->> 'created_by_id', '')::uuid,
+    NULLIF(btrim(p_payload ->> 'created_by_id'), ''),
     NULLIF(btrim(p_payload ->> 'criado_por_nome'), '')
   )
   RETURNING * INTO v_row;

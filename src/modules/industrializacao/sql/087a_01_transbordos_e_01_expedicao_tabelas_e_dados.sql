@@ -63,7 +63,7 @@ BEGIN
   SELECT COUNT(*) INTO v_collisions
     FROM public.t_transbordos tb
     JOIN public.ind_transbordo_ind ind
-      ON ind.id::uuid = tb.id;
+      ON ind.id::text = tb.id::text;
 
   IF v_collisions > 0 THEN
     RAISE EXCEPTION '087a: encontradas % colisões de UUID entre t_transbordos e ind_transbordo_ind.', v_collisions;
@@ -91,7 +91,7 @@ CREATE TABLE public."01_transbordos" (
   volume_total         numeric NOT NULL DEFAULT 0,
   massa_total          numeric NOT NULL DEFAULT 0,
   operadores           jsonb NOT NULL DEFAULT '[]'::jsonb,
-  operador_usuario_id  uuid,
+  operador_usuario_id  text,
   observacoes          text,
 
   origens              jsonb NOT NULL DEFAULT '[]'::jsonb,
@@ -104,7 +104,7 @@ CREATE TABLE public."01_transbordos" (
   validado_por_nome    text,
   validado_em          timestamptz,
 
-  created_by_id        uuid,
+  created_by_id        text,
   criado_por_nome      text,
   created_at           timestamptz NOT NULL DEFAULT now(),
   updated_at           timestamptz NOT NULL DEFAULT now()
@@ -167,7 +167,7 @@ CREATE TABLE public."01_expedicao" (
   validado_por_nome     text,
   validado_em           timestamptz,
 
-  created_by_id         uuid,
+  created_by_id         text,
   criado_por_nome       text,
   created_at            timestamptz NOT NULL DEFAULT now(),
   updated_at            timestamptz NOT NULL DEFAULT now()
@@ -195,6 +195,11 @@ BEGIN
     RETURN '[]'::jsonb;
   END IF;
   v_parsed := p_val::jsonb;
+  -- ind_transbordo_ind guarda JSON duplamente codificado (jsonb string contendo o array)
+  FOR i IN 1..2 LOOP
+    EXIT WHEN jsonb_typeof(v_parsed) <> 'string';
+    v_parsed := (v_parsed #>> '{}')::jsonb;
+  END LOOP;
   IF jsonb_typeof(v_parsed) = 'array' THEN
     RETURN v_parsed;
   END IF;
@@ -282,36 +287,52 @@ INSERT INTO public."01_transbordos" (
   created_by_id, criado_por_nome, created_at, updated_at
 )
 SELECT
-  t.id,
-  btrim(t.codigo_transbordo),
+  t.id::text::uuid,
+  btrim(t.codigo_transbordo::text),
   'TRANSBORDO',
-  COALESCE(t.data, t.created_at::date, current_date),
   COALESCE(
-    t.cliente_id,
+    pg_temp.safe_date(t.data::text),
+    pg_temp.safe_timestamptz(t.created_at::text)::date,
+    current_date
+  ),
+  COALESCE(
+    (
+      SELECT c.id
+        FROM public."01_clientes" c
+       WHERE c.id::text = pg_temp.safe_uuid(t.cliente_id::text)::text
+    ),
     (
       SELECT CASE WHEN COUNT(*) = 1 THEN MIN(c.id::text)::uuid ELSE NULL END
         FROM public."01_clientes" c
-       WHERE lower(btrim(c.nome)) = lower(btrim(COALESCE(t.cliente_nome, '')))
+       WHERE lower(btrim(c.nome::text)) = lower(btrim(COALESCE(t.cliente_nome::text, '')))
     )
   ) AS cliente_id,
-  NULLIF(btrim(t.cliente_nome), ''),
-  t.produto_id,
-  NULLIF(btrim(t.produto_nome), ''),
-  NULLIF(btrim(t.produto_codigo), ''),
+  NULLIF(btrim(t.cliente_nome::text), ''),
+  (
+    SELECT p.id
+      FROM public."01_cadastro_produtos" p
+     WHERE p.id::text = pg_temp.safe_uuid(t.produto_id::text)::text
+  ),
+  NULLIF(btrim(t.produto_nome::text), ''),
+  NULLIF(btrim(t.produto_codigo::text), ''),
   pg_temp.safe_numeric(t.densidade::text),
-  COALESCE(t.volume_total, 0),
-  COALESCE(t.massa_total, 0),
-  CASE WHEN t.operadores IS NOT NULL AND jsonb_typeof(t.operadores) = 'array' THEN t.operadores ELSE '[]'::jsonb END,
-  t.operador_usuario_id,
-  NULLIF(t.observacoes, ''),
-  CASE WHEN t.origens IS NOT NULL AND jsonb_typeof(t.origens) = 'array' THEN t.origens ELSE '[]'::jsonb END,
-  CASE WHEN t.destinos IS NOT NULL AND jsonb_typeof(t.destinos) = 'array' THEN t.destinos ELSE '[]'::jsonb END,
+  COALESCE(pg_temp.safe_numeric(t.volume_total::text), 0),
+  COALESCE(pg_temp.safe_numeric(t.massa_total::text), 0),
+  pg_temp.safe_jsonb_array(t.operadores::text),
+  NULLIF(btrim(t.operador_usuario_id::text), ''),
+  NULLIF(t.observacoes::text, ''),
+  pg_temp.safe_jsonb_array(t.origens::text),
+  pg_temp.safe_jsonb_array(t.destinos::text),
   'VALIDADO',
   NULL, NULL, NULL,
-  t.operador_usuario_id,
+  NULLIF(btrim(t.operador_usuario_id::text), ''),
   NULL,
-  COALESCE(t.created_at, now()),
-  COALESCE(t.updated_at, t.created_at, now())
+  COALESCE(pg_temp.safe_timestamptz(t.created_at::text), now()),
+  COALESCE(
+    pg_temp.safe_timestamptz(t.updated_at::text),
+    pg_temp.safe_timestamptz(t.created_at::text),
+    now()
+  )
 FROM public.t_transbordos t;
 
 -- ---------------------------------------------------------------------------
@@ -320,35 +341,43 @@ FROM public.t_transbordos t;
 CREATE TEMP TABLE _tmp_ind_parsed ON COMMIT DROP AS
 WITH base AS (
   SELECT
-    ind.id::uuid AS id,
-    btrim(COALESCE(ind.transfer_number, '')) AS raw_code,
-    COALESCE(pg_temp.safe_date(ind.date::text), ind.created_date::date, current_date) AS op_date,
-    NULLIF(btrim(ind.client), '') AS client_name,
-    NULLIF(btrim(ind.product), '') AS product_name,
-    NULLIF(btrim(ind.operator), '') AS operator_name,
-    NULLIF(ind.observations, '') AS observations,
+    ind.id::text::uuid AS id,
+    btrim(COALESCE(ind.transfer_number::text, '')) AS raw_code,
+    COALESCE(
+      pg_temp.safe_date(ind.date::text),
+      pg_temp.safe_timestamptz(ind.created_date::text)::date,
+      current_date
+    ) AS op_date,
+    NULLIF(btrim(ind.client::text), '') AS client_name,
+    NULLIF(btrim(ind.product::text), '') AS product_name,
+    NULLIF(btrim(ind.operator::text), '') AS operator_name,
+    NULLIF(ind.observations::text, '') AS observations,
     pg_temp.safe_jsonb_array(ind.origins::text) AS origins_json,
     pg_temp.safe_jsonb_array(ind.destinations::text) AS destinations_json,
-    ind.destination_type,
-    ind.volume AS top_volume,
-    ind.mass AS top_mass,
-    ind.driver AS top_driver,
-    ind.packaging_type AS top_packaging_type,
-    ind.seals AS top_seals,
-    ind.sling AS top_sling,
-    ind.gps AS top_gps,
+    ind.destination_type::text AS destination_type,
+    pg_temp.safe_numeric(ind.volume::text) AS top_volume,
+    pg_temp.safe_numeric(ind.mass::text) AS top_mass,
+    ind.driver::text AS top_driver,
+    ind.packaging_type::text AS top_packaging_type,
+    ind.seals::text AS top_seals,
+    ind.sling::text AS top_sling,
+    ind.gps::text AS top_gps,
     pg_temp.safe_date(ind.min_test_date::text) AS top_min_test_date,
     CASE
-      WHEN upper(btrim(COALESCE(ind.validacao, 'VALIDADO'))) = 'PENDENTE' THEN 'PENDENTE'
+      WHEN upper(btrim(COALESCE(ind.validacao::text, 'VALIDADO'))) = 'PENDENTE' THEN 'PENDENTE'
       ELSE 'VALIDADO'
     END AS validacao,
-    NULLIF(btrim(ind.validado_por_id), '') AS validado_por_id,
-    NULLIF(btrim(ind.validado_por_nome), '') AS validado_por_nome,
-    ind.validado_em,
-    pg_temp.safe_uuid(ind.created_by_id::text) AS created_by_id,
-    NULLIF(btrim(ind.criado_por_nome), '') AS criado_por_nome,
-    COALESCE(ind.created_date, now()) AS created_at,
-    COALESCE(ind.updated_date, ind.created_date, now()) AS updated_at
+    NULLIF(btrim(ind.validado_por_id::text), '') AS validado_por_id,
+    NULLIF(btrim(ind.validado_por_nome::text), '') AS validado_por_nome,
+    pg_temp.safe_timestamptz(ind.validado_em::text) AS validado_em,
+    NULLIF(btrim(ind.created_by_id::text), '') AS created_by_id,
+    NULLIF(btrim(ind.criado_por_nome::text), '') AS criado_por_nome,
+    COALESCE(pg_temp.safe_timestamptz(ind.created_date::text), now()) AS created_at,
+    COALESCE(
+      pg_temp.safe_timestamptz(ind.updated_date::text),
+      pg_temp.safe_timestamptz(ind.created_date::text),
+      now()
+    ) AS updated_at
   FROM public.ind_transbordo_ind ind
 ),
 classified AS (
@@ -367,23 +396,23 @@ classified AS (
     (
       SELECT CASE WHEN COUNT(*) = 1 THEN MIN(c.id::text)::uuid ELSE NULL END
         FROM public."01_clientes" c
-       WHERE lower(btrim(c.nome)) = lower(COALESCE(b.client_name, ''))
+       WHERE lower(btrim(c.nome::text)) = lower(COALESCE(b.client_name, ''))
     ) AS resolved_cliente_id,
     (
       SELECT CASE
                WHEN COUNT(*) = 1 THEN MIN(p.id::text)::uuid
-               WHEN COUNT(*) FILTER (WHERE lower(btrim(COALESCE(p.cliente_nome, ''))) = lower(COALESCE(b.client_name, ''))) = 1
-                 THEN MIN(p.id::text) FILTER (WHERE lower(btrim(COALESCE(p.cliente_nome, ''))) = lower(COALESCE(b.client_name, '')))::uuid
+               WHEN COUNT(*) FILTER (WHERE lower(btrim(COALESCE(p.cliente_nome::text, ''))) = lower(COALESCE(b.client_name, ''))) = 1
+                 THEN MIN(p.id::text) FILTER (WHERE lower(btrim(COALESCE(p.cliente_nome::text, ''))) = lower(COALESCE(b.client_name, '')))::uuid
                ELSE NULL
              END
         FROM public."01_cadastro_produtos" p
-       WHERE lower(btrim(p.produto)) = lower(COALESCE(b.product_name, ''))
+       WHERE lower(btrim(p.produto::text)) = lower(COALESCE(b.product_name, ''))
     ) AS resolved_produto_id
   FROM base b
 )
 SELECT
   c.*,
-  p.codigo AS resolved_produto_codigo,
+  p.codigo::text AS resolved_produto_codigo,
   pg_temp.safe_numeric(p.densidade::text) AS resolved_densidade,
   (jsonb_array_length(c.dests_transbordo) > 0
     OR (jsonb_array_length(c.destinations_json) = 0 AND lower(COALESCE(c.destination_type, '')) NOT LIKE 'expedi%')
@@ -392,7 +421,7 @@ SELECT
     OR (jsonb_array_length(c.destinations_json) = 0 AND lower(COALESCE(c.destination_type, '')) LIKE 'expedi%')
   ) AS has_expedicao
 FROM classified c
-LEFT JOIN public."01_cadastro_produtos" p ON p.id = c.resolved_produto_id;
+LEFT JOIN public."01_cadastro_produtos" p ON p.id::text = c.resolved_produto_id::text;
 
 -- 5.1 Inserir Transbordos da Industrialização em public."01_transbordos" (CTE de passada única)
 WITH ind_tb_flagged AS (
@@ -401,10 +430,10 @@ WITH ind_tb_flagged AS (
     EXISTS (
       SELECT 1
         FROM public."01_vasilhames" v
-       WHERE v.origem = 'INDUSTRIALIZACAO'
-         AND v.numero_op = t.raw_code
-         AND lower(btrim(COALESCE(v.produto_nome, ''))) = lower(COALESCE(t.product_name, ''))
-         AND abs(extract(epoch FROM (v.created_at - t.created_at))) < 300
+       WHERE v.origem::text = 'INDUSTRIALIZACAO'
+         AND v.numero_op::text = t.raw_code
+         AND lower(btrim(COALESCE(v.produto_nome::text, ''))) = lower(COALESCE(t.product_name, ''))
+         AND abs(extract(epoch FROM (pg_temp.safe_timestamptz(v.created_at::text) - t.created_at))) < 300
     ) AS linked_to_vasilhame
   FROM _tmp_ind_parsed t
   WHERE t.has_transbordo
@@ -517,7 +546,7 @@ SELECT
   f.resolved_produto_codigo,
   f.resolved_densidade,
   (
-    SELECT NULLIF(btrim(regexp_replace(COALESCE(o.elem->>'lot', ''), '[\r\n]+', '', 'g')), '')
+    SELECT NULLIF(btrim(regexp_replace(COALESCE(o.elem->>'lot', o.elem->>'lote', ''), '[\r\n]+', '', 'g')), '')
       FROM jsonb_array_elements(f.origins_json) o(elem)
      ORDER BY COALESCE(pg_temp.safe_numeric(o.elem->>'volume_used'), 0) DESC
      LIMIT 1
@@ -528,7 +557,7 @@ SELECT
   NULLIF(btrim(COALESCE(f.dest_elem->>'packaging_type', f.top_packaging_type, '')), '') AS tipo_embalagem,
   pg_temp.safe_numeric(f.dest_elem->>'quantidade_embalagens'),
   pg_temp.safe_numeric(f.dest_elem->>'volume_por_embalagem'),
-  COALESCE((f.dest_elem->>'fracionado')::boolean, false),
+  COALESCE(lower(f.dest_elem->>'fracionado') IN ('true', 't', '1', 'sim'), false),
   COALESCE(pg_temp.safe_numeric(f.dest_elem->>'volume'), f.top_volume, 0) AS volume_total,
   COALESCE(
     pg_temp.safe_numeric(f.dest_elem->>'mass'),
