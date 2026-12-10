@@ -2,9 +2,10 @@
  * Serviço unificado de Validação operando exclusivamente sobre as tabelas definitivas:
  *   - `01_estoque_produtos`
  *   - `01_vasilhames`
- *   - `ind_transbordo_ind` (Expedição da Industrialização)
+ *   - `01_expedicao` (Expedições)
  *
- * Elimina a dependência operacional de `ind_validacoes` e `t_transbordo_validacoes`.
+ * Elimina a dependência operacional de `ind_validacoes`, `t_transbordo_validacoes`
+ * e `ind_transbordo_ind`.
  */
 import {
   chemflowSupabase,
@@ -105,9 +106,8 @@ export async function listValidacoesUnificadas({
         chemflowSupabase
           .from(VALIDACAO_TABELA.EXPEDICAO)
           .select('*')
-          .eq('destination_type', 'Expedição')
       )
-        .order('created_date', { ascending: false })
+        .order('created_at', { ascending: false })
         .limit(limit)
     );
   }
@@ -239,9 +239,7 @@ export async function aprovarRegistroValidacaoAtomico({
     validado_por_id: validadoPorId,
     validado_por_nome: validadoPorNome,
     validado_em: nowIso,
-    ...(tabela === VALIDACAO_TABELA.EXPEDICAO
-      ? { updated_date: nowIso }
-      : { updated_at: nowIso }),
+    updated_at: nowIso,
   };
 
   const { data: updated, error: updErr } = await chemflowSupabase

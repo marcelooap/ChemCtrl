@@ -8,11 +8,12 @@ import { LIST_PROJECTIONS } from '@shared/lib/pagination';
 import { withLoteList } from '@transbordo/lib/lotesList';
 import { createEntradaEntity, createEstoqueEntity } from '@transbordo/services/estoqueProdutos';
 import { createTransbordoVasilhamesEntity } from '@shared/services/vasilhames';
+import { createTransbordoEntity, createExpedicaoEntity } from '@shared/services/transbordos';
 
 /**
  * Tabelas de catálogo/configuração com cache compartilhado via TanStack Query.
- * Tabelas operacionais/de saldo (t_estoque, t_vasilhames, t_saidas, t_transbordos,
- * t_entradas, t_material_reservas, t_agendamentos_carregamento, t_transbordo_validacoes)
+ * Tabelas operacionais/de saldo (01_estoque_produtos, 01_vasilhames, t_saidas,
+ * 01_transbordos, 01_expedicao, t_material_reservas, t_agendamentos_carregamento)
  * ficam explicitamente FORA deste mapa (staleTime = 0) para nunca servir saldo stale.
  */
 const CATALOG_TABLE_STALE_MS = Object.freeze({
@@ -485,7 +486,8 @@ export const entities = {
   descontaminacoes: createEntity('t_descontaminacoes'),
   entradas: createEntradaEntity(),
   estoque: createEstoqueEntity(),
-  transbordos: createEntity('t_transbordos'),
+  transbordos: createTransbordoEntity(),
+  expedicoes: createExpedicaoEntity(),
   vasilhames: createTransbordoVasilhamesEntity(),
   estoqueAjustesManuais: createEntity('01_estoque_ajuste'),
   saidas: createEntity('t_saidas'),

@@ -430,38 +430,46 @@ export async function criarValidacaoIndustrializacao({
     destinoOperacao,
   });
 
-  // 1. Expedição -> grava diretamente em ind_transbordo_ind com validacao = 'PENDENTE'
+  // 1. Expedição -> grava diretamente em 01_expedicao com validacao = 'PENDENTE'
   if (tabela === VALIDACAO_TABELA.EXPEDICAO || tipo === "expedicao") {
     const origins = parseArr(transbordoPayload?.origins);
     const destinations = parseArr(transbordoPayload?.destinations);
-    const transferRecord = {
-      date:
+    const expedicaoRecord = {
+      origem_modulo: "INDUSTRIALIZACAO",
+      data:
         header?.data ||
         transbordoPayload?.date ||
         transbordoPayload?.data ||
         new Date().toISOString().split("T")[0],
-      product:
+      produto_nome:
         header?.produto_nome ||
         transbordoPayload?.product ||
         transbordoPayload?.produto_nome ||
         "Produto",
-      client:
+      produto_id: header?.produto_id || transbordoPayload?.produto_id || null,
+      produto_codigo:
+        header?.produto_codigo || transbordoPayload?.produto_codigo || null,
+      cliente_nome:
         header?.cliente_nome ||
         transbordoPayload?.client ||
         transbordoPayload?.cliente_nome ||
         null,
-      operator: criadoPor?.nome || transbordoPayload?.operator || null,
-      observations:
+      cliente_id: header?.cliente_id || transbordoPayload?.cliente_id || null,
+      operadores: criadoPor?.nome
+        ? [criadoPor.nome]
+        : transbordoPayload?.operator
+          ? [transbordoPayload.operator]
+          : [],
+      observacoes:
         transbordoPayload?.observations || transbordoPayload?.observacao || null,
-      origins,
-      destinations,
-      destination_type: "Expedição",
-      volume: Number(resumo.quantidade) || 0,
+      origens: origins,
+      destinos: destinations,
+      volume_total: Number(resumo.quantidade) || 0,
       created_by_id: criadoPor?.id ? String(criadoPor.id) : null,
       criado_por_nome: criadoPor?.nome || null,
       validacao,
     };
-    const created = await base44.entities.Transfer.create(transferRecord);
+    const created = await base44.entities.Expedicao.create(expedicaoRecord);
     return presentExpedicaoAsValidacao(created);
   }
 
@@ -738,7 +746,7 @@ export async function excluirValidacaoIndustrializacao(id, tabela = null) {
 
 /**
  * Aprova o registro pendente DIRETAMENTE na tabela definitiva
- * (`01_estoque_produtos`, `01_vasilhames` ou `ind_transbordo_ind`) de forma
+ * (`01_estoque_produtos`, `01_vasilhames` ou `01_expedicao`) de forma
  * atômica, sem criar registros duplicados.
  */
 export async function efetivarValidacaoIndustrializacao({
@@ -761,7 +769,7 @@ export async function efetivarValidacaoIndustrializacao({
     throw new Error("Este registro já foi validado anteriormente.");
   }
 
-  // Baixa de origens na aprovação para Expedição (ind_transbordo_ind)
+  // Baixa de origens na aprovação para Expedição (01_expedicao)
   if (atual._sourceTable === VALIDACAO_TABELA.EXPEDICAO) {
     const origins = parseArr(atual.transbordo_payload?.origins);
     for (const o of origins) {

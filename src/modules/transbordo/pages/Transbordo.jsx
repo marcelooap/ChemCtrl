@@ -127,6 +127,15 @@ function resolveOrigemBadge(transbordo) {
     });
     if (uniqueMap.size > 0) return Array.from(uniqueMap.values());
   }
+  if (String(transbordo?.origem_modulo || "").toUpperCase() === "INDUSTRIALIZACAO") {
+    return [
+      {
+        key: "industrializacao",
+        label: "INDUSTRIALIZAÇÃO",
+        badgeClass: "bg-violet-50 text-violet-700 border-violet-200",
+      },
+    ];
+  }
   return [];
 }
 
@@ -569,13 +578,19 @@ export default function Transbordo() {
         (d) =>
           d.tanka_codigo?.toLowerCase().includes(q) ||
           d.placa?.toLowerCase().includes(q) ||
-          d.lote?.toLowerCase().includes(q)
+          d.lote?.toLowerCase().includes(q) ||
+          d.batch?.toLowerCase().includes(q) ||
+          d.barril?.toLowerCase().includes(q) ||
+          d.container_code?.toLowerCase().includes(q)
       ) ||
       (t.origens || []).some(
         (o) =>
           (o.tipo_origem === "tanka" &&
             o.entrada_codigo?.toLowerCase().includes(q)) ||
           o.lote?.toLowerCase().includes(q) ||
+          o.batch?.toLowerCase().includes(q) ||
+          o.container_code?.toLowerCase().includes(q) ||
+          o.barril?.toLowerCase().includes(q) ||
           (o.lotes_retirados || []).some((l) =>
             l.lote?.toLowerCase().includes(q)
           )

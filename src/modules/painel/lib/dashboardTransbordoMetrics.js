@@ -2,7 +2,7 @@
  * Motor de indicadores do Dashboard Painel — visão Transbordo.
  *
  * Fontes:
- * - t_transbordos (operações elegíveis de transbordo)
+ * - 01_transbordos (operações elegíveis de transbordo)
  * - 01_lista_producoes status=Finalizado (volume industrializado)
  * - cadastro_produtos.filtrado (sinal de produto, não classificação sozinha)
  *

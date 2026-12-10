@@ -33,6 +33,7 @@ import { syncTankaVasilhamesAfterOrigem } from '@transbordo/lib/tankaVolume';
 import { relinkSaidasVasilhameIds } from '@transbordo/lib/vasilhameSaidaLink';
 import { relinkReservasVasilhamesTransbordo } from '@painel/lib/vasilhameReservas';
 import { allocateTransbordoCodigo } from '@transbordo/lib/allocateBusinessCodes';
+import { computeNextGlobalTCode } from '@shared/services/transbordosMappers';
 import {
   buildFiltracaoFromVasilhame,
   getFiltroEmUso,
@@ -154,7 +155,7 @@ const UUID_RE =
 
 /**
  * IDs sintéticos Ind (`ind-mp:…`, `ind-cli:…`) e outros não-UUID
- * não podem ir em colunas uuid (t_transbordos.produto_id / cliente_id).
+ * não podem ir em colunas uuid (01_transbordos.produto_id / cliente_id).
  */
 export function nullIfInvalidUuid(value) {
   if (value === "" || value === undefined || value === null) return null;
@@ -556,13 +557,7 @@ function buildVasilhameBase(
 }
 
 export function generateTransbordoCodigo(transbordos = []) {
-  const existing = transbordos
-    .map((t) => t.codigo_transbordo)
-    .filter(Boolean)
-    .map((c) => parseInt(c.replace(/\D/g, "")))
-    .filter((n) => !isNaN(n));
-  const max = existing.length > 0 ? Math.max(...existing) : 0;
-  return `T${String(max + 1).padStart(3, "0")}`;
+  return computeNextGlobalTCode(transbordos);
 }
 
 /** Preferir sequence no banco; fallback síncrono só para preview. */
@@ -816,6 +811,7 @@ export async function persistTransbordo({
       const { id: _formId, ...dataSemId } = data;
       const payload = {
         ...dataSemId,
+        origem_modulo: data.origem_modulo || 'TRANSBORDO',
         cliente_id: nullIfInvalidUuid(data.cliente_id),
         produto_id: resolveProdutoFkId(data, produtos),
         volume_total,

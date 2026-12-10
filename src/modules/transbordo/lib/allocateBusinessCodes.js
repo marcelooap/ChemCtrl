@@ -1,7 +1,16 @@
 /**
- * Alocação atômica de códigos de negócio do Transbordo via RPC/sequence.
+ * Alocação atômica de códigos de negócio via RPC/sequence no banco.
+ *
+ * Padrão global unificado (migration 087):
+ *   - 01_transbordos (Industrialização + Transbordo): sequência global `T###`
+ *     calculada exclusivamente sobre códigos `^T[0-9]+$` (preservando históricos `TBxx`).
+ *   - 01_expedicao: sequência própria `EXP###` para novas expedições.
  */
 import { callRPC } from '@industrializacao/api/rpcClient';
+import {
+  computeNextGlobalTCode,
+  computeNextExpedicaoCode,
+} from '@shared/services/transbordosMappers';
 
 async function callAllocate(fn, params = {}) {
   const result = await callRPC(fn, params);
@@ -20,15 +29,29 @@ export async function allocateTransbordoCodigo(fallbackList = []) {
     const code = await callAllocate('allocate_transbordo_codigo');
     if (typeof code === 'string' && code) return code;
   } catch {
-    // fallback
+    // fallback determinístico ignorando TBxx
   }
-  const existing = (fallbackList || [])
-    .map((t) => t.codigo_transbordo)
-    .filter(Boolean)
-    .map((c) => parseInt(String(c).replace(/\D/g, ''), 10))
-    .filter((n) => !Number.isNaN(n));
-  const max = existing.length > 0 ? Math.max(...existing) : 0;
-  return `T${String(max + 1).padStart(3, '0')}`;
+  return computeNextGlobalTCode(fallbackList);
+}
+
+export async function allocateExpedicaoCodigo(fallbackList = []) {
+  try {
+    const code = await callAllocate('allocate_expedicao_codigo');
+    if (typeof code === 'string' && code) return code;
+  } catch {
+    // fallback determinístico
+  }
+  return computeNextExpedicaoCode(fallbackList);
+}
+
+/**
+ * Mantido por compatibilidade com chamadas legadas: todo novo transbordo,
+ * inclusive da Industrialização, agora utiliza a sequência global `T###`.
+ */
+export async function allocateTbNumber(fallbackListOrCount = []) {
+  return allocateTransbordoCodigo(
+    Array.isArray(fallbackListOrCount) ? fallbackListOrCount : []
+  );
 }
 
 export async function allocateEntradaCodigo(fallbackCount = 0) {
@@ -78,14 +101,4 @@ export async function allocateFiltroCodigos(quantidade, fallbackExistentes = [])
     codigos.push(`F${String(max).padStart(3, '0')}`);
   }
   return codigos;
-}
-
-export async function allocateTbNumber(fallbackCount = 0) {
-  try {
-    const code = await callAllocate('allocate_tb_number');
-    if (typeof code === 'string' && code) return code;
-  } catch {
-    // fallback
-  }
-  return `TB${String((Number(fallbackCount) || 0) + 1).padStart(2, '0')}`;
 }

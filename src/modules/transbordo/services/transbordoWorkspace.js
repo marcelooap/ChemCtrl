@@ -32,7 +32,7 @@ const cache = {
 
 /** Colunas mínimas da Home — evita baixar origens/destinos (JSON pesado). */
 const HOME_TRANSBORDOS_SELECT =
-  'id,created_at,codigo_transbordo,data,produto_nome,cliente_nome,volume_total,operadores';
+  'id,created_at,origem_modulo,codigo_transbordo,data,produto_nome,cliente_nome,volume_total,operadores';
 
 async function fetchWorkspace() {
   // As 4 listas em paralelo: o estoque é hidratado com os vasilhames em memória

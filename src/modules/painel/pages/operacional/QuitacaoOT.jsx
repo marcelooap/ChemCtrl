@@ -341,7 +341,10 @@ export default function QuitacaoOT() {
         return;
       }
 
-      if (row.origem_fluxo === ORIGEM_FLUXO.TRANSBORDO_IND) {
+      if (
+        row.origem_fluxo === ORIGEM_FLUXO.TRANSBORDO_IND ||
+        row.origem_fluxo === ORIGEM_FLUXO.EXPEDICAO
+      ) {
         const [recipes, containers] = await Promise.all([
           base44.entities.Recipe.list('-created_date', 500).catch(() => []),
           base44.entities.Container.list('-created_date', 500).catch(() => []),

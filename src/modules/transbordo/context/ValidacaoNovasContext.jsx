@@ -42,7 +42,7 @@ function rowMatchesModulo(table, row, isInd) {
     const origem = String(row.origem || "").toUpperCase();
     return isInd ? origem === "INDUSTRIALIZACAO" : origem === "TRANSBORDO";
   }
-  if (table === "ind_transbordo_ind") {
+  if (table === "01_expedicao") {
     return isInd;
   }
   return true;

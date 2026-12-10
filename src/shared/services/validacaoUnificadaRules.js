@@ -5,7 +5,7 @@
  *   - Valores canônicos da coluna `validacao`: 'PENDENTE' | 'VALIDADO'
  *   - Matriz obrigatória de origem → destino → tabela → estado inicial
  *   - Normalização de registros de `01_estoque_produtos`, `01_vasilhames` e
- *     `ind_transbordo_ind` para o modelo de visualização das telas de Validação
+ *     `01_expedicao` para o modelo de visualização das telas de Validação
  *   - Predicados de elegibilidade de estoque/vasilhame disponível
  */
 
@@ -17,7 +17,7 @@ export const VALIDACAO_STATUS = Object.freeze({
 export const VALIDACAO_TABELA = Object.freeze({
   ESTOQUE: '01_estoque_produtos',
   VASILHAME: '01_vasilhames',
-  EXPEDICAO: 'ind_transbordo_ind',
+  EXPEDICAO: '01_expedicao',
 });
 
 export const VALIDACAO_MODULO = Object.freeze({
@@ -77,7 +77,7 @@ export function isValidacaoAprovada(row) {
  *   - Ordem de Transbordo / Ordem de Produção / Recebimento Logística:
  *       destino Estoque de produtos -> 01_estoque_produtos (PENDENTE)
  *       destino Tanque / Vasilhame  -> 01_vasilhames       (PENDENTE)
- *       destino Expedição           -> ind_transbordo_ind  (PENDENTE)
+ *       destino Expedição           -> 01_expedicao        (PENDENTE)
  *   - Estoque MP -> Novo Produto    -> 01_estoque_produtos (VALIDADO)
  *   - Entradas   -> Nova Entrada    -> 01_estoque_produtos (VALIDADO)
  *   - Cadastro manual Vasilhame     -> 01_vasilhames       (VALIDADO)
@@ -311,66 +311,116 @@ export function presentVasilhameAsValidacao(row) {
 }
 
 /**
- * Converte uma linha de `ind_transbordo_ind` (Expedição) no ViewModel unificado.
+ * Converte uma linha de `01_expedicao` no ViewModel unificado de Validação.
  */
 export function presentExpedicaoAsValidacao(row) {
   if (!row) return null;
   const validacao = normalizeValidacaoStatus(row.validacao);
-  const origins = Array.isArray(row.origins) ? row.origins : [];
-  const destinations = Array.isArray(row.destinations) ? row.destinations : [];
+  const origins = Array.isArray(row.origens)
+    ? row.origens
+    : Array.isArray(row.origins)
+      ? row.origins
+      : [];
+  const rawDestinations = Array.isArray(row.destinos)
+    ? row.destinos
+    : Array.isArray(row.destinations)
+      ? row.destinations
+      : [];
+  const destinations =
+    rawDestinations.length > 0
+      ? rawDestinations
+      : [
+          {
+            type: 'Expedição',
+            placa: row.placa || '',
+            barril: row.barril || '',
+            driver: row.motorista || row.driver || '',
+            volume: Number(row.volume_total ?? row.volume) || 0,
+            mass: Number(row.massa_total ?? row.mass) || 0,
+            tare: Number(row.tara) || 0,
+            net_weight: Number(row.peso_liquido ?? row.massa_total) || 0,
+            gross_weight: Number(row.peso_bruto) || 0,
+            seals: row.lacres || '',
+          },
+        ];
+
   const totalVol =
-    Number(row.volume) ||
+    Number(row.volume_total ?? row.volume) ||
     destinations.reduce((s, d) => s + (Number(d?.volume) || 0), 0) ||
-    origins.reduce((s, o) => s + (Number(o?.volume_used) || 0), 0);
-  const lote = origins.map((o) => o?.lot).filter(Boolean).join(' / ') || null;
+    origins.reduce((s, o) => s + (Number(o?.volume_used ?? o?.volume_retirado) || 0), 0);
+
+  const lote =
+    row.lote ||
+    origins
+      .map((o) => o?.lote || o?.lot)
+      .filter(Boolean)
+      .join(' / ') ||
+    null;
+
+  const codigo = row.codigo_expedicao || row.transfer_number || String(row.id);
+  const dataOp = row.data || row.date || null;
+  const produtoNome = row.produto_nome || row.product || null;
+  const clienteNome = row.cliente_nome || row.client || null;
+  const observacao = row.observacoes ?? row.observations ?? null;
+  const operadores = Array.isArray(row.operadores)
+    ? row.operadores
+    : row.operator
+      ? [row.operator]
+      : [];
+  const createdAt = row.created_at || row.created_date || null;
+  const updatedAt = row.updated_at || row.updated_date || null;
 
   return {
     id: String(row.id),
     _recordId: String(row.id),
     _sourceTable: VALIDACAO_TABELA.EXPEDICAO,
     _destinoTipo: DESTINO_OPERACAO.EXPEDICAO,
-    numero: parseNumericNumero(row.transfer_number) || 0,
-    codigo_referencia: row.transfer_number || String(row.id),
+    numero: parseNumericNumero(codigo) || 0,
+    codigo_referencia: codigo,
     numero_op: null,
     production_id: null,
-    transbordo_id: String(row.id),
+    transbordo_id: row.transbordo_id ? String(row.transbordo_id) : String(row.id),
+    expedicao_id: String(row.id),
     tipo: 'expedicao',
     validacao,
     status: uiStatusFromValidacao(validacao),
-    data: row.date ? String(row.date).slice(0, 10) : null,
-    cliente_id: null,
-    cliente_nome: row.client || null,
-    produto_id: null,
-    produto_nome: row.product || null,
-    produto_codigo: null,
+    data: dataOp ? String(dataOp).slice(0, 10) : null,
+    cliente_id: row.cliente_id || null,
+    cliente_nome: clienteNome,
+    produto_id: row.produto_id || null,
+    produto_nome: produtoNome,
+    produto_codigo: row.produto_codigo || null,
     lote,
     quantidade: totalVol,
     unidade_medida: 'L',
-    origem: 'INDUSTRIALIZACAO',
+    origem: row.origem_modulo || 'INDUSTRIALIZACAO',
     origem_tipo: 'expedicao',
-    observacao: row.observations || null,
+    observacao,
     granel_payload: null,
     entrada_payload: null,
     transbordo_payload: {
       modo: 'expedicao',
-      destination_type: row.destination_type || 'Expedição',
-      product: row.product,
-      client: row.client,
-      date: row.date ? String(row.date).slice(0, 10) : null,
-      operator: row.operator,
-      observations: row.observations || '',
+      destination_type: 'Expedição',
+      product: produtoNome,
+      client: clienteNome,
+      date: dataOp ? String(dataOp).slice(0, 10) : null,
+      operator: operadores[0] || row.operator || null,
+      operadores,
+      observations: observacao || '',
       origins,
       destinations,
-      transfer_number: row.transfer_number || null,
+      transfer_number: codigo,
+      codigo_expedicao: codigo,
+      transbordo_id: row.transbordo_id || null,
     },
     validacao_meta: null,
     criado_por_id: row.created_by_id || null,
-    criado_por_nome: row.criado_por_nome || row.operator || null,
+    criado_por_nome: row.criado_por_nome || operadores[0] || row.operator || null,
     validado_por_id: row.validado_por_id || null,
     validado_por_nome: row.validado_por_nome || null,
     validado_em: row.validado_em || null,
-    created_at: row.created_date || null,
-    created_date: row.created_date || null,
-    updated_at: row.updated_date || null,
+    created_at: createdAt,
+    created_date: createdAt,
+    updated_at: updatedAt,
   };
 }

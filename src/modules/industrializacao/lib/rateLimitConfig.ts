@@ -160,6 +160,7 @@ export const RPC_WRITE = new Set<string>([
   'allocate_mp_entry_id',
   'allocate_tb_number',
   'allocate_transbordo_codigo',
+  'allocate_expedicao_codigo',
   'allocate_entrada_codigo',
   'next_entrada_id',
   'allocate_saida_codigo',

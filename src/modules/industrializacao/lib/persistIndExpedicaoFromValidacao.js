@@ -297,8 +297,9 @@ function pickSyncFields(payload) {
 }
 
 /**
- * Na arquitetura unificada, Expedições vivem diretamente em `ind_transbordo_ind`
- * (sem espelho em `ind_validacoes`). Mantido como no-op compatível.
+ * Na arquitetura unificada, Expedições vivem diretamente em `01_expedicao`
+ * (sem espelho em `ind_validacoes` nem mistura com `01_transbordos`).
+ * Mantido como no-op compatível.
  */
 export async function syncIndValidacaoExpedicaoFromTransfer() {
   return null;

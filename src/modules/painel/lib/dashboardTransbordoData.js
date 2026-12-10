@@ -47,20 +47,22 @@ function yearBounds(year) {
   };
 }
 
-/** Transbordos do ano (data operacional). */
+/** Transbordos do ano (data operacional, módulo Transbordo). */
 export async function fetchTransbordosByYear(year) {
   const { fromDate, toDate } = yearBounds(year);
   return fetchAllPages(
     () =>
       chemflowSupabase
-        .from('t_transbordos')
+        .from('01_transbordos')
         .select(
-          'id, data, produto_id, densidade, volume_total, operadores, origens, destinos'
+          'id, data, produto_id, densidade, volume_total, operadores, origens, destinos, origem_modulo'
         )
+        .eq('origem_modulo', 'TRANSBORDO')
+        .eq('validacao', 'VALIDADO')
         .gte('data', fromDate)
         .lte('data', toDate)
         .order('data', { ascending: true }),
-    't_transbordos'
+    '01_transbordos'
   );
 }
 

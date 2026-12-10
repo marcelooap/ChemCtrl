@@ -132,7 +132,7 @@ describe('Validação Unificada — Matriz Obrigatória e Regras de Negócio', (
     assert.equal(validacao, VALIDACAO_STATUS.VALIDADO);
   });
 
-  it('TESTE 7 & 8 — Expedição Ind -> ind_transbordo_ind (PENDENTE) + padronização estrita', () => {
+  it('TESTE 7 & 8 — Expedição Ind -> 01_expedicao (PENDENTE) + padronização estrita', () => {
     const destino = inferDestinoOperacao({ tipo: 'expedicao' });
     assert.equal(destino, DESTINO_OPERACAO.EXPEDICAO);
 
@@ -144,17 +144,16 @@ describe('Validação Unificada — Matriz Obrigatória e Regras de Negócio', (
     assert.equal(validacao, VALIDACAO_STATUS.PENDENTE);
 
     const vm = presentExpedicaoAsValidacao({
-      id: 'tr-1',
-      transfer_number: 'T-001',
-      product: 'Produto PA',
-      client: 'Cliente X',
-      destination_type: 'Expedição',
-      volume: 800,
+      id: 'exp-1',
+      codigo_expedicao: 'EXP001',
+      produto_nome: 'Produto PA',
+      cliente_nome: 'Cliente X',
+      volume_total: 800,
       validacao: 'PENDENTE',
-      origins: [{ container_id: 'c1', lot: 'L1', volume_used: 800 }],
-      destinations: [{ type: 'Expedição', volume: 800 }],
+      origens: [{ container_id: 'c1', lot: 'L1', volume_used: 800 }],
+      destinos: [{ type: 'Expedição', volume: 800 }],
     });
-    assert.equal(vm._sourceTable, 'ind_transbordo_ind');
+    assert.equal(vm._sourceTable, '01_expedicao');
     assert.equal(vm.validacao, 'PENDENTE');
 
     // Padronização estrita: nunca aceita valores fora de PENDENTE / VALIDADO

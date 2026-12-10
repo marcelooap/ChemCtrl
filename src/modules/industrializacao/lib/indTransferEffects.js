@@ -7,7 +7,11 @@ import {
   sliceOriginsForWithdrawal,
 } from "@industrializacao/lib/containerOrigins";
 import { getLatestRecipeForProduct } from "@industrializacao/lib/recipeRevisions";
-import { allocateTbNumber } from "@transbordo/lib/allocateBusinessCodes";
+import {
+  allocateTransbordoCodigo,
+  allocateExpedicaoCodigo,
+} from "@transbordo/lib/allocateBusinessCodes";
+import { splitIndFormPayload } from "@shared/services/transbordosMappers";
 import { normTankName, zeroOutTankaStock } from "@industrializacao/lib/tankUtils";
 import { syncSaidaVolumeDoContainer } from "@transbordo/lib/saidaIndContainer";
 
@@ -408,11 +412,15 @@ export async function createIndTransferFromForm({
   recipes = [],
   productDensity = 0,
   operatorName = "",
-  existingTransfersCount = 0,
   resolveContainer,
 }) {
-  const transferNumber = await allocateTbNumber(existingTransfersCount);
+  const split = splitIndFormPayload({ origins: workingOrigins, destinations: dests });
+  const isPureExpedicao = split.hasExpedicao && !split.hasTransbordo;
+  const transferNumber = isPureExpedicao
+    ? await allocateExpedicaoCodigo()
+    : await allocateTransbordoCodigo();
   const created = await base44.entities.Transfer.create({
+    origem_modulo: "INDUSTRIALIZACAO",
     date: form.date,
     product: form.product,
     client: form.client || "",

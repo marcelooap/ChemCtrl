@@ -1,7 +1,8 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { base44 } from '@industrializacao/api/base44Client';
 import { useRealtimeEntity } from '@industrializacao/hooks/useRealtimeEntity';
+import { subscribeToTable } from '@industrializacao/lib/realtime';
 import { useRecipes } from '@industrializacao/hooks/useRecipes';
 import { useOutletContext } from 'react-router-dom';
 import { Plus, Search, Eye, Pencil, Trash2, Loader2 } from 'lucide-react';
@@ -26,7 +27,11 @@ import {
 import { getLatestRecipeForProduct } from '@industrializacao/lib/recipeRevisions';
 import { usePermissions } from '@industrializacao/lib/rbac/PermissionProvider';
 import { useSubmitGuard } from '@industrializacao/hooks/useSubmitGuard';
-import { allocateTbNumber } from '@transbordo/lib/allocateBusinessCodes';
+import {
+  allocateTransbordoCodigo,
+  allocateExpedicaoCodigo,
+} from '@transbordo/lib/allocateBusinessCodes';
+import { splitIndFormPayload } from '@shared/services/transbordosMappers';
 import { syncIndValidacoesFromTransfer } from '@industrializacao/lib/persistIndExpedicaoFromValidacao';
 import { syncSaidaVolumeDoContainer } from '@transbordo/lib/saidaIndContainer';
 
@@ -101,7 +106,21 @@ export default function Transbordo() {
   const canEdit = !isReadOnly && hasPermission('transfer.edit');
   const canDelete = !isReadOnly && hasPermission('transfer.delete');
   const { data: transfersRaw, loading, reload: load } = useRealtimeEntity('Transfer', () => base44.entities.Transfer.list('-created_date', 500));
-  const transfers = (transfersRaw || []).filter((t) => String(t?.validacao || '').toUpperCase() !== 'PENDENTE');
+  const transfers = (transfersRaw || []).filter(
+    (t) =>
+      String(t?.validacao || '').toUpperCase() !== 'PENDENTE' &&
+      (!t?.origem_modulo ||
+        t.origem_modulo === 'INDUSTRIALIZACAO' ||
+        t?._entityTable === '01_expedicao')
+  );
+  useEffect(() => {
+    const unsub = subscribeToTable('Expedicao', () => {
+      load();
+    });
+    return () => {
+      if (typeof unsub === 'function') unsub();
+    };
+  }, [load]);
   const { data: allContainers } = useRealtimeEntity('Container', () => base44.entities.Container.list('-created_date', 500));
   const { data: recipes } = useRecipes('-created_date', 500);
   const [search, setSearch] = useState('');
@@ -691,15 +710,20 @@ export default function Transbordo() {
         }
 
         const operatorName = user?.nome || user?.full_name || user?.email || '';
+        const split = splitIndFormPayload({ origins: workingOrigins, destinations: dests });
+        const isPureExpedicao = split.hasExpedicao && !split.hasTransbordo;
         const transferNumber = isEditing
           ? (editingTransfer.transfer_number || '')
-          : await allocateTbNumber(transfers.length);
+          : isPureExpedicao
+            ? await allocateExpedicaoCodigo(transfers)
+            : await allocateTransbordoCodigo(transfers);
 
         if (isEditing) {
           const freshContainers = await base44.entities.Container.list('-created_date', 500);
           await reverseTransferEffects(editingTransfer, freshContainers);
           await applyTransferEffects(workingOrigins, dests, transferNumber, form);
           const transferUpdates = {
+            _entityTable: editingTransfer._entityTable,
             date: form.date,
             product: form.product,
             client: form.client,
@@ -719,8 +743,11 @@ export default function Transbordo() {
         } else {
           await base44.entities.Transfer.create({
             ...form,
+            origem_modulo: 'INDUSTRIALIZACAO',
             transfer_number: transferNumber,
             operator: operatorName,
+            created_by_id: user?.id ? String(user.id) : null,
+            criado_por_nome: operatorName,
             date: form.date,
             origins: workingOrigins,
             destinations: dests,

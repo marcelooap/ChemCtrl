@@ -744,10 +744,12 @@ function resolveOperacaoRelatorio({
   }
   const origemFluxo =
     quitacaoOrigemFluxo ||
-    (destino === "industrializacao" ||
-    destino === "quitacao-transbordo-ind"
-      ? ORIGEM_FLUXO.TRANSBORDO_IND
-      : ORIGEM_FLUXO.TRANSBORDO);
+    (destino === "quitacao-expedicao"
+      ? ORIGEM_FLUXO.EXPEDICAO
+      : destino === "industrializacao" ||
+          destino === "quitacao-transbordo-ind"
+        ? ORIGEM_FLUXO.TRANSBORDO_IND
+        : ORIGEM_FLUXO.TRANSBORDO);
   return resolveOperacao({
     origem_fluxo: origemFluxo,
     origens,
@@ -803,7 +805,8 @@ export default function OrdemTransbordoRelatorio() {
         if (
           destino !== "industrializacao" &&
           destino !== "producao" &&
-          destino !== "quitacao-transbordo-ind"
+          destino !== "quitacao-transbordo-ind" &&
+          destino !== "quitacao-expedicao"
         ) {
           const filtrado = await resolveProdutoFiltrado(record);
           if (active) setProdutoFiltrado(filtrado || Boolean(record.produto_filtrado));

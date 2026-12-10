@@ -13,6 +13,10 @@ import {
   createIndContainerEntity,
   createIndContainerOriginEntity,
 } from '@shared/services/vasilhames';
+import {
+  createIndTransferUnifiedEntity,
+  createExpedicaoEntity,
+} from '@shared/services/transbordos';
 
 const supabaseUrl = 'https://cpzibnwytukcgxeamfhp.supabase.co';
 const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNwemlibnd5dHVrY2d4ZWFtZmhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE3NTcyMjksImV4cCI6MjA5NzMzMzIyOX0.28Y66Ba_u1GyQNnDpsdPXLiGHvcn_BkjGOyHsBPSqR0';
@@ -42,7 +46,9 @@ const entityTableMap = {
   RawMaterialStock: '01_estoque_produtos',
   // Mestre único 01_cadastro_tanka (Ajuste 01).
   Tank: '01_cadastro_tanka',
-  Transfer: 'ind_transbordo_ind',
+  // Tabelas unificadas 01_transbordos (Transbordo + Ind) e 01_expedicao (Expedições).
+  Transfer: '01_transbordos',
+  Expedicao: '01_expedicao',
   // Tabela unificada de vasilhames (Industrialização + Transbordo + composição JSONB).
   Container: '01_vasilhames',
   ContainerOrigin: '01_vasilhames',
@@ -618,6 +624,10 @@ export const createSupabaseEntities = () => {
       entities[entityName] = wrappedCustomEntity(entityName, createIndContainerEntity());
     } else if (entityName === 'ContainerOrigin') {
       entities[entityName] = wrappedCustomEntity(entityName, createIndContainerOriginEntity());
+    } else if (entityName === 'Transfer') {
+      entities[entityName] = wrappedCustomEntity(entityName, createIndTransferUnifiedEntity());
+    } else if (entityName === 'Expedicao') {
+      entities[entityName] = wrappedCustomEntity(entityName, createExpedicaoEntity());
     } else {
       entities[entityName] = createEntity(entityName, tableName);
     }

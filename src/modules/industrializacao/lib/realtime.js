@@ -26,12 +26,18 @@ import {
   normalizeContainerRealtimePayload,
   normalizeContainerOriginRealtimePayload,
 } from '@shared/services/vasilhames';
+import {
+  normalizeTransferRealtimePayload,
+  normalizeExpedicaoRealtimePayload,
+} from '@shared/services/transbordos';
 
 /** Normalizadores por entidade — raw postgres_changes → shape da API da tela. */
 const ENTITY_REALTIME_NORMALIZERS = {
   RawMaterialStock: normalizeMateriaPrimaRealtimePayload,
   Container: normalizeContainerRealtimePayload,
   ContainerOrigin: normalizeContainerOriginRealtimePayload,
+  Transfer: normalizeTransferRealtimePayload,
+  Expedicao: normalizeExpedicaoRealtimePayload,
 };
 
 function safeExecute(callback) {

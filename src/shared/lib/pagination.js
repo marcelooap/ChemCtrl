@@ -45,10 +45,14 @@ export const LIST_PROJECTIONS = {
   // Alias legado apontando para colunas canônicas de 01_vasilhames.
   t_vasilhames:
     'id,id_registro,created_at,updated_at,origem,tipo_origem_cadastro,transbordo_id,numero_op,placa,barril,tipo,produto_id,produto_nome,produto_codigo,cliente_id,cliente_nome,lote,densidade,volume,capacidade,tara,peso_liquido,peso_bruto,lacres,eslinga,gps,menor_teste,status,data_saida,responsavel,fracionado,composicao,destino_index,observacao,original_package_qty,package_exits',
-  // Sem status/lote/filtrado — não existem na tabela live.
-  t_transbordos:
-    'id,created_at,updated_at,codigo_transbordo,data,cliente_id,cliente_nome,produto_id,produto_nome,produto_codigo,densidade,volume_total,massa_total,operadores,observacoes,origens,destinos,operador_usuario_id',
+  // Tabela unificada 01_transbordos (Industrialização + Transbordo)
+  '01_transbordos':
+    'id,created_at,updated_at,codigo_transbordo,origem_modulo,data,cliente_id,cliente_nome,produto_id,produto_nome,produto_codigo,densidade,volume_total,massa_total,operadores,observacoes,origens,destinos,operador_usuario_id,validacao,validado_por_id,validado_por_nome,validado_em,created_by_id,criado_por_nome',
+  // Tabela dedicada 01_expedicao (Expedições)
+  '01_expedicao':
+    'id,created_at,updated_at,codigo_expedicao,transbordo_id,origem_modulo,data,cliente_id,cliente_nome,produto_id,produto_nome,produto_codigo,densidade,lote,placa,barril,motorista,tipo_embalagem,quantidade_embalagens,volume_por_embalagem,fracionado,volume_total,massa_total,tara,peso_liquido,peso_bruto,lacres,eslinga,gps,menor_teste,operadores,observacoes,origens,destinos,validacao,validado_por_id,validado_por_nome,validado_em,created_by_id,criado_por_nome',
   // Colunas reais de t_agendamentos_carregamento (saida_id singular; destino vem de t_saidas).
+  // checklist_respostas (JSONB pesado) é carregado sob demanda ao abrir os detalhes.
   t_agendamentos_carregamento:
-    'id,created_at,updated_at,data,horario,hora_carregamento,data_carregamento,status,saida_id,saida_codigo,cliente_nome,placa,motorista,transportadora,checklist_respostas,grupo_conclusao_id,operador_conclusao_nome,usuario_nome,justificativa_atraso_responsavel,justificativa_atraso_motivo',
+    'id,created_at,updated_at,data,horario,hora_carregamento,data_carregamento,status,saida_id,saida_codigo,cliente_nome,placa,motorista,transportadora,grupo_conclusao_id,operador_conclusao_nome,usuario_nome,justificativa_atraso_responsavel,justificativa_atraso_motivo',
 };

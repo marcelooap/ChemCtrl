@@ -1,6 +1,6 @@
 /**
  * Monta o view-model do relatório OT a partir dos registros finalizados
- * da Quitação OT (t_transbordos, 01_lista_producoes, ind_transbordo_ind).
+ * da Quitação OT (01_transbordos, 01_expedicao, 01_lista_producoes).
  */
 
 import {
@@ -412,6 +412,7 @@ export const QUITACAO_RELATORIO_DESTINOS = Object.freeze({
   PRODUCAO: 'producao',
   TRANSBORDO: 'quitacao-transbordo',
   TRANSBORDO_IND: 'quitacao-transbordo-ind',
+  EXPEDICAO: 'quitacao-expedicao',
 });
 
 export function quitacaoRelatorioDestinoFromFluxo(origemFluxo) {
@@ -420,6 +421,8 @@ export function quitacaoRelatorioDestinoFromFluxo(origemFluxo) {
       return QUITACAO_RELATORIO_DESTINOS.PRODUCAO;
     case ORIGEM_FLUXO.TRANSBORDO_IND:
       return QUITACAO_RELATORIO_DESTINOS.TRANSBORDO_IND;
+    case ORIGEM_FLUXO.EXPEDICAO:
+      return QUITACAO_RELATORIO_DESTINOS.EXPEDICAO;
     case ORIGEM_FLUXO.TRANSBORDO:
     default:
       return QUITACAO_RELATORIO_DESTINOS.TRANSBORDO;
@@ -461,7 +464,7 @@ export async function loadQuitacaoRelatorioValidacao(destino, recordId) {
 
   if (destino === QUITACAO_RELATORIO_DESTINOS.TRANSBORDO) {
     const { data, error } = await chemflowSupabase
-      .from('t_transbordos')
+      .from('01_transbordos')
       .select('*')
       .eq('id', id)
       .maybeSingle();
@@ -469,23 +472,71 @@ export async function loadQuitacaoRelatorioValidacao(destino, recordId) {
     return buildTransbordoRelatorioViewModel(data);
   }
 
-  if (destino === QUITACAO_RELATORIO_DESTINOS.TRANSBORDO_IND) {
-    const { data, error } = await chemflowSupabase
-      .from('ind_transbordo_ind')
+  if (
+    destino === QUITACAO_RELATORIO_DESTINOS.TRANSBORDO_IND ||
+    destino === QUITACAO_RELATORIO_DESTINOS.EXPEDICAO
+  ) {
+    const isExp = destino === QUITACAO_RELATORIO_DESTINOS.EXPEDICAO;
+    const { data: row, error } = await chemflowSupabase
+      .from(isExp ? '01_expedicao' : '01_transbordos')
       .select('*')
       .eq('id', id)
       .maybeSingle();
     if (error) throw error;
-    if (!data) return null;
+    if (!row) return null;
+
+    const normalizedTransfer = isExp
+      ? {
+          id: row.id,
+          transfer_number: row.codigo_expedicao,
+          date: row.data,
+          created_date: row.created_at,
+          product: row.produto_nome,
+          client: row.cliente_nome,
+          lot: row.lote,
+          volume: row.volume_total,
+          observations: row.observacoes,
+          origins: row.origens,
+          destinations:
+            Array.isArray(row.destinos) && row.destinos.length > 0
+              ? row.destinos
+              : [
+                  {
+                    type: 'Expedição',
+                    placa: row.placa || '',
+                    barril: row.barril || '',
+                    driver: row.motorista || '',
+                    volume: row.volume_total || 0,
+                    mass: row.massa_total || 0,
+                    tare: row.tara || 0,
+                    net_weight: row.peso_liquido ?? row.massa_total ?? 0,
+                    gross_weight: row.peso_bruto || 0,
+                    seals: row.lacres || '',
+                  },
+                ],
+        }
+      : {
+          id: row.id,
+          transfer_number: row.codigo_transbordo,
+          date: row.data,
+          created_date: row.created_at,
+          product: row.produto_nome,
+          client: row.cliente_nome,
+          lot: '',
+          volume: row.volume_total,
+          observations: row.observacoes,
+          origins: row.origens,
+          destinations: row.destinos,
+        };
 
     let recipe = null;
     try {
       const recipes = await base44.entities.Recipe.list('-created_date', 500);
-      recipe = getLatestRecipeForProduct(recipes || [], data.product);
+      recipe = getLatestRecipeForProduct(recipes || [], normalizedTransfer.product);
     } catch {
       recipe = null;
     }
-    return buildTransbordoIndRelatorioViewModel(data, recipe);
+    return buildTransbordoIndRelatorioViewModel(normalizedTransfer, recipe);
   }
 
   return null;

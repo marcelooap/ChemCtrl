@@ -26,7 +26,8 @@ import {
 const HEALTHY = 'connected';
 const WORKSPACE_TABLES = new Set([
   '01_vasilhames',
-  't_transbordos',
+  '01_transbordos',
+  '01_expedicao',
   't_saidas',
   '01_estoque_produtos',
 ]);

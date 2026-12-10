@@ -221,6 +221,9 @@ export function healTransbordoDensidadeMassaPatch(
   { produtos = [], entradas = [] } = {}
 ) {
   if (!transbordo?.id) return null;
+  if (String(transbordo.origem_modulo || '').toUpperCase() === 'INDUSTRIALIZACAO') {
+    return null;
+  }
   const dens = resolveDensidadeOperacional({
     densidade: transbordo.densidade,
     produtos,

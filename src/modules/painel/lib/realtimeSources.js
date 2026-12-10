@@ -6,7 +6,7 @@
 
 export const PAINEL_RT = Object.freeze({
   dashboardTransbordo: Object.freeze({
-    tables: ['t_transbordos'],
+    tables: ['01_transbordos'],
     entities: ['Production'],
   }),
 
@@ -17,7 +17,8 @@ export const PAINEL_RT = Object.freeze({
 
   ordemTransbordo: Object.freeze({
     tables: [
-      't_transbordos',
+      '01_transbordos',
+      '01_expedicao',
       '01_vasilhames',
       '01_estoque_produtos',
     ],
@@ -34,7 +35,8 @@ export const PAINEL_RT = Object.freeze({
 
   estoqueOperacional: Object.freeze({
     tables: [
-      't_transbordos',
+      '01_transbordos',
+      '01_expedicao',
       't_saidas',
       '01_vasilhames',
       't_material_reservas',
@@ -49,7 +51,8 @@ export const PAINEL_RT = Object.freeze({
 
   reservarMaterial: Object.freeze({
     tables: [
-      't_transbordos',
+      '01_transbordos',
+      '01_expedicao',
       't_saidas',
       '01_vasilhames',
       't_material_reservas',
@@ -80,7 +83,7 @@ export const PAINEL_RT = Object.freeze({
   }),
 
   quitacaoOt: Object.freeze({
-    tables: ['t_transbordos'],
+    tables: ['01_transbordos', '01_expedicao'],
     entities: ['Production', 'Transfer', 'Container'],
   }),
 

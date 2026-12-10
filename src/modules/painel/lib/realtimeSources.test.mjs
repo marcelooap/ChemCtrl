@@ -4,7 +4,7 @@ import { PAINEL_RT } from './realtimeSources.js';
 
 describe('PAINEL_RT sources', () => {
   it('define fontes do Dashboard Transbordo e Logística', () => {
-    assert.ok(PAINEL_RT.dashboardTransbordo.tables.includes('t_transbordos'));
+    assert.ok(PAINEL_RT.dashboardTransbordo.tables.includes('01_transbordos'));
     assert.ok(PAINEL_RT.dashboardTransbordo.entities.includes('Production'));
     assert.ok(
       PAINEL_RT.dashboardLogistica.tables.includes('t_agendamentos_carregamento')
@@ -12,10 +12,16 @@ describe('PAINEL_RT sources', () => {
   });
 
   it('cobre OT e estoque com fontes Ind + ChemFlow (tabelas centrais 01_*)', () => {
+    assert.ok(PAINEL_RT.ordemTransbordo.tables.includes('01_transbordos'));
+    assert.ok(PAINEL_RT.ordemTransbordo.tables.includes('01_expedicao'));
     assert.ok(PAINEL_RT.ordemTransbordo.tables.includes('01_estoque_produtos'));
     assert.ok(PAINEL_RT.ordemTransbordo.tables.includes('01_vasilhames'));
+    assert.ok(!PAINEL_RT.ordemTransbordo.tables.includes('t_transbordos'));
+    assert.ok(!PAINEL_RT.ordemTransbordo.tables.includes('ind_transbordo_ind'));
     assert.ok(!PAINEL_RT.ordemTransbordo.tables.includes('t_transbordo_validacoes'));
     assert.ok(!PAINEL_RT.ordemTransbordo.entities.includes('IndValidacao'));
+    assert.ok(PAINEL_RT.quitacaoOt.tables.includes('01_transbordos'));
+    assert.ok(PAINEL_RT.quitacaoOt.tables.includes('01_expedicao'));
     assert.ok(PAINEL_RT.estoqueOperacional.tables.includes('t_material_reservas'));
     assert.ok(PAINEL_RT.estoqueOperacional.entities.includes('Container'));
   });

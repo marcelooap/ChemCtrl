@@ -2,7 +2,7 @@
  * Validações "novas" no Transbordo e na Industrialização.
  *
  * Consulta diretamente as tabelas centrais (`01_estoque_produtos`,
- * `01_vasilhames` e `ind_transbordo_ind`) onde `validacao = 'PENDENTE'`.
+ * `01_vasilhames` e `01_expedicao`) onde `validacao = 'PENDENTE'`.
  * Controle de leitura por usuário + módulo em `t_validacao_leituras`.
  */
 import { chemflowSupabase, isChemFlowConfigured } from "@/services/supabase/chemflow";
@@ -70,7 +70,6 @@ export async function listValidacoesPendentes(modulo) {
       chemflowSupabase
         .from(VALIDACAO_TABELA.EXPEDICAO)
         .select("id, validacao")
-        .eq("destination_type", "Expedição")
         .eq("validacao", VALIDACAO_STATUS.PENDENTE)
     );
   }

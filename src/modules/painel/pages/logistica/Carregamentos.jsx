@@ -53,6 +53,7 @@ import {
   getStatusPontualidade,
   groupCarregamentosConcluidos,
   listAgendamentosConcluidos,
+  getAgendamentoChecklistRespostas,
   normalizeBookings,
   reverterCarregamento,
 } from '@painel/lib/agendamentosCarregamento';
@@ -105,11 +106,11 @@ const currentMonthKey = () => {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 };
 
-/** Janela padrão no servidor (90 dias) quando o usuário não aplica filtro de data. */
+/** Janela padrão no servidor (35 dias) quando o usuário não aplica filtro de data. */
 function defaultConcluidosRange() {
   const to = new Date();
   const from = new Date();
-  from.setDate(from.getDate() - 90);
+  from.setDate(from.getDate() - 35);
   const iso = (d) => d.toISOString().slice(0, 10);
   return { from: iso(from), to: iso(to) };
 }
@@ -177,13 +178,10 @@ export default function LogisticaCarregamentos() {
           appliedDateFrom || appliedDateTo
             ? { from: appliedDateFrom || undefined, to: appliedDateTo || undefined }
             : defaultConcluidosRange();
-        const [concluidos, vasList] = await Promise.all([
-          listAgendamentosConcluidos({
-            ...range,
-            select: LIST_PROJECTIONS.t_agendamentos_carregamento,
-          }),
-          entities.vasilhames.list('-created_date'),
-        ]);
+        const concluidos = await listAgendamentosConcluidos({
+          ...range,
+          select: LIST_PROJECTIONS.t_agendamentos_carregamento,
+        });
         const grouped = groupCarregamentosConcluidos(concluidos || []);
         const saidaIds = [
           ...new Set(
@@ -201,7 +199,11 @@ export default function LogisticaCarregamentos() {
             : [];
         setRows(grouped);
         setSaidas(saidasList || []);
-        setVasilhames(vasList || []);
+        // Carrega vasilhames em segundo plano para não disputar I/O do banco no carregamento inicial.
+        entities.vasilhames
+          .list('-created_date')
+          .then((vasList) => setVasilhames(vasList || []))
+          .catch(() => {});
       } catch (err) {
         console.error('[LogisticaCarregamentos] loadData:', err);
         toast({
@@ -236,6 +238,25 @@ export default function LogisticaCarregamentos() {
       cancelled = true;
     };
   }, [viewSaida, entradas.length]);
+
+  // Carrega checklist_respostas sob demanda ao abrir os detalhes de um carregamento.
+  useEffect(() => {
+    if (!viewAgendamento?.id || !viewSaida?.id) return undefined;
+    if (viewAgendamento.checklist_respostas != null) return undefined;
+    let cancelled = false;
+    getAgendamentoChecklistRespostas(viewAgendamento.id)
+      .then((checklistRespostas) => {
+        if (cancelled || checklistRespostas == null) return;
+        const enriched = { ...viewAgendamento, checklist_respostas: checklistRespostas };
+        setViewChecklistItems(
+          checklistItemsFromBooking(enriched, viewSaida.id, { vasilhames })
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [viewAgendamento, viewSaida, vasilhames]);
 
   usePainelRealtimeReload({
     tables: PAINEL_RT.carregamentos.tables,

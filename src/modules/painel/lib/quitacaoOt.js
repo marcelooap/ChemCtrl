@@ -10,11 +10,16 @@ import {
 } from '@/services/supabase/chemflow';
 import { DEFAULT_PAGE_SIZE, clampPageSize } from '@shared/lib/pagination';
 import { resolveTransbordoVolumeLitros } from '@transbordo/lib/transbordoViewData';
+import {
+  presentIndTransferFromTransbordo,
+  presentIndTransferFromExpedicao,
+} from '@shared/services/transbordosMappers';
 
 export const ORIGEM_FLUXO = Object.freeze({
   TRANSBORDO: 'transbordo',
   PRODUCAO: 'producao',
   TRANSBORDO_IND: 'transbordo_ind',
+  EXPEDICAO: 'expedicao',
 });
 
 /** Tipo de operação exibido na coluna Operação. */
@@ -65,8 +70,13 @@ function hasOrigemTanka(origens) {
 export function resolveOperacao(row) {
   const fluxo = asText(row?.origem_fluxo);
   if (fluxo === ORIGEM_FLUXO.PRODUCAO) return OPERACAO.INDUSTRIALIZACAO;
-  // Transbordos do módulo Ind seguem como demais transbordos → Convencional
-  if (fluxo === ORIGEM_FLUXO.TRANSBORDO_IND) return OPERACAO.CONVENCIONAL;
+  // Transbordos/Expedições do módulo Ind seguem como demais operações → Convencional
+  if (
+    fluxo === ORIGEM_FLUXO.TRANSBORDO_IND ||
+    fluxo === ORIGEM_FLUXO.EXPEDICAO
+  ) {
+    return OPERACAO.CONVENCIONAL;
+  }
 
   if (fluxo === ORIGEM_FLUXO.TRANSBORDO) {
     const origens = row?.origens ?? row?.origins;
@@ -184,9 +194,12 @@ export function resolveVolumeQuitacao(raw) {
     });
   }
 
-  // Transbordo Ind (ex.: Expedição): header.volume pode ficar 0 — soma destinos/origens.
-  if (origem === ORIGEM_FLUXO.TRANSBORDO_IND) {
-    const header = Number(raw?.volume) || 0;
+  // Transbordo Ind e Expedição: header.volume pode vir em volume_total ou dentro de destinos/origens.
+  if (
+    origem === ORIGEM_FLUXO.TRANSBORDO_IND ||
+    origem === ORIGEM_FLUXO.EXPEDICAO
+  ) {
+    const header = Number(raw?.volume ?? raw?.volume_total) || 0;
     if (header > 0) return header;
     const destinos = raw?.destinos ?? raw?.destinations;
     const fromDest = sumJsonVolumes(destinos, ['volume', 'volume_total']);
@@ -299,6 +312,10 @@ export function resolveDePara(row) {
     };
   }
 
+  if (origem === ORIGEM_FLUXO.EXPEDICAO) {
+    return { de: 'TANKA', para: 'CARRETA', label: 'TANKA → CARRETA' };
+  }
+
   if (origem === ORIGEM_FLUXO.TRANSBORDO_IND) {
     const origens = parseArr(row?.origens);
     const destinos = parseArr(row?.destinos);
@@ -360,6 +377,12 @@ export function badgeMetaForOrigem(origemFluxo) {
         key: ORIGEM_FLUXO.TRANSBORDO_IND,
         labelKey: 'painel.operacional.quitacaoOt.badges.transbordoInd',
         className: 'bg-violet-50 text-violet-700 border-violet-200',
+      };
+    case ORIGEM_FLUXO.EXPEDICAO:
+      return {
+        key: ORIGEM_FLUXO.EXPEDICAO,
+        labelKey: 'containers.transferPage.types.expedition',
+        className: 'bg-blue-50 text-blue-700 border-blue-200',
       };
     default:
       return {
@@ -515,21 +538,22 @@ async function listQuitacaoOtFallback({
   const q = asText(search).toLowerCase();
   const clienteNorm = asText(cliente).toLowerCase();
 
-  const [transbordos, producoes, transfers, recipes] = await Promise.all([
+  const [transbordos, producoes, expedicoes, recipes] = await Promise.all([
     fetchAllPages(
       () => {
         let b = chemflowSupabase
-          .from('t_transbordos')
+          .from('01_transbordos')
           .select(
-            'id,codigo_transbordo,data,produto_id,produto_codigo,produto_nome,cliente_nome,volume_total,massa_total,densidade,operadores,origens,destinos'
+            'id,codigo_transbordo,origem_modulo,data,produto_id,produto_codigo,produto_nome,cliente_nome,volume_total,massa_total,densidade,operadores,origens,destinos,validacao'
           )
+          .eq('validacao', 'VALIDADO')
           .order('data', { ascending: false });
         if (dateFrom) b = b.gte('data', dateFrom);
         if (dateTo) b = b.lte('data', dateTo);
         if (clienteNorm) b = b.ilike('cliente_nome', cliente);
         return b;
       },
-      't_transbordos'
+      '01_transbordos'
     ),
     fetchAllPages(
       () => {
@@ -548,15 +572,18 @@ async function listQuitacaoOtFallback({
     fetchAllPages(
       () => {
         let b = chemflowSupabase
-          .from('ind_transbordo_ind')
+          .from('01_expedicao')
           .select(
-            'id,transfer_number,date,updated_date,created_date,product,client,volume,operator,origins,destinations,packaging_type'
+            'id,codigo_expedicao,transbordo_id,origem_modulo,data,produto_id,produto_codigo,produto_nome,cliente_nome,lote,placa,motorista,tipo_embalagem,volume_total,massa_total,densidade,operadores,origens,destinos,validacao'
           )
-          .order('date', { ascending: false });
-        if (clienteNorm) b = b.ilike('client', cliente);
+          .eq('validacao', 'VALIDADO')
+          .order('data', { ascending: false });
+        if (dateFrom) b = b.gte('data', dateFrom);
+        if (dateTo) b = b.lte('data', dateTo);
+        if (clienteNorm) b = b.ilike('cliente_nome', cliente);
         return b;
       },
-      'ind_transbordo_ind'
+      '01_expedicao'
     ),
     (async () => {
       for (const tbl of ['01_receitas', 'receitas', 'ind_lista_receitas']) {
@@ -615,16 +642,20 @@ async function listQuitacaoOtFallback({
       (t.produto_id != null && filtradoById.get(String(t.produto_id))) ||
       filtradoByCodigo.get(asText(t.produto_codigo).toLowerCase()) ||
       false;
+    const isInd = String(t.origem_modulo || '').toUpperCase() === 'INDUSTRIALIZACAO';
+    const prodCode =
+      asText(t.produto_codigo) ||
+      (isInd ? recipeCodeByProduct.get(asText(t.produto_nome).toLowerCase()) || '' : '');
     merged.push(
       normalizeRow({
-        origem_fluxo: ORIGEM_FLUXO.TRANSBORDO,
+        origem_fluxo: isInd ? ORIGEM_FLUXO.TRANSBORDO_IND : ORIGEM_FLUXO.TRANSBORDO,
         record_id: t.id,
         id_exibido: t.codigo_transbordo,
         operation_at: t.data,
         produto_id: t.produto_id,
-        produto_codigo: t.produto_codigo,
+        produto_codigo: prodCode,
         produto_nome: t.produto_nome,
-        produto_filtrado: filtrado,
+        produto_filtrado: isInd ? false : filtrado,
         cliente: t.cliente_nome,
         volume: t.volume_total,
         volume_total: t.volume_total,
@@ -634,7 +665,7 @@ async function listQuitacaoOtFallback({
         origens: t.origens,
         destinos: t.destinos,
         lote: parseArr(t.origens)
-          .map((o) => o?.lote)
+          .map((o) => o?.lote || o?.lot)
           .filter(Boolean)
           .join(' '),
       })
@@ -673,26 +704,34 @@ async function listQuitacaoOtFallback({
     );
   }
 
-  for (const tr of transfers || []) {
-    const code = recipeCodeByProduct.get(asText(tr.product).toLowerCase()) || '';
+  for (const ex of expedicoes || []) {
+    const code =
+      asText(ex.produto_codigo) ||
+      recipeCodeByProduct.get(asText(ex.produto_nome).toLowerCase()) ||
+      '';
     merged.push(
       normalizeRow({
-        origem_fluxo: ORIGEM_FLUXO.TRANSBORDO_IND,
-        record_id: tr.id,
-        id_exibido: tr.transfer_number,
-        operation_at: tr.date || tr.updated_date || tr.created_date,
+        origem_fluxo: ORIGEM_FLUXO.EXPEDICAO,
+        record_id: ex.id,
+        id_exibido: ex.codigo_expedicao,
+        operation_at: ex.data,
         produto_codigo: code,
-        produto_nome: tr.product,
-        cliente: tr.client,
-        volume: tr.volume,
-        operadores: tr.operator ? [tr.operator] : [],
-        origens: tr.origins,
-        destinos: tr.destinations,
-        packaging_type: tr.packaging_type,
-        lote: parseArr(tr.origins)
-          .map((o) => o?.lot)
-          .filter(Boolean)
-          .join(' '),
+        produto_nome: ex.produto_nome,
+        cliente: ex.cliente_nome,
+        volume: ex.volume_total,
+        volume_total: ex.volume_total,
+        massa_total: ex.massa_total,
+        densidade: ex.densidade,
+        operadores: ex.operadores,
+        origens: ex.origens,
+        destinos: ex.destinos,
+        packaging_type: ex.tipo_embalagem,
+        lote:
+          asText(ex.lote) ||
+          parseArr(ex.origens)
+            .map((o) => o?.lote || o?.lot)
+            .filter(Boolean)
+            .join(' '),
       })
     );
   }
@@ -916,14 +955,14 @@ export async function listQuitacaoOtClientes() {
   }
 
   try {
-    const [t, p, tr] = await Promise.all([
-      chemflowSupabase.from('t_transbordos').select('cliente_nome').limit(2000),
+    const [t, p, ex] = await Promise.all([
+      chemflowSupabase.from('01_transbordos').select('cliente_nome').limit(2000),
       chemflowSupabase
         .from('01_lista_producoes')
         .select('client')
         .eq('status', 'Finalizado')
         .limit(2000),
-      chemflowSupabase.from('ind_transbordo_ind').select('client').limit(2000),
+      chemflowSupabase.from('01_expedicao').select('cliente_nome').limit(2000),
     ]);
     for (const row of t.data || []) {
       const n = asText(row?.cliente_nome);
@@ -933,8 +972,8 @@ export async function listQuitacaoOtClientes() {
       const n = asText(row?.client);
       if (n) names.add(n);
     }
-    for (const row of tr.data || []) {
-      const n = asText(row?.client);
+    for (const row of ex.data || []) {
+      const n = asText(row?.cliente_nome);
       if (n) names.add(n);
     }
   } catch {
@@ -952,17 +991,7 @@ export async function getQuitacaoOtDetail(origemFluxo, recordId) {
 
   if (origemFluxo === ORIGEM_FLUXO.TRANSBORDO) {
     const { data, error } = await chemflowSupabase
-      .from('t_transbordos')
-      .select('*')
-      .eq('id', id)
-      .maybeSingle();
-    if (error) throw error;
-    return data;
-  }
-
-  if (origemFluxo === ORIGEM_FLUXO.PRODUCAO) {
-    const { data, error } = await chemflowSupabase
-      .from('01_lista_producoes')
+      .from('01_transbordos')
       .select('*')
       .eq('id', id)
       .maybeSingle();
@@ -972,7 +1001,27 @@ export async function getQuitacaoOtDetail(origemFluxo, recordId) {
 
   if (origemFluxo === ORIGEM_FLUXO.TRANSBORDO_IND) {
     const { data, error } = await chemflowSupabase
-      .from('ind_transbordo_ind')
+      .from('01_transbordos')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw error;
+    return data ? presentIndTransferFromTransbordo(data) : null;
+  }
+
+  if (origemFluxo === ORIGEM_FLUXO.EXPEDICAO) {
+    const { data, error } = await chemflowSupabase
+      .from('01_expedicao')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (error) throw error;
+    return data ? presentIndTransferFromExpedicao(data) : null;
+  }
+
+  if (origemFluxo === ORIGEM_FLUXO.PRODUCAO) {
+    const { data, error } = await chemflowSupabase
+      .from('01_lista_producoes')
       .select('*')
       .eq('id', id)
       .maybeSingle();

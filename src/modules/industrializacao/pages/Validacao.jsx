@@ -242,7 +242,7 @@ export default function ValidacaoIndustrializacao() {
     let cancelled = false;
     (async () => {
       try {
-        const transfer = await base44.entities.Transfer.get(v.transbordo_id);
+        const transfer = await base44.entities.Expedicao.get(v.expedicao_id || v.transbordo_id);
         const updated = await syncIndValidacaoExpedicaoFromTransfer(v, transfer);
         if (cancelled || !updated) return;
         setViewValidacao(updated);

@@ -1180,9 +1180,30 @@ export async function reverterCarregamento({ bookings }) {
 export const FATURAMENTO_AGENDAMENTO_SELECT =
   'id,status,saida_id,data,data_carregamento,updated_at,hora_carregamento';
 
-const CONCLUIDOS_PAGE_SIZE = 1000;
-const CONCLUIDOS_MAX_PAGES = 50;
+const CONCLUIDOS_PAGE_SIZE = 150;
+const CONCLUIDOS_MAX_PAGES = 100;
 const SAIDA_ID_IN_BATCH = 80;
+
+/**
+ * Busca apenas `checklist_respostas` de um agendamento sob demanda (evita
+ * transferir JSONB pesado nas listagens).
+ * @param {string|number} id
+ */
+export async function getAgendamentoChecklistRespostas(id) {
+  if (!id) return null;
+  assertConfigured('t_agendamentos_carregamento.getChecklist');
+  const { data, error } = await chemflowSupabase
+    .from('t_agendamentos_carregamento')
+    .select('checklist_respostas')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) {
+    throw new Error(
+      `[ChemFlow:t_agendamentos_carregamento.getChecklist] ${error.message || 'Erro desconhecido'}`
+    );
+  }
+  return data?.checklist_respostas ?? null;
+}
 
 /**
  * Lista agendamentos concluídos (paginado).

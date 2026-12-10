@@ -83,7 +83,7 @@ async function collectNomesDoHistorico() {
   if (!isChemFlowConfigured || !chemflowSupabase) return [];
   try {
     const { data, error } = await chemflowSupabase
-      .from('t_transbordos')
+      .from('01_transbordos')
       .select('operadores');
     if (error) return [];
     const names = [];
@@ -201,7 +201,7 @@ export async function syncOperadorNomeNoHistorico(oldName, nextName) {
     throw new Error('Supabase ChemFlow não configurado.');
   }
 
-  const transbordos = await fetchAllRows('t_transbordos', 'id, operadores');
+  const transbordos = await fetchAllRows('01_transbordos', 'id, operadores');
   const transbordoPatches = [];
   for (const row of transbordos) {
     const ops = Array.isArray(row.operadores) ? row.operadores : [];
