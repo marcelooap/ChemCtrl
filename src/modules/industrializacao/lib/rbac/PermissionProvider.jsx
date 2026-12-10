@@ -1,21 +1,12 @@
 import React, { createContext, useContext, useMemo } from 'react';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
 import {
-  getLegacyPermissionsForUser,
   getViewPermissionForPath,
   permissionKey,
 } from '@industrializacao/lib/rbac/permissionCatalog';
-import { augmentQualityAnalysesPermissions, augmentProgrammingPermissions } from '@industrializacao/lib/permissions';
+import { resolvePermissions } from '@industrializacao/lib/permissions';
 
 const PermissionsContext = createContext(null);
-
-function resolvePermissions(user) {
-  if (!user) return [];
-  const base = Array.isArray(user.permissions) && user.permissions.length > 0
-    ? user.permissions
-    : getLegacyPermissionsForUser(user);
-  return augmentProgrammingPermissions(augmentQualityAnalysesPermissions(base));
-}
 
 export function PermissionProvider({ children }) {
   const { user } = useInternalAuth();

@@ -35,7 +35,7 @@ const entityTableMap = {
   Perfil: 'perfis',
   PerfilPermissao: 'perfil_permissoes',
   Production: 'ind_lista_producoes',
-  RawMaterialStock: 'estoque_produtos',
+  RawMaterialStock: '01_estoque_produtos',
   // Mestre único 01_cadastro_tanka (Ajuste 01).
   Tank: '01_cadastro_tanka',
   Transfer: 'ind_transbordo_ind',
@@ -59,7 +59,7 @@ const entityTableMap = {
   StockMovement: 'ind_retornos_perdas',
   // Ajuste 01; resolvePhysicalTable faz fallback transitório.
   LabEquipment: '01_cadastro_equipamentoslab',
-  ProductionChecklist: 'checklist_op',
+  ProductionChecklist: '01_checklist_op',
   ProductionSchedule: 'ind_programacao_demanda',
 };
 export { entityTableMap };
@@ -94,7 +94,7 @@ const TABLE_FALLBACKS = {
   resultados_cq: ['resultados_cq', 'ind_cq_resultados'],
   '01_cadastro_equipamentoslab': ['01_cadastro_equipamentoslab', 'cadastro_equipamentolab', 'ind_lista_equipamentoslab'],
   '01_cadastro_pedidos_ind': ['01_cadastro_pedidos_ind', 'cadastro_pedidos_ind', 'ind_lista_pedidos'],
-  estoque_produtos: ['estoque_produtos'],
+  '01_estoque_produtos': ['01_estoque_produtos'],
   inventario: ['inventario', 'ind_lista_inventario'],
   '01_cadastro_produtos': ['01_cadastro_produtos', 'cadastro_produtos', 't_produtos'],
   // Ajuste 01: mestre único com fallback transitório durante rollout.

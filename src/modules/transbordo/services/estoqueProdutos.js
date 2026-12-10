@@ -10,7 +10,7 @@ import {
 } from '@/services/supabase/chemflow';
 import { parseDensidade } from '@transbordo/lib/format';
 
-const TABLE = 'estoque_produtos';
+const TABLE = '01_estoque_produtos';
 
 function assertConfigured(context) {
   if (!isChemFlowConfigured || !chemflowSupabase) {

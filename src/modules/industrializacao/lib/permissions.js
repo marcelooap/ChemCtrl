@@ -3,7 +3,9 @@ import { ROLE_KEYS } from '@/i18n/domainMaps';
 import {
   APP_MODULE_IDS,
   getDefaultRouteFromPermissions,
+  getKeysForAppModule,
   getLegacyPermissionsForUser,
+  getScreenViewKeys,
   getSectionKeyForPath,
   getViewPermissionForPath,
   MODULE_ACCESS_KEYS,
@@ -19,16 +21,54 @@ function normalizeNivel(user) {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
-function resolvePermissions(user) {
+export function resolvePermissions(user) {
   if (!user) return [];
   const base = Array.isArray(user.permissions) && user.permissions.length > 0
     ? user.permissions
     : getLegacyPermissionsForUser(user);
-  return augmentConfiguracaoPermissions(
-    augmentProgrammingPermissions(
-      augmentLogisticaPermissions(augmentQualityAnalysesPermissions(base))
-    )
+  return augmentTransbordoPermissions(
+    augmentConfiguracaoPermissions(
+      augmentProgrammingPermissions(
+        augmentLogisticaPermissions(augmentQualityAnalysesPermissions(base))
+      )
+    ),
+    user
   );
+}
+
+/**
+ * Bridge: usuários com acesso ao módulo Transbordo (`module.transbordo` ou
+ * `user.modules` contendo `transbordo`) mas sem nenhuma chave granular `tb_*`
+ * no snapshot da sessão/perfil recebem as permissões do catálogo do Transbordo
+ * (respeitando perfis de visualização). Quando já existe qualquer chave `tb_*`,
+ * respeita exatamente a configuração granular do usuário.
+ */
+export function augmentTransbordoPermissions(permissions, user) {
+  const set = new Set(permissions || []);
+  const transbordoKeys = getKeysForAppModule(APP_MODULE_IDS.TRANSBORDO);
+  const transbordoScreenKeys = transbordoKeys.filter((k) => k !== MODULE_ACCESS_KEYS.transbordo);
+
+  if (transbordoScreenKeys.some((k) => set.has(k))) {
+    return Array.from(set);
+  }
+
+  const userModules = Array.isArray(user?.modules) ? user.modules : [];
+  const hasTransbordoModule =
+    set.has(MODULE_ACCESS_KEYS.transbordo) ||
+    userModules.includes(APP_MODULE_IDS.TRANSBORDO) ||
+    (user && user.tipo !== 'externo' && user.modules == null && isAdminUser(user));
+
+  if (!hasTransbordoModule) return Array.from(set);
+
+  const keysToGrant =
+    normalizeNivel(user) === 'visualizacao'
+      ? [MODULE_ACCESS_KEYS.transbordo, ...getScreenViewKeys(APP_MODULE_IDS.TRANSBORDO)]
+      : transbordoKeys;
+
+  for (const key of keysToGrant) {
+    set.add(key);
+  }
+  return Array.from(set);
 }
 
 /** Bridge: Programação herda o acesso de Pedidos até os perfis serem re-semeados. */
