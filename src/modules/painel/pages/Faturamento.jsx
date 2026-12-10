@@ -28,6 +28,7 @@ import FaturamentoKpis from '@painel/components/faturamento/FaturamentoKpis';
 import FaturamentoTabela from '@painel/components/faturamento/FaturamentoTabela';
 import FaturamentoDetalheModal from '@painel/components/faturamento/FaturamentoDetalheModal';
 import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
+import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
 import { PAINEL_RT } from '@painel/lib/realtimeSources';
 
 /** Saídas com item embalado (necessário para mapear carregamentos da apuração). */
@@ -61,6 +62,7 @@ export default function Faturamento() {
 
   const [clienteId, setClienteId] = useState('');
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [dateFrom, setDateFrom] = useState(month.from);
   const [dateTo, setDateTo] = useState(month.to);
   const [registroMode, setRegistroMode] = useState(REGISTRO_COM_MOVIMENTACAO);
@@ -71,29 +73,39 @@ export default function Faturamento() {
     async ({ silent = false } = {}) => {
       if (!silent) setLoading(true);
       try {
-        // 1) Base em paralelo — sem puxar todos os agendamentos concluídos.
-        const [estoqueList, saidasList, produtosList, clientesList, tarifasList] =
-          await Promise.all([
-            entities.estoque.list('-created_date'),
-            entities.saidas.list('-created_date'),
-            entities.produtos.list(),
-            entities.clientes.list(),
-            listFaturamentoTarifas().catch(() => []),
-          ]);
+        // 1) Dispara agendamentos assim que `saidasList` resolver (sem esperar todas as outras tabelas).
+        const saidasPromise = entities.saidas.list('-created_date');
+        const agendamentosPromise = saidasPromise.then((saidasList) => {
+          const saidaIds = collectSaidaIdsEmbalados(saidasList || []);
+          return listAgendamentosConcluidos({
+            saidaIds,
+            select: FATURAMENTO_AGENDAMENTO_SELECT,
+          });
+        });
+
+        const [
+          estoqueList,
+          saidasList,
+          produtosList,
+          clientesList,
+          tarifasList,
+          agendamentosList,
+        ] = await Promise.all([
+          entities.estoque.list('-created_date', { skipTankHydration: true }),
+          saidasPromise,
+          entities.produtos.list('produto', {
+            select: 'id, produto, codigo, cliente_nome, origem, tipo_recebimento, capacidade_embalagem',
+          }),
+          entities.clientes.list('nome', { select: 'id, nome' }),
+          listFaturamentoTarifas().catch(() => []),
+          agendamentosPromise,
+        ]);
 
         setEstoque(estoqueList || []);
         setSaidas(saidasList || []);
         setProdutos(produtosList || []);
         setClientes(uniqueClientesByNome(clientesList || []));
         setTarifas(tarifasList || []);
-
-        // 2) Só carregamentos das saídas embaladas (select enxuto + paginação).
-        //    A query antiga (select * sem filtro) estourava statement timeout.
-        const saidaIds = collectSaidaIdsEmbalados(saidasList || []);
-        const agendamentosList = await listAgendamentosConcluidos({
-          saidaIds,
-          select: FATURAMENTO_AGENDAMENTO_SELECT,
-        });
         setAgendamentos(agendamentosList || []);
       } catch (err) {
         console.error('[Faturamento] loadData:', err);
@@ -138,7 +150,7 @@ export default function Faturamento() {
         periodTo: dateTo,
         clienteId,
         clienteNome: clienteNomeSelecionado,
-        search,
+        search: debouncedSearch,
       }),
     [
       estoque,
@@ -150,7 +162,7 @@ export default function Faturamento() {
       dateTo,
       clienteId,
       clienteNomeSelecionado,
-      search,
+      debouncedSearch,
     ]
   );
 
@@ -239,6 +251,7 @@ export default function Faturamento() {
 
         <FaturamentoTarifasPanel
           tarifas={tarifas}
+          clientes={clientes}
           vigente={vigente}
           saving={savingTarifa}
           canManageHistory={canManageHistory}

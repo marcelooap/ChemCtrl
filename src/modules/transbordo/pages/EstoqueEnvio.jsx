@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { Package, Box as BoxIcon, Cylinder, Search, FileText } from "lucide-react";
 import { entities } from "@transbordo/services/entities";
+import { loadTransbordoWorkspaceLists } from "@transbordo/services/transbordoWorkspace";
 import { base44 } from "@industrializacao/api/base44Client";
 import { Input } from "@shared/components/ui/input";
 import { Button } from "@shared/components/ui/button";
@@ -206,174 +207,173 @@ export default function EstoqueEnvio() {
   const [ajustesManuais, setAjustesManuais] = useState([]);
 
   useEffect(() => {
+    let cancelled = false;
     const loadData = async () => {
       setLoading(true);
       try {
-        const [ests, vascs, isot, trans, cliens, saics, reservasList, ents, ajustes] =
+        const [workspace, isot, cliens, reservasList, ents, ajustes] =
           await Promise.all([
-            entities.estoque.list(),
-            entities.vasilhames.list(),
+            loadTransbordoWorkspaceLists({ force: false }),
             listTankas(),
-            entities.transbordos.list(),
-            entities.clientes.list(),
-            entities.saidas.list(),
-            entities.materialReservas.list().catch(() => []),
-            entities.entradas.list(),
+            entities.clientes.list("nome", { select: "id,nome" }),
+            entities.materialReservas.filter({ status: "ativa" }).catch(() => []),
+            entities.entradas.list(undefined, { skipTankHydration: true }),
             listAllAjustesManuais().catch(() => []),
           ]);
+        if (cancelled) return;
+
+        const ests = workspace.estoque || [];
+        const vascs = workspace.vasilhames || [];
+        const trans = workspace.transbordos || [];
+        const saics = workspace.saidas || [];
+        const vasilhamesInitial = Array.isArray(vascs)
+          ? vascs.map((v) => normalizeVasilhameLote(v))
+          : [];
+
         setAjustesManuais(ajustes || []);
 
-        // Corrige volumes inflados (duplicata de OP / unificação) pelo histórico real
-        let vasilhamesOk = Array.isArray(vascs) ? vascs : [];
-        try {
-          const { kept, deletedIds, replacements } = await unifyDuplicateVasilhames(
-            vasilhamesOk,
-            entities
+        const computeEstoqueRows = (vasList) => {
+          const saldoCtxLoad = createEstoqueSaldoContext(
+            trans,
+            saics,
+            vasList,
+            ajustes || [],
+            ests
           );
-          if (replacements?.length) {
-            await relinkSaidasVasilhameIds(replacements);
-          }
-          vasilhamesOk =
-            deletedIds.length > 0
-              ? kept
-              : vasilhamesOk.map((v) => normalizeVasilhameLote(v));
+          return ests
+            .filter((e) => !isEstoqueEmbalagemUnitaria(e))
+            .map((e) => {
+              const hydrated = hydrateEstoqueFiscal(e);
+              const quantidade = getEstoqueQuantidade(hydrated);
+              const unidade_medida = getEstoqueUnidade(hydrated);
+              return {
+                ...hydrated,
+                quantidade,
+                unidade_medida,
+                saldo_atual: computeEstoqueSaldo(
+                  { ...hydrated, quantidade },
+                  trans,
+                  saics,
+                  vasList,
+                  saldoCtxLoad
+                ),
+              };
+            });
+        };
 
-          const repaired = [];
-          for (const v of vasilhamesOk) {
-            if (
-              (v.status || "No Pátio") === "No Pátio" &&
-              v.placa &&
-              (v.tipo || "") !== "Tankagem" &&
-              (v.origem === "transbordo" ||
-                v.origem === "manual" ||
-                v.fracionado)
-            ) {
-              repaired.push(
-                await repairVasilhameComposicao(v, trans, entities)
-              );
-            } else {
-              repaired.push(normalizeVasilhameLote(v));
-            }
-          }
-          vasilhamesOk = repaired;
-        } catch (vasErr) {
-          console.warn("[EstoqueEnvio] reparo vasilhames:", vasErr);
-        }
-
-        const saldoCtxLoad = createEstoqueSaldoContext(
-          trans,
-          saics,
-          vasilhamesOk,
-          ajustes || [],
-          ests
-        );
-        const estoqueWithSaldo = ests
-          .filter((e) => !isEstoqueEmbalagemUnitaria(e))
-          .map((e) => {
-            const hydrated = hydrateEstoqueFiscal(e);
-            const quantidade = getEstoqueQuantidade(hydrated);
-            const unidade_medida = getEstoqueUnidade(hydrated);
-            return {
-              ...hydrated,
-              quantidade,
-              unidade_medida,
-              saldo_atual: computeEstoqueSaldo(
-                { ...hydrated, quantidade },
-                trans,
-                saics,
-                vasilhamesOk,
-                saldoCtxLoad
-              ),
-            };
-          });
-
-        setEstoque(estoqueWithSaldo);
-        setVasilhames(vasilhamesOk);
+        // Paint imediato da visão Transbordo sem bloquear em heals/Industrialização.
+        setEstoque(computeEstoqueRows(vasilhamesInitial));
+        setVasilhames(vasilhamesInitial);
         setIsotanques(isot);
         setTransbordos(trans);
         setSaidas(Array.isArray(saics) ? saics : []);
         setClientes(cliens);
         setReservas(reservasList || []);
         setEntradas(Array.isArray(ents) ? ents : []);
+        setLoading(false);
 
-        // Industrialização em etapa separada (evita rate-limit / falha silenciosa
-        // no Promise.all principal — tankas cadastradas devem aparecer mesmo vazias)
-        try {
-          const loadIndList = async (fn) => {
-            try {
-              const rows = await fn();
-              return Array.isArray(rows) ? rows : [];
-            } catch {
-              return [];
-            }
-          };
-
-          const [containersInd, productionsInd, recipesInd, transfersInd] =
-            await Promise.all([
-              loadIndList(() =>
-                base44.entities.Container.list("-created_date", 2000)
-              ),
-              loadIndList(() =>
-                base44.entities.Production.list("-created_date", 2000)
-              ),
-              loadIndList(() =>
-                base44.entities.Recipe.list("-updated_date", 2000)
-              ),
-              loadIndList(() =>
-                base44.entities.Transfer.list("-created_date", 2000)
-              ),
-            ]);
-
-          // Saldo de MP vem de current_stock. Falha aqui não pode zerar a lista
-          // e esconder o espelho: sem a carga, o consolidado segue o transbordo.
-          let stockInd = [];
-          let stockReady = false;
+        // Industrialização em paralelo em segundo plano (sem waterfall sequencial).
+        const loadIndList = async (fn) => {
           try {
-            const pageSize = 1000;
-            const seen = new Set();
-            for (let offset = 0; offset < 20000; offset += pageSize) {
-              const rows = await base44.entities.RawMaterialStock.list(
-                "-created_date",
-                pageSize,
-                { offset }
-              );
-              const batch = Array.isArray(rows) ? rows : [];
-              let added = 0;
-              for (const row of batch) {
-                const id = row?.id != null ? String(row.id) : "";
-                if (id && seen.has(id)) continue;
-                if (id) seen.add(id);
-                stockInd.push(row);
-                added += 1;
-              }
-              if (batch.length < pageSize || added === 0) break;
-            }
-            stockReady = true;
-          } catch (stockErr) {
-            console.warn("[EstoqueEnvio] matéria-prima:", stockErr);
-            stockInd = [];
-            stockReady = false;
+            const rows = await fn();
+            return Array.isArray(rows) ? rows : [];
+          } catch {
+            return [];
           }
+        };
 
-          // Cadastro de tankas vem do mestre (listTankas); não carregar ind_cadastro_tanka
-          setIndTanks([]);
-          setIndContainers(containersInd);
-          setIndProductions(productionsInd);
-          setIndRecipes(recipesInd);
-          setIndTransfers(transfersInd);
-          setIndStock(stockInd);
-          setIndStockReady(stockReady);
-        } catch (indErr) {
-          console.warn("[EstoqueEnvio] Industrialização:", indErr);
-          setIndTanks([]);
-          setIndContainers([]);
-          setIndProductions([]);
-          setIndRecipes([]);
-          setIndTransfers([]);
-          setIndStock([]);
-          setIndStockReady(false);
+        void (async () => {
+          try {
+            const [containersInd, productionsInd, recipesInd, transfersInd, stockInd] =
+              await Promise.all([
+                loadIndList(() =>
+                  base44.entities.Container.list("-created_date", 2000)
+                ),
+                loadIndList(() =>
+                  base44.entities.Production.list("-created_date", 2000)
+                ),
+                loadIndList(() =>
+                  base44.entities.Recipe.list("-updated_date", 2000)
+                ),
+                loadIndList(() =>
+                  base44.entities.Transfer.list("-created_date", 2000)
+                ),
+                loadIndList(() =>
+                  base44.entities.RawMaterialStock.list("-created_date", 5000)
+                ),
+              ]);
+            if (cancelled) return;
+            setIndTanks([]);
+            setIndContainers(containersInd);
+            setIndProductions(productionsInd);
+            setIndRecipes(recipesInd);
+            setIndTransfers(transfersInd);
+            setIndStock(stockInd);
+            setIndStockReady(true);
+          } catch (indErr) {
+            console.warn("[EstoqueEnvio] Industrialização:", indErr);
+            if (cancelled) return;
+            setIndTanks([]);
+            setIndContainers([]);
+            setIndProductions([]);
+            setIndRecipes([]);
+            setIndTransfers([]);
+            setIndStock([]);
+            setIndStockReady(false);
+          }
+        })();
+
+        // Reparo legado de vasilhames roda em segundo plano no máximo 1x por sessão.
+        if (!EstoqueEnvio._vasilhameRepairRan) {
+          EstoqueEnvio._vasilhameRepairRan = true;
+          void (async () => {
+            try {
+              const { kept, deletedIds, replacements } = await unifyDuplicateVasilhames(
+                vasilhamesInitial,
+                entities
+              );
+              if (replacements?.length) {
+                await relinkSaidasVasilhameIds(replacements);
+              }
+              let vasilhamesOk = deletedIds.length > 0 ? kept : vasilhamesInitial;
+              let changed = deletedIds.length > 0;
+              const repaired = [...vasilhamesOk];
+              const targets = [];
+              repaired.forEach((v, idx) => {
+                if (
+                  (v.status || "No Pátio") === "No Pátio" &&
+                  v.placa &&
+                  (v.tipo || "") !== "Tankagem" &&
+                  (v.origem === "transbordo" || v.origem === "manual" || v.fracionado)
+                ) {
+                  targets.push({ idx, v });
+                }
+              });
+              for (let i = 0; i < targets.length; i += 8) {
+                const slice = targets.slice(i, i + 8);
+                const results = await Promise.all(
+                  slice.map(async ({ idx, v }) => ({
+                    idx,
+                    v,
+                    next: await repairVasilhameComposicao(v, trans, entities),
+                  }))
+                );
+                for (const r of results) {
+                  if (r.next !== r.v) changed = true;
+                  repaired[r.idx] = r.next;
+                }
+              }
+              if (changed && !cancelled) {
+                setVasilhames(repaired);
+                setEstoque(computeEstoqueRows(repaired));
+              }
+            } catch (vasErr) {
+              console.warn("[EstoqueEnvio] reparo vasilhames:", vasErr);
+            }
+          })();
         }
       } catch {
+        if (cancelled) return;
         setEstoque([]);
         setVasilhames([]);
         setIsotanques([]);
@@ -389,11 +389,13 @@ export default function EstoqueEnvio() {
         setIndTransfers([]);
         setIndStock([]);
         setIndStockReady(false);
-      } finally {
         setLoading(false);
       }
     };
     loadData();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const q = search.toLowerCase().trim();

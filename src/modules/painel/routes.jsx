@@ -1,6 +1,5 @@
 import { lazy } from 'react';
 import { Route, Routes, Navigate } from 'react-router-dom';
-import { PermissionProvider } from '@industrializacao/lib/rbac/PermissionProvider';
 import AdminRoute from '@/components/AdminRoute';
 import MainLayout from '@painel/layouts/MainLayout';
 import ScreenAccessRoute from '@/components/ScreenAccessRoute';
@@ -42,9 +41,8 @@ const Permissoes = lazy(() => import('@painel/pages/Permissoes'));
  */
 export default function PainelRoutes() {
   return (
-    <PermissionProvider>
-      <Routes>
-        <Route element={<MainLayout />}>
+    <Routes>
+      <Route element={<MainLayout />}>
           <Route index element={<Navigate to="home" replace />} />
           <Route path="home" element={<Home />} />
           <Route
@@ -136,8 +134,7 @@ export default function PainelRoutes() {
           />
         </Route>
 
-        <Route path="*" element={<Navigate to="/painel/home" replace />} />
-      </Routes>
-    </PermissionProvider>
+      <Route path="*" element={<Navigate to="/painel/home" replace />} />
+    </Routes>
   );
 }

@@ -74,6 +74,26 @@ const TRANSFER_TYPE_KEYS = {
   Expedição: 'containers.transferPage.types.expedition',
 };
 
+const TRANSFER_TYPE_STYLES = {
+  Expedição: 'bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300',
+  Transbordo: 'bg-orange-100 text-orange-700 dark:bg-orange-950/50 dark:text-orange-300',
+};
+
+function TransferTypeBadge({ type, label, na }) {
+  if (!type || type === '—') {
+    return <span className="text-sm text-muted-foreground">{na}</span>;
+  }
+  return (
+    <span
+      className={`inline-flex items-center text-xs font-semibold px-2.5 py-0.5 rounded-full ${
+        TRANSFER_TYPE_STYLES[type] || 'bg-muted text-foreground'
+      }`}
+    >
+      {label}
+    </span>
+  );
+}
+
 export default function Transbordo() {
   const { t, i18n } = useTranslation();
   const { user, isReadOnly } = useOutletContext();
@@ -129,25 +149,6 @@ export default function Transbordo() {
     const key = TRANSFER_TYPE_KEYS[type];
     return key ? t(key) : type;
   }, [t, na]);
-
-  const TypeBadge = ({ type }) => {
-    if (!type || type === '—') {
-      return <span className="text-sm text-muted-foreground">{na}</span>;
-    }
-    const styles = {
-      Expedição: 'bg-blue-100 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300',
-      Transbordo: 'bg-orange-100 text-orange-700 dark:bg-orange-950/50 dark:text-orange-300',
-    };
-    return (
-      <span
-        className={`inline-flex items-center text-xs font-semibold px-2.5 py-0.5 rounded-full ${
-          styles[type] || 'bg-muted text-foreground'
-        }`}
-      >
-        {translateTransferType(type)}
-      </span>
-    );
-  };
 
   const containers = useMemo(() => allContainers.filter(c => c.status === 'No Pátio'), [allContainers]);
 
@@ -843,7 +844,7 @@ export default function Transbordo() {
                   return (
                     <tr key={item.id} className="border-b border-border hover:bg-accent/30">
                       <td className="px-4 py-2.5 font-semibold text-sm" style={{ color: '#2575D1' }}>{item.transfer_number || na}</td>
-                      <td className="px-4 py-2.5"><TypeBadge type={tipo} /></td>
+                      <td className="px-4 py-2.5"><TransferTypeBadge type={tipo} label={translateTransferType(tipo)} na={na} /></td>
                       <td className="px-4 py-2.5 text-sm">{fmtDate(item.date, undefined, i18n.language)}</td>
                       <td className="px-4 py-2.5 font-medium text-sm">{item.product}</td>
                       <td className="px-4 py-2.5 text-sm text-muted-foreground">{item.client}</td>

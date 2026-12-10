@@ -23,6 +23,7 @@ import LotBlockedIndicator from "@shared/components/estoque/LotBlockedIndicator"
 import BloquearLoteModal from "@shared/components/estoque/BloquearLoteModal";
 import DesbloquearLoteModal from "@shared/components/estoque/DesbloquearLoteModal";
 import { useInternalAuth as useAuth } from "@/lib/InternalAuthContext";
+import { useDebouncedValue } from "@shared/hooks/useDebouncedValue";
 import { isAdminUser } from "@industrializacao/lib/permissions";
 import { useToast } from "@shared/components/ui/use-toast";
 import { listAllAjustesManuais } from "@transbordo/lib/estoqueAjusteManual";
@@ -296,8 +297,10 @@ export default function Estoque() {
     return e?.entrada_codigo || "-";
   };
 
+  const debouncedSearch = useDebouncedValue(search, 250);
+
   const filtered = useMemo(() => {
-    const q = search.toLowerCase().trim();
+    const q = debouncedSearch.toLowerCase().trim();
     return estoque
       .filter((e) => {
         const entradaLabel = (
@@ -348,7 +351,7 @@ export default function Estoque() {
         if (ca !== cb) return cb - ca; // mais novo (maior ID) no topo
         return String(b.id || "").localeCompare(String(a.id || ""));
       });
-  }, [estoque, search, statusFilter, clienteFilter, saldoFilter, entradaIdMap]);
+  }, [estoque, debouncedSearch, statusFilter, clienteFilter, saldoFilter, entradaIdMap]);
 
   const saldoCtx = useMemo(
     () =>

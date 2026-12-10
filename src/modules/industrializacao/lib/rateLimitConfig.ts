@@ -70,19 +70,34 @@ export const BACKOFF_MAX_MS = 8_000;
 export const BACKOFF_MAX_RETRIES = 3;
 
 // ---------------------------------------------------------------------------
-// Cache — TTL por entidade (ms). 0 = nunca cachear (dados "quentes").
+// Cache — TTL por entidade (ms). 0 = nunca cachear (dados "quentes"/saldos).
 // Entidades não listadas usam CACHE_TTL_DEFAULT.
 // ---------------------------------------------------------------------------
 export const CACHE_TTL_BY_ENTITY: Record<string, number> = {
-  Recipe: 60_000,
-  Usuario: 60_000,
-  Perfil: 60_000,
-  PerfilPermissao: 60_000,
-  Production: 5_000,
+  // Catálogos e configurações (mudam raramente; invalidados em mutações/Realtime)
+  Recipe: 5 * 60_000,
+  Usuario: 5 * 60_000,
+  Client: 5 * 60_000,
+  Tank: 5 * 60_000,
+  QualityTest: 5 * 60_000,
+  QualityParameter: 5 * 60_000,
+  SafetyDataSheet: 5 * 60_000,
+  Perfil: 10 * 60_000,
+  PerfilPermissao: 10 * 60_000,
+  Mixer: 10 * 60_000,
+  ChecklistTemplate: 10 * 60_000,
+  // Operacional quente
+  Production: 15_000,
+  Order: 15_000,
+  Container: 15_000,
+  Transfer: 15_000,
+  // Saldos e filas críticas — nunca servir snapshot stale
+  RawMaterialStock: 0,
+  StockMovement: 0,
   ProductionChecklist: 0,
   ProductionSchedule: 0,
 };
-export const CACHE_TTL_DEFAULT = 30_000;
+export const CACHE_TTL_DEFAULT = 20_000;
 export const CACHE_TTL_PUBLIC = 15_000;
 
 // ---------------------------------------------------------------------------

@@ -18,7 +18,7 @@ import { useInternalAuth } from '@/lib/InternalAuthContext';
 import { canAccessRoute } from '@industrializacao/lib/permissions';
 import { APP_MODULE_IDS, getSidebarNavSpec } from '@industrializacao/lib/rbac/permissionCatalog';
 import ModuleSidebar from '@shared/components/layout/ModuleSidebar';
-import { useSaidaNovas } from '@transbordo/context/SaidaNovasContext';
+import { useSaidaNovasCount } from '@transbordo/context/SaidaNovasContext';
 import { useValidacaoNovas } from '@transbordo/context/ValidacaoNovasContext';
 import { SAIDA_PATH_TRANSBORDO } from '@transbordo/lib/saidaNovas';
 import { VALIDACAO_PATH_TRANSBORDO } from '@transbordo/lib/validacaoNovas';
@@ -45,7 +45,7 @@ function resolveIcon(name) {
 export default function Sidebar({ collapsed, setCollapsed }) {
   const { t } = useTranslation();
   const { user } = useInternalAuth();
-  const { count: saidaCount } = useSaidaNovas();
+  const { count: saidaCount } = useSaidaNovasCount();
   const { count: validacaoCount } = useValidacaoNovas();
   const navSpec = useMemo(() => getSidebarNavSpec(APP_MODULE_IDS.TRANSBORDO), []);
 

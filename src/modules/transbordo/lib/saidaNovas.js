@@ -11,6 +11,7 @@
  * - o usuário ainda não visualizou naquele módulo.
  */
 import { chemflowSupabase, isChemFlowConfigured } from '@/services/supabase/chemflow';
+import { subscribePainelTable, getPainelTableStatus } from '@painel/lib/realtime';
 import {
   ORIGEM_INDUSTRIALIZACAO,
   ORIGEM_TRANSBORDO,
@@ -119,7 +120,8 @@ export async function listSaidasPainelPendentes(options = {}) {
   const { data, error } = await chemflowSupabase
     .from('t_saidas')
     .select('id, modulo_origem, status, enviado_ao_fiscal, itens, validacao_modulos')
-    .eq('modulo_origem', 'painel');
+    .eq('modulo_origem', 'painel')
+    .neq('status', 'cancelado');
   if (error) throw error;
   return (data || []).filter((s) => isSaidaNovaCandidata(s, options));
 }
@@ -166,41 +168,28 @@ export async function loadUnreadSaidaIds(usuarioId, options = {}) {
   return pendentes.map((s) => s.id).filter((id) => id && !lidasSet.has(id));
 }
 
-/** Canal status tracker para gatear polling de badges. */
-const channelHealth = new Map(); // channelName → 'connected' | 'error' | ...
-
-export function getChemflowChannelStatus(channelName) {
-  return channelHealth.get(channelName) || 'unknown';
+/**
+ * Consulta status de canal compartilhado por tabela (aceita nome legado ou nome de tabela).
+ */
+export function getChemflowChannelStatus(channelOrTable) {
+  if (!channelOrTable) return 'disconnected';
+  const match = String(channelOrTable).match(/chemflow-saida-novas-[^-]+(?:-[^-]+)?-(.+)$/);
+  const tableName = match ? match[1] : channelOrTable;
+  return getPainelTableStatus(tableName);
 }
 
 /**
- * Subscreve postgres_changes de uma tabela ChemFlow.
+ * Subscreve postgres_changes de uma tabela ChemFlow reutilizando o canal compartilhado
+ * de `@painel/lib/realtime` (evita canais duplicados e garante reconexão com backoff).
  * @returns {() => void} unsubscribe
  */
-export function subscribeChemflowTable(tableName, onPayload, { channelKey = 'tb' } = {}) {
+export function subscribeChemflowTable(tableName, onPayload) {
   if (emptyClient()) return () => {};
-
-  const name = `chemflow-saida-novas-${channelKey}-${tableName}`;
-  const channel = chemflowSupabase
-    .channel(name)
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: tableName },
-      (payload) => {
-        onPayload?.(payload);
-      }
-    )
-    .subscribe((status) => {
-      if (status === 'SUBSCRIBED') channelHealth.set(name, 'connected');
-      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') channelHealth.set(name, 'error');
-      else if (status === 'CLOSED') channelHealth.set(name, 'disconnected');
-      else channelHealth.set(name, String(status || 'unknown').toLowerCase());
-    });
-
-  return () => {
-    channelHealth.delete(name);
-    chemflowSupabase.removeChannel(channel);
-  };
+  return subscribePainelTable(tableName, (payload) => {
+    // Eventos internos REFRESH de 1ª assinatura não devem simular postgres_changes
+    if (payload?.eventType === 'REFRESH') return;
+    onPayload?.(payload);
+  });
 }
 
 export { POLL_INTERVAL_MS };

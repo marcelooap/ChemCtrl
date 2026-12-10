@@ -4,7 +4,7 @@
  * Leitura via entities.produtos; escrita via RPCs registrar/promover.
  */
 import { callRPC } from '@industrializacao/api/rpcClient';
-import { entities } from '@transbordo/services/entities';
+import { entities, invalidateEntityTableCache } from '@transbordo/services/entities';
 
 export const ORIGEM_INDUSTRIALIZACAO = 'INDUSTRIALIZACAO';
 export const ORIGEM_ARMAZENAGEM = 'ARMAZENAGEM';
@@ -287,6 +287,7 @@ export async function registrarUsoProduto({
       p_modulo: modulo,
       p_attrs: attrs && typeof attrs === 'object' ? attrs : {},
     });
+    invalidateEntityTableCache('01_cadastro_produtos');
     return id || null;
   } catch (err) {
     if (isMissingRpcError(err)) {
@@ -383,6 +384,7 @@ export async function promoverProdutosPorIds(produtoIds = []) {
   if (!unique.length) return 0;
   try {
     const n = await callRPC('cadastro_produtos_promover_ids', { p_ids: unique });
+    invalidateEntityTableCache('01_cadastro_produtos');
     return Number(n) || 0;
   } catch (err) {
     if (isMissingRpcError(err)) return 0;

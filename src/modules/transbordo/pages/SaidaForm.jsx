@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { entities } from "@transbordo/services/entities";
 import { base44 } from "@industrializacao/api/base44Client";
@@ -171,9 +171,13 @@ export default function SaidaForm({
     [historicoPendentes]
   );
 
-  // Se a Saída A for salva em outra aba, atualiza órfãos ao focar o formulário.
+  // Se a Saída A for salva em outra aba, atualiza órfãos ao focar o formulário (throttled 30s).
+  const lastHistoricoFocusRef = useRef(0);
   useEffect(() => {
     const refreshHistorico = () => {
+      const now = Date.now();
+      if (now - lastHistoricoFocusRef.current < 30_000) return;
+      lastHistoricoFocusRef.current = now;
       listHistoricoTanquePendentes()
         .then((rows) => setHistoricoPendentes(rows || []))
         .catch(() => {});
@@ -182,7 +186,9 @@ export default function SaidaForm({
     return () => window.removeEventListener("focus", refreshHistorico);
   }, []);
 
-  // Garante reservas do lote selecionado (lista global pode estar truncada no PostgREST).
+  // Garante reservas do lote selecionado apenas se a carga global ainda não cobriu o lote.
+  const fetchedLotesReservasRef = useRef(new Set());
+  const globalReservasCompleteRef = useRef(false);
   const lotesEmbaladoKey = useMemo(() => {
     const lotes = (formData.itens || [])
       .filter((i) => i?.tipo === TIPO_EMBALADO && String(i.lote || "").trim())
@@ -191,13 +197,17 @@ export default function SaidaForm({
   }, [formData.itens]);
 
   useEffect(() => {
-    if (!lotesEmbaladoKey) return undefined;
-    const lotes = lotesEmbaladoKey.split("|").filter(Boolean);
+    if (!lotesEmbaladoKey || globalReservasCompleteRef.current) return undefined;
+    const lotes = lotesEmbaladoKey
+      .split("|")
+      .filter((lote) => lote && !fetchedLotesReservasRef.current.has(lote));
+    if (lotes.length === 0) return undefined;
     let cancelled = false;
     (async () => {
       try {
         const batches = await Promise.all(
           lotes.map(async (lote) => {
+            fetchedLotesReservasRef.current.add(lote);
             const [byLote, byChave] = await Promise.all([
               entities.materialReservas
                 .filter({ lote, status: "ativa" })
@@ -316,33 +326,37 @@ export default function SaidaForm({
 
     const load = async () => {
       try {
-        // 1) Pintar a saída o mais cedo possível (edição não espera o workspace).
-        if (id) {
-          const saida = await entities.saidas.get(id);
-          if (cancelled) return;
-          setEditingSaida(saida);
-          const itens = mapItensEdicao(saida);
-          setAgendamentoPendente(null);
-          setAgendamentoRemocaoPendente(false);
-          setFormData({
-            cliente_id: saida.cliente_id || "",
-            cliente_nome: saida.cliente_nome || "",
-            destino: normalizeDestino(saida.destino),
-            data_solicitacao: saida.data_solicitacao || todayStr(),
-            data_programada: saida.data_programada || "",
-            pedido_cliente: saida.pedido_cliente || "",
-            observacoes: saida.observacoes || "",
-            itens,
-          });
-          const collapsed = {};
-          itens.forEach((_, i) => {
-            collapsed[i] = true;
-          });
-          setCollapsedByIndex(collapsed);
-          setLoading(false);
-        }
+        // 1) Dispara saída (se edição) em paralelo com workspace + complementos (sem waterfall).
+        let loadedEditingSaida = null;
+        const saidaPromise = id
+          ? entities.saidas.get(id).then((saida) => {
+              loadedEditingSaida = saida;
+              if (cancelled || !saida) return saida;
+              setEditingSaida(saida);
+              const itens = mapItensEdicao(saida);
+              setAgendamentoPendente(null);
+              setAgendamentoRemocaoPendente(false);
+              setFormData({
+                cliente_id: saida.cliente_id || "",
+                cliente_nome: saida.cliente_nome || "",
+                destino: normalizeDestino(saida.destino),
+                data_solicitacao: saida.data_solicitacao || todayStr(),
+                data_programada: saida.data_programada || "",
+                pedido_cliente: saida.pedido_cliente || "",
+                observacoes: saida.observacoes || "",
+                itens,
+              });
+              const collapsed = {};
+              itens.forEach((_, i) => {
+                collapsed[i] = true;
+              });
+              setCollapsedByIndex(collapsed);
+              setLoading(false);
+              return saida;
+            })
+          : Promise.resolve(null);
 
-        // 2) Workspace em cache (vindo da listagem) + complementos em paralelo.
+        // 2) Workspace em cache (vindo da listagem) pintado imediatamente enquanto valida em paralelo.
         const cached = peekTransbordoWorkspaceLists();
         if (cached && !cancelled) {
           setVasilhames(cached.vasilhames || []);
@@ -365,6 +379,7 @@ export default function SaidaForm({
               .filter({ status: "ativa" })
               .catch(() => []),
             listHistoricoTanquePendentes().catch(() => []),
+            saidaPromise,
           ]);
         if (cancelled) return;
 
@@ -373,9 +388,15 @@ export default function SaidaForm({
         const saics = workspace.saidas || [];
         const transList = workspace.transbordos || [];
 
-        setEntradas(hydrateEstoqueRows(ents, transList, saics, vascs));
-        setVasilhames(vascs);
-        setSaidas(saics);
+        // Se o workspace devolveu a mesma referência já hidratada do cache, evita recomputar O(N).
+        if (!cached || workspace !== cached) {
+          setEntradas(hydrateEstoqueRows(ents, transList, saics, vascs));
+          setVasilhames(vascs);
+          setSaidas(saics);
+        }
+        if (Array.isArray(reservasList) && reservasList.length < 19500) {
+          globalReservasCompleteRef.current = true;
+        }
         setReservas(reservasList || []);
         setHistoricoPendentes(historicoList || []);
         setClientes(uniqueClientesByNome(cliens));
@@ -383,40 +404,47 @@ export default function SaidaForm({
         if (!cancelled) setLoading(false);
 
         if (loadIndData) {
-          try {
-            const [containers, stocks, movements] = await Promise.all([
+          // Roda carga Ind + união de clientes em paralelo (sem waterfall sequencial)
+          const [indResult, clientExtrasResult] = await Promise.allSettled([
+            Promise.all([
               base44.entities.Container.list("-created_date", 2000),
               base44.entities.RawMaterialStock.list("-created_date", 1000),
               base44.entities.StockMovement.list("-movement_date", 1000),
-            ]);
-            if (cancelled) return;
+            ]),
+            Promise.all([
+              listNomesClientesIndustrializacao(),
+              entities.produtos
+                .list("produto", { select: "cliente_nome" })
+                .catch(() => []),
+              listTankas({ select: "id, cliente_nome" }).catch(() => []),
+            ]),
+          ]);
+          if (cancelled) return;
+
+          if (indResult.status === "fulfilled") {
+            const [containers, stocks, movements] = indResult.value;
             setContainersInd(Array.isArray(containers) ? containers : []);
             setStocksInd(Array.isArray(stocks) ? stocks : []);
             setMovementsInd(Array.isArray(movements) ? movements : []);
 
-            // Alinha volume das linhas Ind. ao tanque atual (ex.: 4.648 → 5.000 L).
-            if (id && !cancelled) {
+            // Alinha volume das linhas Ind. ao tanque atual reutilizando a saída já carregada.
+            if (id && loadedEditingSaida && !cancelled) {
               try {
-                const current =
-                  (await entities.saidas.get(id).catch(() => null)) ||
-                  null;
-                if (current && !cancelled) {
-                  const healed = await healSaidaVolumesFromVasilhames({
-                    saidas: [current],
-                    vasilhames: vascs || [],
-                    containers: Array.isArray(containers) ? containers : [],
-                    transbordos: transList || [],
-                    entitiesApi: entities,
-                  });
-                  const next = (healed.saidas || [])[0];
-                  if (next && (healed.updates || []).length > 0 && !cancelled) {
-                    setEditingSaida(next);
-                    const itensHealed = mapItensEdicao(next);
-                    setFormData((prev) => ({
-                      ...prev,
-                      itens: itensHealed,
-                    }));
-                  }
+                const healed = await healSaidaVolumesFromVasilhames({
+                  saidas: [loadedEditingSaida],
+                  vasilhames: vascs || [],
+                  containers: Array.isArray(containers) ? containers : [],
+                  transbordos: transList || [],
+                  entitiesApi: entities,
+                });
+                const next = (healed.saidas || [])[0];
+                if (next && (healed.updates || []).length > 0 && !cancelled) {
+                  setEditingSaida(next);
+                  const itensHealed = mapItensEdicao(next);
+                  setFormData((prev) => ({
+                    ...prev,
+                    itens: itensHealed,
+                  }));
                 }
               } catch (err) {
                 console.error(
@@ -425,26 +453,17 @@ export default function SaidaForm({
                 );
               }
             }
-          } catch {
-            if (!cancelled) {
-              setContainersInd([]);
-              setStocksInd([]);
-              setMovementsInd([]);
-              setError(
-                "Dados da Industrialização não carregaram. Recarregue a página ou verifique a conexão."
-              );
-            }
+          } else if (!cancelled) {
+            setContainersInd([]);
+            setStocksInd([]);
+            setMovementsInd([]);
+            setError(
+              "Dados da Industrialização não carregaram. Recarregue a página ou verifique a conexão."
+            );
           }
 
-          try {
-            const [nomesInd, produtos, tankas] = await Promise.all([
-              listNomesClientesIndustrializacao(),
-              entities.produtos
-                .list("produto", { select: "cliente_nome" })
-                .catch(() => []),
-              listTankas({ select: "id, cliente_nome" }).catch(() => []),
-            ]);
-            if (cancelled) return;
+          if (clientExtrasResult.status === "fulfilled") {
+            const [nomesInd, produtos, tankas] = clientExtrasResult.value;
             setClientes(
               buildSaidaClienteOptions(cliens, [
                 ...(nomesInd || []),
@@ -454,8 +473,8 @@ export default function SaidaForm({
                 ...(vascs || []).map((v) => v.cliente_nome),
               ])
             );
-          } catch (err) {
-            console.error("[SaidaForm] Falha ao unir clientes:", err);
+          } else {
+            console.error("[SaidaForm] Falha ao unir clientes:", clientExtrasResult.reason);
           }
         }
       } catch {
@@ -671,9 +690,11 @@ export default function SaidaForm({
     const map = { 0: false };
     for (let i = 0; i < prevLen; i++) map[i + 1] = true;
     setCollapsedByIndex(map);
+    const next = emptySaidaItem(defaultOrigem);
+    if (!next.item_uid) next.item_uid = newSaidaItemUid();
     setFormData((prev) => ({
       ...prev,
-      itens: [emptySaidaItem(defaultOrigem), ...prev.itens],
+      itens: [next, ...prev.itens],
     }));
   };
 
@@ -1678,7 +1699,7 @@ export default function SaidaForm({
         <div className="space-y-4">
           {formData.itens.map((item, index) => (
             <SaidaItemRow
-              key={index}
+              key={item.item_uid || index}
               index={index}
               item={item}
               itens={formData.itens}

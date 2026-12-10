@@ -17,6 +17,7 @@ import { fmtDate } from '@/i18n/formatters';
 import COAViewDialog, { formatPackagingLabel } from '@industrializacao/components/qualidade/COAViewDialog';
 import QualityAnalysisDialog from '@industrializacao/components/qualidade/QualityAnalysisDialog';
 import { usePermissions } from '@industrializacao/lib/rbac/PermissionProvider';
+import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
 
 const parseArr = (v) => { if (!v) return []; if (Array.isArray(v)) return v; try { const p = typeof v === 'string' ? JSON.parse(v) : v; return Array.isArray(p) ? p : []; } catch { return []; } };
 
@@ -86,21 +87,25 @@ export default function COA() {
     return Array.from(set).sort((a, b) => a.localeCompare(b, i18n.language));
   }, [recipes, results, i18n.language]);
 
-  const filtered = results.filter(r => {
-    const q = search.toLowerCase().trim();
-    const opContainers = containersByOp.get(r.op_number) || [];
-    const packagingTypes = packagingByOp.get(r.op_number) || [];
-    const matchSearch = !q || [
-      r.product,
-      r.lot,
-      r.op_number,
-      ...opContainers.map(c => c.container_number),
-      ...opContainers.map(c => c.barril_number),
-      ...packagingTypes,
-    ].some(v => (v || '').toLowerCase().includes(q));
-    const matchClient = clientFilter === 'all' || (r.client || '') === clientFilter;
-    return matchSearch && matchClient;
-  });
+  const debouncedSearch = useDebouncedValue(search, 250);
+
+  const filtered = useMemo(() => {
+    const q = debouncedSearch.toLowerCase().trim();
+    return results.filter(r => {
+      const opContainers = containersByOp.get(r.op_number) || [];
+      const packagingTypes = packagingByOp.get(r.op_number) || [];
+      const matchSearch = !q || [
+        r.product,
+        r.lot,
+        r.op_number,
+        ...opContainers.map(c => c.container_number),
+        ...opContainers.map(c => c.barril_number),
+        ...packagingTypes,
+      ].some(v => (v || '').toLowerCase().includes(q));
+      const matchClient = clientFilter === 'all' || (r.client || '') === clientFilter;
+      return matchSearch && matchClient;
+    });
+  }, [results, debouncedSearch, clientFilter, containersByOp, packagingByOp]);
 
   const openEdit = (r) => {
     const prod =

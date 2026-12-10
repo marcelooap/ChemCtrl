@@ -308,32 +308,40 @@ export default function Saida({
           console.error("[Transbordo] Falha ao alinhar lote das saídas:", err);
         }
         try {
-          const repairJobs = (vasilhamesAlinhados || []).map(async (row) => {
+          const rowsToRepair = [];
+          const repaired = [...(vasilhamesAlinhados || [])];
+          repaired.forEach((row, idx) => {
             const patch = repairVolumeFromDestinosPatch(row, transbordosAlinhados);
-            if (!patch) return row;
-            try {
-              const updated = await entities.vasilhames.update(row.id, patch);
-              return { ...row, ...(updated || {}), ...patch };
-            } catch (err) {
-              console.error(
-                "[Transbordo] Falha ao restaurar volume do vasilhame:",
-                err
-              );
-              return row;
-            }
+            if (patch) rowsToRepair.push({ idx, row, patch });
           });
-          // Concorrência limitada em lotes de 8 para não saturar o PostgREST.
-          const repaired = [];
-          for (let i = 0; i < repairJobs.length; i += 8) {
-            const chunk = await Promise.all(repairJobs.slice(i, i + 8));
-            repaired.push(...chunk);
+          // Concorrência limitada em lotes de 8 — cria promessas apenas por lote.
+          for (let i = 0; i < rowsToRepair.length; i += 8) {
+            const slice = rowsToRepair.slice(i, i + 8);
+            const updatedSlice = await Promise.all(
+              slice.map(async ({ idx, row, patch }) => {
+                try {
+                  const updated = await entities.vasilhames.update(row.id, patch);
+                  return { idx, next: { ...row, ...(updated || {}), ...patch } };
+                } catch (err) {
+                  console.error(
+                    "[Transbordo] Falha ao restaurar volume do vasilhame:",
+                    err
+                  );
+                  return { idx, next: row };
+                }
+              })
+            );
+            for (const item of updatedSlice) {
+              repaired[item.idx] = item.next;
+            }
           }
           vasilhamesAlinhados = repaired;
         } catch (err) {
           console.error("[Transbordo] Falha ao alinhar volume dos vasilhames:", err);
         }
+        let indContainers = [];
         try {
-          const indContainers = await loadContainersForSaidas(
+          indContainers = await loadContainersForSaidas(
             nextList,
             base44.entities.Container
           );
@@ -351,6 +359,7 @@ export default function Saida({
         try {
           await reconcileValidatedSaidaEmbalagens(nextList, {
             vasilhames: vasilhamesAlinhados,
+            containers: indContainers,
           });
         } catch (err) {
           console.error(
@@ -373,8 +382,8 @@ export default function Saida({
     await withScreenLoadPerf("saida", async () => {
       try {
         // Workspace já inclui saidas — evita double-fetch de t_saidas.
-        // Clientes/entradas não devem derrubar a lista se falharem.
-        const [workspace, cliens, expedidas, agends, entradasDoc] =
+        // Em modo expedição, `expedidas` é derivado de `agends` (evita 2ª query em t_agendamentos_carregamento).
+        const [workspace, cliens, agends, entradasDoc] =
           await Promise.all([
             loadTransbordoWorkspaceLists({ force: silent }),
             entities.clientes
@@ -383,17 +392,25 @@ export default function Saida({
                 console.error("[Saida] Falha ao carregar clientes:", err);
                 return [];
               }),
-            isExpedicao ? listSaidaIdsExpedidas() : Promise.resolve(new Set()),
             isExpedicao
               ? entities.agendamentosCarregamento
                   .list("-created_at")
                   .catch(() => [])
               : Promise.resolve([]),
-            entities.entradas.list().catch((err) => {
-              console.error("[Saida] Falha ao carregar entradas:", err);
-              return [];
-            }),
+            entities.entradas
+              .list(undefined, { skipTankHydration: true })
+              .catch((err) => {
+                console.error("[Saida] Falha ao carregar entradas:", err);
+                return [];
+              }),
           ]);
+        const expedidas = isExpedicao
+          ? new Set(
+              (agends || [])
+                .filter((a) => a?.status === "concluido" && a?.saida_id)
+                .map((a) => String(a.saida_id))
+            )
+          : new Set();
         const ents = workspace.estoque;
         const vascs = workspace.vasilhames;
         const trans = workspace.transbordos;
@@ -690,6 +707,16 @@ export default function Saida({
     operationalModule,
     vasilhamesById,
   ]);
+
+  const totalMassaFiltrada = useMemo(
+    () =>
+      filtered.reduce(
+        (sum, s) =>
+          sum + calcSaidaQuantidadeTotal(s?.itens, { vasilhames, transbordos }),
+        0
+      ),
+    [filtered, vasilhames, transbordos]
+  );
 
   useEffect(() => {
     setPage(1);
@@ -1423,13 +1450,7 @@ export default function Saida({
               <span>
                 Quantidade total:{" "}
                 <span className="font-medium text-foreground">
-                  {formatMass(
-                    filtered.reduce(
-                      (sum, s) => sum + quantidadeTotalSaida(s),
-                      0
-                    )
-                  )}{" "}
-                  kg
+                  {formatMass(totalMassaFiltrada)} kg
                 </span>
               </span>
             </>

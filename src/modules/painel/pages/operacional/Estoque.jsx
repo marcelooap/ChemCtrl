@@ -11,10 +11,12 @@ import TankagemViewDialog from '@transbordo/components/tankagem/TankagemViewDial
 import { entities } from '@transbordo/services/entities';
 import {
   computeEstoqueSaldo,
+  createEstoqueSaldoContext,
   getEstoqueQuantidade,
   getEstoqueUnidade,
   hydrateEstoqueFiscal,
 } from '@transbordo/lib/estoqueSaldo';
+import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
 import { isEstoqueEmbalagemUnitaria } from '@transbordo/lib/transbordoEmbalado';
 import { resolveTipoRecebimentoEstoque } from '@transbordo/lib/tipoRecebimento';
 import { buildTankaDetalhe } from '@transbordo/lib/tankaVolume';
@@ -78,6 +80,7 @@ export default function Estoque() {
     buildMateriaPrimaIndex()
   );
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [clienteFilter, setClienteFilter] = useState('');
   const [viewRow, setViewRow] = useState(null);
   const [viewDetalhe, setViewDetalhe] = useState(null);
@@ -91,11 +94,11 @@ export default function Estoque() {
         entities.transbordos.list(),
         entities.saidas.list(),
         entities.vasilhames.list(),
-        entities.clientes.list(),
+        entities.clientes.list('nome', { select: 'id,nome' }),
         listTankas(),
         loadIndustrializacaoVasilhames(),
         base44.entities.RawMaterialStock.list('-created_date', 500),
-        entities.materialReservas.list('-created_at'),
+        entities.materialReservas.filter({ status: 'ativa' }),
       ]);
 
       const valueOf = (index, fallback) =>
@@ -143,6 +146,13 @@ export default function Estoque() {
       const indStock = valueOf(7, []);
       const reservasList = valueOf(8, []);
 
+      const saldoCtx = createEstoqueSaldoContext(
+        trans,
+        saics,
+        vascs,
+        [],
+        ests
+      );
       const estoqueWithSaldo = (ests || [])
         .filter(
           (e) =>
@@ -157,7 +167,8 @@ export default function Estoque() {
             { ...hydrated, quantidade },
             trans,
             saics,
-            vascs
+            vascs,
+            saldoCtx
           );
           return {
             ...hydrated,
@@ -241,7 +252,7 @@ export default function Estoque() {
   );
 
   const filteredRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     return rows.filter((row) => {
       if (!matchesCliente(row.clienteNome)) return false;
       if (!q) return true;
@@ -249,10 +260,10 @@ export default function Estoque() {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [rows, search, matchesCliente]);
+  }, [rows, debouncedSearch, matchesCliente]);
 
   const filteredVasilhames = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     return vasilhameRows.filter((row) => {
       if (!matchesCliente(row.clienteNome)) return false;
       // Matéria-prima (ex.: DOWSIL 9902) não aparece em Vasilhames.
@@ -264,10 +275,10 @@ export default function Estoque() {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [vasilhameRows, search, matchesCliente, materiaPrimaIndex]);
+  }, [vasilhameRows, debouncedSearch, matchesCliente, materiaPrimaIndex]);
 
   const filteredTankas = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     return unifiedTankas.filter((tank) => {
       const clienteNome = tank.cliente_nome || noClientLabel;
       if (!matchesCliente(clienteNome)) return false;
@@ -276,7 +287,7 @@ export default function Estoque() {
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [unifiedTankas, search, matchesCliente, noClientLabel]);
+  }, [unifiedTankas, debouncedSearch, matchesCliente, noClientLabel]);
 
   const productColorMap = useMemo(() => {
     const map = {};

@@ -1,6 +1,5 @@
 import { lazy } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { PermissionProvider } from '@industrializacao/lib/rbac/PermissionProvider';
 import RealtimeProvider from '@industrializacao/components/RealtimeProvider';
 import AppLayout from '@industrializacao/components/layout/AppLayout';
 
@@ -41,9 +40,8 @@ const AcessoNegado = lazy(() => import('@industrializacao/pages/AcessoNegado'));
  */
 export default function ChemCtrlRoutes() {
   return (
-    <PermissionProvider>
-      <RealtimeProvider>
-        <Routes>
+    <RealtimeProvider>
+      <Routes>
           <Route path="usuarios" element={<Navigate to="/painel/usuarios" replace />} />
           <Route path="perfis" element={<Navigate to="/painel/permissoes" replace />} />
           <Route element={<AppLayout />}>
@@ -78,8 +76,7 @@ export default function ChemCtrlRoutes() {
             <Route path="inventario/:id" element={<InventarioConferencia />} />
             <Route path="acesso-negado" element={<AcessoNegado />} />
           </Route>
-        </Routes>
-      </RealtimeProvider>
-    </PermissionProvider>
+      </Routes>
+    </RealtimeProvider>
   );
 }

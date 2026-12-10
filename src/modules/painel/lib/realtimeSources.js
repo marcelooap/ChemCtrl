@@ -20,7 +20,6 @@ export const PAINEL_RT = Object.freeze({
       't_transbordos',
       't_vasilhames',
       't_transbordo_validacoes',
-      '01_estoque_produtos',
     ],
     entities: ['RawMaterialStock', 'IndValidacao', 'Container', 'Transfer'],
   }),
@@ -29,7 +28,6 @@ export const PAINEL_RT = Object.freeze({
     tables: [
       't_vasilhames',
       't_transbordo_validacoes',
-      '01_estoque_produtos',
     ],
     entities: ['RawMaterialStock', 'IndValidacao'],
   }),
@@ -40,7 +38,6 @@ export const PAINEL_RT = Object.freeze({
       't_saidas',
       't_vasilhames',
       't_material_reservas',
-      '01_estoque_produtos',
     ],
     entities: [
       'RawMaterialStock',
@@ -56,7 +53,7 @@ export const PAINEL_RT = Object.freeze({
       't_saidas',
       't_vasilhames',
       't_material_reservas',
-      't_estoque_ajustes_manuais',
+      '01_estoque_ajuste',
       '01_estoque_produtos',
     ],
     entities: ['Container', 'Production', 'Transfer'],

@@ -13,7 +13,7 @@ import { DEFAULT_PAGE_SIZE, LIST_PROJECTIONS } from '@shared/lib/pagination';
 import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
 import { isAdminUser } from '@industrializacao/lib/permissions';
-import { loadTransbordoWorkspaceLists } from '@transbordo/services/transbordoWorkspace';
+import { entities } from '@transbordo/services/entities';
 import {
   Dialog,
   DialogContent,
@@ -177,17 +177,31 @@ export default function LogisticaCarregamentos() {
           appliedDateFrom || appliedDateTo
             ? { from: appliedDateFrom || undefined, to: appliedDateTo || undefined }
             : defaultConcluidosRange();
-        const [concluidos, workspace] = await Promise.all([
+        const [concluidos, vasList] = await Promise.all([
           listAgendamentosConcluidos({
             ...range,
             select: LIST_PROJECTIONS.t_agendamentos_carregamento,
           }),
-          loadTransbordoWorkspaceLists(),
+          entities.vasilhames.list('-created_date'),
         ]);
-        setRows(groupCarregamentosConcluidos(concluidos || []));
-        setSaidas(workspace.saidas || []);
-        setVasilhames(workspace.vasilhames || []);
-        setEntradas(workspace.estoque || []);
+        const grouped = groupCarregamentosConcluidos(concluidos || []);
+        const saidaIds = [
+          ...new Set(
+            (concluidos || [])
+              .map((a) => a?.saida_id)
+              .filter(Boolean)
+              .map(String)
+          ),
+        ];
+        const saidasList =
+          saidaIds.length > 0
+            ? await entities.saidas.getByIds(saidaIds, {
+                select: LIST_PROJECTIONS.t_saidas,
+              })
+            : [];
+        setRows(grouped);
+        setSaidas(saidasList || []);
+        setVasilhames(vasList || []);
       } catch (err) {
         console.error('[LogisticaCarregamentos] loadData:', err);
         toast({
@@ -207,6 +221,21 @@ export default function LogisticaCarregamentos() {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Carrega estoque (entradas) sob demanda apenas ao abrir o diálogo de visualização da saída.
+  useEffect(() => {
+    if (!viewSaida || entradas.length > 0) return undefined;
+    let cancelled = false;
+    entities.estoque
+      .list(null, { skipTankHydration: true })
+      .then((rowsEst) => {
+        if (!cancelled) setEntradas(rowsEst || []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [viewSaida, entradas.length]);
 
   usePainelRealtimeReload({
     tables: PAINEL_RT.carregamentos.tables,

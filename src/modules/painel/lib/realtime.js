@@ -1,9 +1,10 @@
 /**
- * Supabase Realtime — tabelas ChemFlow usadas pelo hub Painel.
+ * Supabase Realtime — tabelas ChemFlow usadas pelo hub Painel e badges.
  *
- * Espelha o gerenciador da Industrialização (canal compartilhado, reconexão,
- * refresh em foco quando degradado), mas usa o cliente ChemFlow/shared e
- * assina só as tabelas pedidas pela tela — sem RealtimeProvider global.
+ * Arquitetura:
+ * - Um único canal compartilhado por tabela sobre o cliente chemflowSupabase.
+ * - Reconexão com backoff exponencial + jitter e guarda contra evento CLOSED assíncrono.
+ * - Refresh em foco/visibilidade SOMENTE quando o canal estiver degradado (error/disconnected).
  */
 
 import {
@@ -11,14 +12,15 @@ import {
   isChemFlowConfigured,
 } from '@/services/supabase/chemflow';
 
-const tableCallbacks = new Map(); // tableName → Set<fn>
-const tableChannels = new Map();
-const tableStatus = new Map();
-const reconnectTimers = new Map();
-const lastRefreshAt = new Map();
+const tableCallbacks = new Map();     // tableName → Set<fn>
+const tableChannels = new Map();      // tableName → RealtimeChannel
+const tableStatus = new Map();        // tableName → 'connecting'|'connected'|'error'|'disconnected'
+const reconnectTimers = new Map();    // tableName → timeoutId
+const reconnectAttempts = new Map();  // tableName → number
+const lastRefreshAt = new Map();      // tableName → timestamp
 
-const RECONNECT_DELAY_MS = 2000;
-const STALE_REFRESH_MS = 60_000;
+const BASE_RECONNECT_MS = 2000;
+const MAX_RECONNECT_MS = 30000;
 let lastFocusRefreshAt = 0;
 
 function safeExecute(callback) {
@@ -58,15 +60,20 @@ function createChannel(tableName) {
       }
     )
     .subscribe((status) => {
+      // Guarda contra evento assíncrono (CLOSED) de canal já substituído ou desmontado.
+      if (tableChannels.get(tableName) !== channel) {
+        return;
+      }
+
       if (status === 'SUBSCRIBED') {
         tableStatus.set(tableName, 'connected');
+        reconnectAttempts.delete(tableName);
         const timer = reconnectTimers.get(tableName);
         if (timer) {
           clearTimeout(timer);
           reconnectTimers.delete(tableName);
         }
         lastRefreshAt.set(tableName, Date.now());
-        // Reconexão / primeira assinatura: força refetch nas telas.
         dispatch(tableName, { eventType: 'REFRESH', reason: 'subscribed' });
         return;
       }
@@ -76,6 +83,11 @@ function createChannel(tableName) {
         status === 'TIMED_OUT' ||
         status === 'CLOSED'
       ) {
+        const subs = tableCallbacks.get(tableName);
+        if (!subs || subs.size === 0) {
+          tableStatus.delete(tableName);
+          return;
+        }
         tableStatus.set(tableName, 'error');
         scheduleReconnect(tableName);
       }
@@ -87,40 +99,40 @@ function createChannel(tableName) {
 function scheduleReconnect(tableName) {
   if (reconnectTimers.has(tableName)) return;
 
+  const attempt = reconnectAttempts.get(tableName) || 0;
+  reconnectAttempts.set(tableName, attempt + 1);
+  const expDelay = Math.min(MAX_RECONNECT_MS, BASE_RECONNECT_MS * 2 ** Math.min(attempt, 4));
+  const jitter = Math.floor(Math.random() * 600);
+
   const timer = setTimeout(() => {
     reconnectTimers.delete(tableName);
     const old = tableChannels.get(tableName);
+    tableChannels.delete(tableName);
     if (old) {
       safeExecute(() => chemflowSupabase?.removeChannel(old));
     }
-    tableChannels.delete(tableName);
 
     const subscribers = tableCallbacks.get(tableName);
     if (subscribers && subscribers.size > 0) {
       createChannel(tableName);
+    } else {
+      tableStatus.delete(tableName);
+      reconnectAttempts.delete(tableName);
     }
-  }, RECONNECT_DELAY_MS);
+  }, expDelay + jitter);
 
   reconnectTimers.set(tableName, timer);
 }
 
-function shouldRefreshTable(tableName) {
-  const status = tableStatus.get(tableName);
-  if (status === 'error' || status === 'disconnected') return true;
-  const last = lastRefreshAt.get(tableName) || 0;
-  return Date.now() - last > STALE_REFRESH_MS;
-}
-
 function refreshVisibleTables(reason) {
   const now = Date.now();
-  if (now - lastFocusRefreshAt < 1500) return;
+  if (now - lastFocusRefreshAt < 2000) return;
   lastFocusRefreshAt = now;
 
   tableStatus.forEach((status, tableName) => {
-    if (status === 'error' || status === 'disconnected') {
-      scheduleReconnect(tableName);
-    }
-    if (!shouldRefreshTable(tableName)) return;
+    // Canal conectado não dispara refetch em massa ao voltar à aba.
+    if (status !== 'error' && status !== 'disconnected') return;
+    scheduleReconnect(tableName);
     lastRefreshAt.set(tableName, now);
     dispatch(tableName, { eventType: 'REFRESH', reason: reason || 'visibility' });
   });
@@ -166,11 +178,12 @@ export function subscribePainelTable(tableName, callback) {
 
     tableCallbacks.delete(tableName);
     const channel = tableChannels.get(tableName);
+    tableChannels.delete(tableName);
+    tableStatus.delete(tableName);
+    reconnectAttempts.delete(tableName);
     if (channel) {
       safeExecute(() => chemflowSupabase?.removeChannel(channel));
     }
-    tableChannels.delete(tableName);
-    tableStatus.delete(tableName);
     const timer = reconnectTimers.get(tableName);
     if (timer) {
       clearTimeout(timer);

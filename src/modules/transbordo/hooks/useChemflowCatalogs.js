@@ -2,9 +2,10 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { entities } from '@transbordo/services/entities';
 import { listProdutos } from '@transbordo/lib/cadastroProdutosCentral';
 import { LIST_PROJECTIONS } from '@shared/lib/pagination';
-import { queryClientInstance } from '@/lib/query-client';
+import { queryClientInstance, QUERY_STALE_TIMES } from '@/lib/query-client';
 
-const STALE_MS = 60_000;
+const CATALOG_STALE_MS = QUERY_STALE_TIMES.catalog;
+const OPERATIONAL_STALE_MS = QUERY_STALE_TIMES.operational;
 
 export const CHEM_FLOW_QUERY_KEYS = {
   clientes: ['chemflow', 'clientes'],
@@ -21,7 +22,7 @@ export function useChemflowClientes(options = {}) {
       entities.clientes.list('nome', {
         select: LIST_PROJECTIONS.t_clientes,
       }),
-    staleTime: STALE_MS,
+    staleTime: CATALOG_STALE_MS,
     enabled: options.enabled !== false,
   });
 }
@@ -30,7 +31,7 @@ export function useChemflowProdutosArmazenagem(options = {}) {
   return useQuery({
     queryKey: CHEM_FLOW_QUERY_KEYS.produtosArmazenagem,
     queryFn: () => listProdutos({ modulo: 'ARMAZENAGEM' }),
-    staleTime: STALE_MS,
+    staleTime: CATALOG_STALE_MS,
     enabled: options.enabled !== false,
   });
 }
@@ -49,7 +50,7 @@ export function useChemflowSaidasPage(
         select: select || LIST_PROJECTIONS.t_saidas,
         filters,
       }),
-    staleTime: STALE_MS,
+    staleTime: OPERATIONAL_STALE_MS,
     enabled: options.enabled !== false,
     placeholderData: keepPreviousData,
   });
@@ -69,7 +70,7 @@ export function useChemflowVasilhamesPage(
         select: select || LIST_PROJECTIONS.t_vasilhames,
         filters,
       }),
-    staleTime: STALE_MS,
+    staleTime: OPERATIONAL_STALE_MS,
     enabled: options.enabled !== false,
     placeholderData: keepPreviousData,
   });

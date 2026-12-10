@@ -4099,15 +4099,36 @@ export function listTankaIdsLinkedToEstoque(
  * Recalcula e persiste saldo_atual dos registros de estoque informados.
  * Se `estoqueIds` for omitido/vazio, recalcula todos.
  */
-export async function syncEstoqueSaldos(estoqueIds) {
-  const { entities } = await import("@transbordo/services/entities");
-  const [allEstoque, allTransbordos, allSaidas, allVasilhames] =
-    await Promise.all([
-      entities.estoque.list(),
-      entities.transbordos.list(),
-      entities.saidas.list(),
-      entities.vasilhames.list(),
+export async function syncEstoqueSaldos(estoqueIds, options = {}) {
+  const [{ entities }, { hydrateEstoqueTankFields }] = await Promise.all([
+    import("@transbordo/services/entities"),
+    import("@transbordo/services/estoqueProdutos"),
+  ]);
+
+  let allEstoque = options.allEstoque;
+  let allTransbordos = options.allTransbordos;
+  let allSaidas = options.allSaidas;
+  let allVasilhames = options.allVasilhames;
+
+  if (!allEstoque || !allTransbordos || !allSaidas || !allVasilhames) {
+    const [estRaw, trans, saics, vascs] = await Promise.all([
+      allEstoque
+        ? Promise.resolve(allEstoque)
+        : entities.estoque.list(null, { skipTankHydration: true }),
+      allTransbordos ? Promise.resolve(allTransbordos) : entities.transbordos.list(),
+      allSaidas ? Promise.resolve(allSaidas) : entities.saidas.list(),
+      allVasilhames ? Promise.resolve(allVasilhames) : entities.vasilhames.list(),
     ]);
+    allVasilhames = vascs || [];
+    allTransbordos = trans || [];
+    allSaidas = saics || [];
+    if (!allEstoque) {
+      const tanksById = new Map(
+        allVasilhames.filter((v) => v?.id).map((v) => [v.id, v])
+      );
+      allEstoque = hydrateEstoqueTankFields(estRaw || [], tanksById);
+    }
+  }
 
   const idSet =
     estoqueIds && estoqueIds.length > 0
@@ -4118,6 +4139,15 @@ export async function syncEstoqueSaldos(estoqueIds) {
     ? allEstoque.filter((e) => idSet.has(e.id))
     : allEstoque;
 
+  // Pré-indexa O(1) uma única vez (evita O(N * M) no cálculo de saldo).
+  const saldoCtx = createEstoqueSaldoContext(
+    allTransbordos,
+    allSaidas,
+    allVasilhames,
+    options.ajustesManuais || [],
+    allEstoque
+  );
+
   const updates = [];
   const withSaldo = targets.map((item) => {
     const saldo_inicial = getEstoqueQuantidade(item);
@@ -4126,7 +4156,8 @@ export async function syncEstoqueSaldos(estoqueIds) {
       item,
       allTransbordos,
       allSaidas,
-      allVasilhames
+      allVasilhames,
+      saldoCtx
     );
     const patch = { id: item.id, saldo_final };
     if ((Number(item.saldo_inicial ?? item.quantidade) || 0) <= 0 && saldo_inicial > 0) {

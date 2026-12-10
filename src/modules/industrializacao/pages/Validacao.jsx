@@ -251,9 +251,13 @@ export default function ValidacaoIndustrializacao() {
 
   const validacoesRevisionSeen = useRef(validacoesRevision);
   useEffect(() => {
-    if (validacoesRevision === validacoesRevisionSeen.current) return;
+    if (validacoesRevision === validacoesRevisionSeen.current) return undefined;
     validacoesRevisionSeen.current = validacoesRevision;
-    loadData({ silent: true });
+    // Debounce de 1s evita rajadas de 12 queries em atualizações consecutivas.
+    const timer = setTimeout(() => {
+      loadData({ silent: true });
+    }, 1000);
+    return () => clearTimeout(timer);
   }, [validacoesRevision, loadData]);
 
   const acknowledgeNew = (id) => {

@@ -429,7 +429,7 @@ export default function Vasilhames() {
           loadTransbordoWorkspaceLists({ force: silent }),
           listProdutos({ modulo: "ARMAZENAGEM" }),
           entities.clientes.list(),
-          entities.entradas.list(),
+          entities.entradas.list(undefined, { skipTankHydration: true }),
         ]);
         if (isStale()) return;
 
@@ -468,21 +468,24 @@ export default function Vasilhames() {
       let { vasilhames: vas, transbordos: trans, estoque: ests, saidas: saidasList } =
         workspace;
 
-      // Consolida bombonas/IBC/tambores No Pátio do mesmo OP em 1 linha.
-      try {
-        const consolidated = await consolidateUnitarioVasilhamesDuplicados();
-        if (consolidated?.mergedGroups > 0 || consolidated?.deleted > 0) {
-          wroteSomething = true;
-          // Lista de base mudou (linhas removidas/fundidas): relê antes dos heals.
-          const fresh = await loadTransbordoWorkspaceLists({ force: true });
-          vas = fresh.vasilhames;
-          trans = fresh.transbordos;
-          ests = fresh.estoque;
-          saidasList = fresh.saidas;
-          if (!isStale()) paintRaw(fresh, prods, cliens);
+      // Consolida bombonas/IBC/tambores No Pátio do mesmo OP em 1 linha (1x por sessão).
+      if (!Vasilhames._unitConsolidationRan) {
+        Vasilhames._unitConsolidationRan = true;
+        try {
+          const consolidated = await consolidateUnitarioVasilhamesDuplicados();
+          if (consolidated?.mergedGroups > 0 || consolidated?.deleted > 0) {
+            wroteSomething = true;
+            // Lista de base mudou (linhas removidas/fundidas): relê antes dos heals.
+            const fresh = await loadTransbordoWorkspaceLists({ force: true });
+            vas = fresh.vasilhames;
+            trans = fresh.transbordos;
+            ests = fresh.estoque;
+            saidasList = fresh.saidas;
+            if (!isStale()) paintRaw(fresh, prods, cliens);
+          }
+        } catch (consErr) {
+          console.warn("[Vasilhames] Consolidação unitária:", consErr);
         }
-      } catch (consErr) {
-        console.warn("[Vasilhames] Consolidação unitária:", consErr);
       }
       if (isStale()) return;
 
@@ -638,6 +641,7 @@ export default function Vasilhames() {
           estoqueRows: volumes.estoque,
           transbordos: transbordosAlinhados,
           vasilhames: list,
+          saidas: saidasList,
         });
         aligned = (healed.vasilhames || list).map((row) =>
           normalizeVasilhameLote(row)

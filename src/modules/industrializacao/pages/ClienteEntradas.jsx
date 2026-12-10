@@ -136,8 +136,11 @@ export default function ClienteEntradas() {
       setLoading(true);
       try {
         const [rows, stocks] = await Promise.all([
-          entities.entradas.list('-created_date'),
-          base44.entities.RawMaterialStock.list('-created_date', 2000).catch((err) => {
+          entities.entradas.list('-created_date', { skipTankHydration: true }),
+          base44.entities.RawMaterialStock.list('-created_date', 2000, {
+            select:
+              'id,created_date,entry_date,mp_code,mp_name,client,lot,initial_stock,current_stock,unit,nota_fiscal,supplier,status_wms,expiry_date',
+          }).catch((err) => {
             console.error('[ClienteEntradas] matéria-prima:', err);
             return [];
           }),

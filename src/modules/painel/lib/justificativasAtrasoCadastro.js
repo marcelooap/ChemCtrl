@@ -16,8 +16,9 @@ function isTableMissingError(err) {
   const msg = String(err?.message || err || '').toLowerCase();
   return (
     msg.includes('pgrst205') ||
+    msg.includes("could not find the table 'public.01_config_atraso'") ||
     msg.includes("could not find the table 'public.t_justificativas_atraso'") ||
-    (msg.includes('t_justificativas_atraso') &&
+    ((msg.includes('01_config_atraso') || msg.includes('t_justificativas_atraso')) &&
       (msg.includes('does not exist') ||
         msg.includes('schema cache') ||
         msg.includes('could not find') ||

@@ -1,6 +1,5 @@
 import { lazy } from 'react';
 import { Route, Routes, Navigate } from 'react-router-dom';
-import { PermissionProvider } from '@industrializacao/lib/rbac/PermissionProvider';
 import MainLayout from '@transbordo/layouts/MainLayout';
 
 const AcessoNegado = lazy(() => import('@industrializacao/pages/AcessoNegado'));
@@ -27,9 +26,8 @@ const Filtracao = lazy(() => import('@transbordo/pages/Filtracao'));
  */
 export default function ChemFlowRoutes() {
   return (
-    <PermissionProvider>
-      <Routes>
-        <Route element={<MainLayout />}>
+    <Routes>
+      <Route element={<MainLayout />}>
           <Route path="acesso-negado" element={<AcessoNegado />} />
           <Route index element={<Home />} />
           <Route path="dashboard" element={<Dashboard />} />
@@ -47,8 +45,7 @@ export default function ChemFlowRoutes() {
           <Route path="estoque-envio" element={<EstoqueEnvio />} />
           <Route path="tankagem" element={<Tankagem />} />
         </Route>
-        <Route path="*" element={<Navigate to="/chemflow" replace />} />
-      </Routes>
-    </PermissionProvider>
+      <Route path="*" element={<Navigate to="/chemflow" replace />} />
+    </Routes>
   );
 }

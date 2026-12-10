@@ -33,7 +33,15 @@ export default function OrdensProducao() {
   const { t, i18n } = useTranslation();
   const { user, isReadOnly } = useOutletContext();
   const { toast } = useToast();
-  const { data: productions, loading, reload: load } = useRealtimeEntity('Production', () => base44.entities.Production.list('-created_date', 200));
+  const { data: productions, loading, reload: load } = useRealtimeEntity(
+    'Production',
+    () =>
+      base44.entities.Production.filter(
+        { status: { $notIn: ['Finalizado', 'Cancelado'] } },
+        '-created_date',
+        200
+      )
+  );
   const [filter, setFilter] = useState('all');
   const [showEnvase, setShowEnvase] = useState(false);
   const [showView, setShowView] = useState(false);

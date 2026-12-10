@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { entities } from '@transbordo/services/entities';
+import { loadTransbordoWorkspaceLists } from "@transbordo/services/transbordoWorkspace";
 import { useInternalAuth as useAuth } from '@/lib/InternalAuthContext';
 import { AlertTriangle, ArrowLeft, FileDown } from "lucide-react";
 import { Button } from "@shared/components/ui/button";
@@ -222,19 +223,31 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
   const [transbordos, setTransbordos] = useState([]);
 
   useEffect(() => {
+    let cancelled = false;
     const load = async () => {
       try {
-        const [s, ents, vascs, trans] = await Promise.all([
+        const [s, workspace] = await Promise.all([
           entities.saidas.get(id),
-          entities.estoque.list(),
-          entities.vasilhames.list(),
-          entities.transbordos.list(),
+          loadTransbordoWorkspaceLists({ force: false }),
         ]);
+        if (cancelled) return;
+        const ents = workspace.estoque || [];
+        const vascs = workspace.vasilhames || [];
+        const trans = workspace.transbordos || [];
+
+        // Paint imediato; reconciliações leves rodam em segundo plano sem bloquear TTI.
+        setSaida(s);
+        setEntradas(ents);
+        setVasilhames(vascs);
+        setTransbordos(trans);
+        setLoading(false);
+
         let saidaRow = s;
         let vasRows = vascs;
         try {
           const healed = await healLinkedLotes({
             estoqueRows: ents,
+            transbordos: trans,
             vasilhames: vascs,
             saidas: s ? [s] : [],
           });
@@ -244,8 +257,11 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
         } catch (err) {
           console.error("[Transbordo] Falha ao alinhar lote da saída:", err);
         }
+        if (cancelled) return;
+
+        let indContainers = [];
         try {
-          const indContainers = await loadContainersForSaidas(
+          indContainers = await loadContainersForSaidas(
             saidaRow ? [saidaRow] : [],
             base44.entities.Container
           );
@@ -253,7 +269,7 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
             saidas: saidaRow ? [saidaRow] : [],
             vasilhames: vasRows,
             containers: indContainers,
-            transbordos: trans || [],
+            transbordos: trans,
             entitiesApi: entities,
           });
           saidaRow =
@@ -265,9 +281,12 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
             err
           );
         }
+        if (cancelled) return;
+
         try {
           await reconcileValidatedSaidaEmbalagens(saidaRow ? [saidaRow] : [], {
             vasilhames: vasRows,
+            containers: indContainers,
           });
         } catch (err) {
           console.error(
@@ -275,16 +294,20 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
             err
           );
         }
+        if (cancelled) return;
         setSaida(saidaRow);
-        setEntradas(ents);
         setVasilhames(vasRows);
-        setTransbordos(trans || []);
       } catch {
-        setSaida(null);
+        if (!cancelled) {
+          setSaida(null);
+          setLoading(false);
+        }
       }
-      setLoading(false);
     };
     load();
+    return () => {
+      cancelled = true;
+    };
   }, [id]);
 
   useEffect(() => {

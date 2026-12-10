@@ -28,6 +28,7 @@ import {
  */
 export default function FaturamentoTarifasPanel({
   tarifas = [],
+  clientes = [],
   vigente,
   saving = false,
   canManageHistory = false,
@@ -36,6 +37,7 @@ export default function FaturamentoTarifasPanel({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const [cliente, setCliente] = useState('');
   const [mov, setMov] = useState('');
   const [tenda, setTenda] = useState('');
   const [patio, setPatio] = useState('');
@@ -46,6 +48,7 @@ export default function FaturamentoTarifasPanel({
   useEffect(() => {
     if (editingId) return;
     if (!vigente) return;
+    setCliente(vigente.cliente || '');
     setMov(rateInputValue(vigente.movimentacao_palete));
     setTenda(rateInputValue(vigente.armazenagem_tenda));
     setPatio(rateInputValue(vigente.armazenagem_patio));
@@ -55,11 +58,13 @@ export default function FaturamentoTarifasPanel({
     setEditingId(null);
     setVigencia(todayISO());
     if (!vigente) {
+      setCliente('');
       setMov('');
       setTenda('');
       setPatio('');
       return;
     }
+    setCliente(vigente.cliente || '');
     setMov(rateInputValue(vigente.movimentacao_palete));
     setTenda(rateInputValue(vigente.armazenagem_tenda));
     setPatio(rateInputValue(vigente.armazenagem_patio));
@@ -69,6 +74,7 @@ export default function FaturamentoTarifasPanel({
     if (!row) return;
     setOpen(true);
     setEditingId(row.id || null);
+    setCliente(row.cliente || '');
     setVigencia(row.vigencia_inicio || todayISO());
     setMov(rateInputValue(row.movimentacao_palete));
     setTenda(rateInputValue(row.armazenagem_tenda));
@@ -78,6 +84,7 @@ export default function FaturamentoTarifasPanel({
   const handleSave = async () => {
     const ok = await onSave?.({
       id: editingId || undefined,
+      cliente: cliente || null,
       vigencia_inicio: vigencia || todayISO(),
       movimentacao_palete: parseRateInput(mov),
       armazenagem_tenda: parseRateInput(tenda),
@@ -137,7 +144,28 @@ export default function FaturamentoTarifasPanel({
               : t('painel.faturamento.tarifas.subtitle')}
           </p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="space-y-1">
+              <Label className="text-[11px] text-muted-foreground">
+                Cliente
+              </Label>
+              <select
+                value={cliente}
+                onChange={(e) => setCliente(e.target.value)}
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <option value="">Todos (padrão)</option>
+                {(clientes || []).map((c) => {
+                  const nome = c?.nome || c?.cliente_nome || '';
+                  if (!nome) return null;
+                  return (
+                    <option key={c.id || nome} value={nome}>
+                      {nome}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
             <div className="space-y-1">
               <Label className="text-[11px] text-muted-foreground">
                 {t('painel.faturamento.tarifas.movimentacao')}
@@ -205,6 +233,9 @@ export default function FaturamentoTarifasPanel({
                       <th className="px-3 py-2 text-left font-medium">
                         {t('painel.faturamento.tarifas.vigencia')}
                       </th>
+                      <th className="px-3 py-2 text-left font-medium">
+                        Cliente
+                      </th>
                       <th className="px-3 py-2 text-right font-medium">
                         {t('painel.faturamento.tarifas.movimentacao')}
                       </th>
@@ -230,6 +261,7 @@ export default function FaturamentoTarifasPanel({
                         }`}
                       >
                         <td className="px-3 py-2">{formatDateBR(row.vigencia_inicio)}</td>
+                        <td className="px-3 py-2">{row.cliente || 'Todos (padrão)'}</td>
                         <td className="px-3 py-2 text-right tabular-nums">
                           {formatTarifaRate(row.movimentacao_palete)}
                         </td>

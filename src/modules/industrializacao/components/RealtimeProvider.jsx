@@ -1,12 +1,11 @@
 /**
- * RealtimeProvider — pré-subscreve canais Supabase Realtime ao autenticar.
- * O badge de status vive fora da árvore de `children` via portal-like sibling
- * e o estado de status NÃO re-renderiza as páginas (children estáveis).
+ * RealtimeProvider — monitora apenas os canais ativos sob demanda.
+ * Não pré-subscreve 18 tabelas na inicialização (cada tela assina apenas
+ * as entidades realmente exibidas via useRealtimeEntity).
  */
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { subscribeAllTables, getRealtimeStatus } from '@industrializacao/lib/realtime';
-import { entityTableMap } from '@industrializacao/api/supabaseClient';
+import { getActiveRealtimeStatuses } from '@industrializacao/lib/realtime';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
 import { Wifi, WifiOff, Loader2 } from 'lucide-react';
 
@@ -15,12 +14,7 @@ const StableChildren = memo(function StableChildren({ children }) {
 });
 
 const IS_DEV = import.meta.env.DEV;
-const SKIP_REALTIME = new Set([
-  'Perfil',
-  'PerfilPermissao',
-  'QualityAnalysis',
-]);
-const REALTIME_ENTITIES = Object.keys(entityTableMap).filter((k) => !SKIP_REALTIME.has(k));
+const STATUS_POLL_MS = 5000;
 
 /** Evita commit de estado quando nenhum canal mudou de status. */
 const sameStatusMap = (a, b) => {
@@ -40,19 +34,17 @@ export default function RealtimeProvider({ children }) {
       return undefined;
     }
 
-    const statusTimer = setInterval(() => {
-      const map = {};
-      REALTIME_ENTITIES.forEach((entityName) => {
-        map[entityName] = getRealtimeStatus(entityName);
-      });
+    const sync = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const map = getActiveRealtimeStatuses();
       setStatusMap((prev) => (sameStatusMap(prev, map) ? prev : map));
-    }, 2000);
+    };
 
-    const unsubAll = subscribeAllTables();
+    sync();
+    const statusTimer = setInterval(sync, STATUS_POLL_MS);
 
     return () => {
       clearInterval(statusTimer);
-      unsubAll();
       setStatusMap((prev) => (Object.keys(prev).length === 0 ? prev : {}));
     };
   }, [!!user]);
@@ -60,7 +52,7 @@ export default function RealtimeProvider({ children }) {
   const statuses = Object.values(statusMap);
   const hasError = statuses.some((s) => s === 'error');
   const allConnected = statuses.length > 0 && statuses.every((s) => s === 'connected');
-  // Só mostra badge com usuário autenticado e após receber status dos canais
+  // Só mostra badge com usuário autenticado e canais ativos
   const showBadge = Boolean(user) && statuses.length > 0 && (IS_DEV || hasError);
 
   const badgeTitle = hasError

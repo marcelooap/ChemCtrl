@@ -196,19 +196,26 @@ async function collapseMpMirrors(lines) {
   return kept;
 }
 
-async function linesForEntrada(lines) {
+function filterMpMirrorsInMemory(lines) {
+  const mpKeys = new Set(
+    (lines || []).filter((row) => row.legacy_mp_id_text).map(loteIdentityKey)
+  );
+  return (lines || []).filter((row) => {
+    if (row.legacy_mp_id_text) return true;
+    if (!isMateriaPrimaRow(row)) return true;
+    return !mpKeys.has(loteIdentityKey(row));
+  });
+}
+
+async function linesForEntrada(lines, { repair = false } = {}) {
+  if (!repair) {
+    return filterMpMirrorsInMemory(lines);
+  }
   try {
     return await collapseMpMirrors(lines);
   } catch (err) {
     console.error('[estoque_produtos] collapse mirrors:', err);
-    const mpKeys = new Set(
-      (lines || []).filter((row) => row.legacy_mp_id_text).map(loteIdentityKey)
-    );
-    return (lines || []).filter((row) => {
-      if (row.legacy_mp_id_text) return true;
-      if (!isMateriaPrimaRow(row)) return true;
-      return !mpKeys.has(loteIdentityKey(row));
-    });
+    return filterMpMirrorsInMemory(lines);
   }
 }
 
@@ -623,14 +630,27 @@ function toEntrada(lines, tanks) {
   };
 }
 
-async function groupEntradas(rows) {
+async function groupEntradas(rows, options = {}) {
   let cleaned = rows;
-  try {
-    cleaned = await purgeDuplicateMpEntradas(rows);
-  } catch (err) {
-    console.error('[estoque_produtos] purge duplicate mp:', err);
+  if (options.repair) {
+    try {
+      cleaned = await purgeDuplicateMpEntradas(rows);
+    } catch (err) {
+      console.error('[estoque_produtos] purge duplicate mp:', err);
+    }
   }
-  const tanks = await vasilhamesById(cleaned.map((row) => row.vasilhame_id));
+  let tanks;
+  if (options.tanksById instanceof Map) {
+    tanks = options.tanksById;
+  } else if (Array.isArray(options.vasilhames)) {
+    tanks = new Map(
+      options.vasilhames.filter((v) => v?.id != null).map((v) => [v.id, v])
+    );
+  } else if (options.skipTankHydration) {
+    tanks = new Map();
+  } else {
+    tanks = await vasilhamesById(cleaned.map((row) => row.vasilhame_id));
+  }
   const groups = new Map();
   for (const row of cleaned) {
     if (!row.legacy_entrada_id) continue;
@@ -641,7 +661,7 @@ async function groupEntradas(rows) {
   }
   const grouped = [];
   for (const lines of groups.values()) {
-    grouped.push(toEntrada(await linesForEntrada(lines), tanks));
+    grouped.push(toEntrada(await linesForEntrada(lines, { repair: Boolean(options.repair) }), tanks));
   }
   return grouped;
 }
@@ -849,10 +869,15 @@ async function updateByLegacyId(id, patch, context) {
 
 export function createEntradaEntity() {
   return {
-    async list(sort) {
+    async list(sort, options = {}) {
       const { column, ascending } = orderOf(sort, { entrada_codigo: 'id_entrada', id: 'legacy_entrada_id' });
-      const rows = await fetchAll((q) => q.order(column, { ascending }));
-      const grouped = await groupEntradas(rows);
+      const rows = await fetchAll((q) => {
+        let next = q;
+        if (options.origem) next = next.eq('origem', origemCanon(options.origem));
+        if (options.cliente_nome) next = next.eq('cliente_nome', options.cliente_nome);
+        return next.order(column, { ascending });
+      }, { limit: options.limit });
+      const grouped = await groupEntradas(rows, options);
       grouped.sort((a, b) => {
         const av = a[column === 'id_entrada' ? 'id_entrada' : 'created_at'] || '';
         const bv = b[column === 'id_entrada' ? 'id_entrada' : 'created_at'] || '';
@@ -1432,6 +1457,23 @@ export function createMateriaPrimaEntity() {
       const rows = await fetchAll((q) => q.eq('legacy_mp_id_text', String(id)), { limit: 1 });
       if (!rows[0]) throw new Error('Registro não encontrado');
       return toMateriaPrima(rows[0]);
+    },
+    async getByIds(ids = []) {
+      const unique = [...new Set((ids || []).map((id) => String(id || '').trim()).filter(Boolean))];
+      if (unique.length === 0) return [];
+      assertConfigured('mp.getByIds');
+      const all = [];
+      const CHUNK = 150;
+      for (let i = 0; i < unique.length; i += CHUNK) {
+        const slice = unique.slice(i, i + CHUNK);
+        const { data, error } = await chemflowSupabase
+          .from(TABLE)
+          .select('*')
+          .in('legacy_mp_id_text', slice);
+        throwIfError(error, 'mp.getByIds');
+        if (Array.isArray(data)) all.push(...data);
+      }
+      return all.map(toMateriaPrima);
     },
     async create(payload) {
       const hinted = String(payload.entry_id || '').trim().toUpperCase();

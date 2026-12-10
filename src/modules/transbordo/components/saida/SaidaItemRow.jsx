@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, memo } from "react";
 import { Input } from "@shared/components/ui/input";
 import { Label } from "@shared/components/ui/label";
 import { Switch } from "@shared/components/ui/switch";
@@ -186,7 +186,7 @@ function TipoButtons({ options, value, onChange }) {
   );
 }
 
-export default function SaidaItemRow({
+function SaidaItemRow({
   index,
   item,
   itens = [],
@@ -1909,3 +1909,5 @@ export default function SaidaItemRow({
     </div>
   );
 }
+
+export default memo(SaidaItemRow);

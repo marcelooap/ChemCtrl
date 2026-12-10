@@ -2,16 +2,17 @@ import { queryClientInstance } from '@/lib/query-client';
 import { entities } from '@transbordo/services/entities';
 import { hydrateEstoqueTankFields } from '@transbordo/services/estoqueProdutos';
 
-const CACHE_TTL_MS = 45_000;
+const CACHE_TTL_MS = 25_000;
 /** Patches locais recentes (save do formulário) — cobrem lag de leitura no remount. */
 const recentSaidaPatches = new Map();
 const RECENT_SAIDA_PATCH_MS = 60_000;
 
-/** @type {{ data: TransbordoWorkspaceData | null, expiresAt: number, promise: Promise<any> | null }} */
+/** @type {{ data: TransbordoWorkspaceData | null, expiresAt: number, promise: Promise<any> | null, seq: number }} */
 const cache = {
   data: null,
   expiresAt: 0,
   promise: null,
+  seq: 0,
 };
 
 /**
@@ -65,26 +66,30 @@ export async function loadTransbordoWorkspaceLists({ force = false } = {}) {
   if (!force && cache.data && now < cache.expiresAt) {
     return cache.data;
   }
-  if (cache.promise) {
-    // Já existe uma busca em andamento (mesmo com `force`): reaproveita em vez
-    // de disparar uma segunda rodada idêntica de queries.
+  // Quando force=false, deduplica busca já em andamento; quando force=true,
+  // inicia uma busca fresca para nunca devolver snapshot anterior a uma mutação.
+  if (!force && cache.promise) {
     return cache.promise;
   }
 
+  const reqSeq = ++cache.seq;
   const request = fetchWorkspace()
     .then((data) => {
-      cache.data = data;
-      cache.expiresAt = Date.now() + CACHE_TTL_MS;
+      if (reqSeq === cache.seq) {
+        cache.data = data;
+        cache.expiresAt = Date.now() + CACHE_TTL_MS;
+        queryClientInstance.setQueryData(TRANSBORDO_WORKSPACE_QUERY_KEY, data);
+      }
       return data;
     })
     .catch((err) => {
-      cache.data = null;
-      cache.expiresAt = 0;
+      if (reqSeq === cache.seq) {
+        cache.data = null;
+        cache.expiresAt = 0;
+      }
       throw err;
     })
     .finally(() => {
-      // Só limpa se ainda for a busca corrente (uma invalidação pode ter
-      // iniciado outra enquanto esta terminava).
       if (cache.promise === request) cache.promise = null;
     });
 
@@ -150,6 +155,7 @@ export async function loadTransbordoHomeData() {
 
 /** Invalida cache após gravações (create/update/delete). */
 export function invalidateTransbordoWorkspaceCache() {
+  cache.seq += 1;
   cache.data = null;
   cache.expiresAt = 0;
   cache.promise = null;

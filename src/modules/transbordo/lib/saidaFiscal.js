@@ -196,10 +196,14 @@ async function resolveContainersByIds(ids = [], seedRows = []) {
     .filter((id) => !byId.has(id));
   if (missing.length === 0) return byId;
 
-  const fetched = await Promise.all(
-    missing.map((id) => base44.entities.Container.get(id).catch(() => null))
-  );
-  for (const row of fetched) {
+  const containerApi = base44.entities.Container;
+  const fetched =
+    typeof containerApi?.getByIds === "function"
+      ? await containerApi.getByIds(missing).catch(() => [])
+      : await Promise.all(
+          missing.map((id) => containerApi.get(id).catch(() => null))
+        );
+  for (const row of fetched || []) {
     if (row?.id == null) continue;
     byId.set(String(row.id), row);
   }
@@ -212,12 +216,14 @@ async function resolveStocksByIds(ids = [], seedRows = []) {
     .filter((id) => !byId.has(id));
   if (missing.length === 0) return byId;
 
-  const fetched = await Promise.all(
-    missing.map((id) =>
-      base44.entities.RawMaterialStock.get(id).catch(() => null)
-    )
-  );
-  for (const row of fetched) {
+  const stockApi = base44.entities.RawMaterialStock;
+  const fetched =
+    typeof stockApi?.getByIds === "function"
+      ? await stockApi.getByIds(missing).catch(() => [])
+      : await Promise.all(
+          missing.map((id) => stockApi.get(id).catch(() => null))
+        );
+  for (const row of fetched || []) {
     if (row?.id == null) continue;
     byId.set(String(row.id), row);
   }
@@ -567,15 +573,23 @@ export async function applySaidaFiscalToggle(
 
   const vasilhameIds = Object.keys(volByVasilhame);
   if (vasilhameIds.length > 0) {
-    // Volume fresco do banco — evita residual fantasma que impede Expedido.
-    // Também descarta ids só presentes na lista em memória (já removidos no DB).
-    const freshVasilhames = await Promise.all(
-      vasilhameIds.map((vid) => entities.vasilhames.get(vid).catch(() => null))
+    // Volume fresco do banco em lote — evita N+1 e residual fantasma.
+    const freshRows =
+      typeof entities.vasilhames.getByIds === "function"
+        ? await entities.vasilhames.getByIds(vasilhameIds).catch(() => [])
+        : (
+            await Promise.all(
+              vasilhameIds.map((vid) => entities.vasilhames.get(vid).catch(() => null))
+            )
+          ).filter(Boolean);
+    const freshById = new Map(
+      (freshRows || [])
+        .filter((row) => row?.id != null)
+        .map((row) => [String(row.id), row])
     );
-    for (let i = 0; i < vasilhameIds.length; i += 1) {
-      const vid = vasilhameIds[i];
-      const row = freshVasilhames[i];
-      if (row?.id != null) {
+    for (const vid of vasilhameIds) {
+      const row = freshById.get(vid);
+      if (row) {
         vasilhameById.set(String(row.id), row);
       } else {
         vasilhameById.delete(vid);
@@ -1216,7 +1230,7 @@ function needsExpedicaoHeal(row) {
  */
 export async function reconcileValidatedSaidaEmbalagens(
   saidas = [],
-  { vasilhames = [] } = {}
+  { vasilhames = [], containers = [] } = {}
 ) {
   const list = saidas || [];
   if (list.length === 0) return { containersFixed: 0, vasilhamesFixed: 0 };
@@ -1255,7 +1269,7 @@ export async function reconcileValidatedSaidaEmbalagens(
   let vasilhamesFixed = 0;
 
   if (containerTargets.size > 0) {
-    const byId = await resolveContainersByIds([...containerTargets.keys()]);
+    const byId = await resolveContainersByIds([...containerTargets.keys()], containers);
     for (const [cid, meta] of containerTargets) {
       const container = byId.get(cid);
       if (!container || !needsExpedicaoHeal(container)) continue;
@@ -1280,10 +1294,13 @@ export async function reconcileValidatedSaidaEmbalagens(
     const byId = indexById(vasilhames);
     const missing = [...vasilhameTargets.keys()].filter((id) => !byId.has(id));
     if (missing.length > 0) {
-      const fetched = await Promise.all(
-        missing.map((id) => entities.vasilhames.get(id).catch(() => null))
-      );
-      for (const row of fetched) {
+      const fetched =
+        typeof entities.vasilhames.getByIds === "function"
+          ? await entities.vasilhames.getByIds(missing).catch(() => [])
+          : await Promise.all(
+              missing.map((id) => entities.vasilhames.get(id).catch(() => null))
+            );
+      for (const row of fetched || []) {
         if (row?.id == null) continue;
         byId.set(String(row.id), row);
       }

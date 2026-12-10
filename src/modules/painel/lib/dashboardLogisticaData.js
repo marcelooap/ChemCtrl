@@ -63,22 +63,20 @@ export async function fetchCarregamentosConcluidosByYear(year) {
   const fromDate = `${y}-01-01`;
   const toDate = `${y}-12-31`;
 
-  const byData = await fetchAllPages(
-    () =>
-      chemflowSupabase
-        .from('t_agendamentos_carregamento')
-        .select(SELECT_COLS)
-        .eq('status', 'concluido')
-        .gte('data', fromDate)
-        .lte('data', toDate)
-        .order('data', { ascending: true }),
-    'agendamentos.by_data'
-  );
-
-  // Inclui concluídos cuja data_carregamento cai no ano, mesmo se agendados antes.
-  let byCarregamento = [];
-  try {
-    byCarregamento = await fetchAllPages(
+  // Executa as duas janelas de filtro em paralelo (elimina waterfall sequencial).
+  const [byData, byCarregamento] = await Promise.all([
+    fetchAllPages(
+      () =>
+        chemflowSupabase
+          .from('t_agendamentos_carregamento')
+          .select(SELECT_COLS)
+          .eq('status', 'concluido')
+          .gte('data', fromDate)
+          .lte('data', toDate)
+          .order('data', { ascending: true }),
+      'agendamentos.by_data'
+    ),
+    fetchAllPages(
       () =>
         chemflowSupabase
           .from('t_agendamentos_carregamento')
@@ -88,13 +86,14 @@ export async function fetchCarregamentosConcluidosByYear(year) {
           .lte('data_carregamento', toDate)
           .order('data_carregamento', { ascending: true }),
       'agendamentos.by_carregamento'
-    );
-  } catch (err) {
-    console.warn(
-      '[PainelDashboardLogistica] data_carregamento filter fallback:',
-      err?.message || err
-    );
-  }
+    ).catch((err) => {
+      console.warn(
+        '[PainelDashboardLogistica] data_carregamento filter fallback:',
+        err?.message || err
+      );
+      return [];
+    }),
+  ]);
 
   const byId = new Map();
   for (const row of [...byData, ...byCarregamento]) {

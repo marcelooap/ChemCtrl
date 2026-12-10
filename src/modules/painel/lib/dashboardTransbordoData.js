@@ -8,6 +8,7 @@ import {
   isChemFlowConfigured,
   CHEMFLOW_CONFIG_ERROR,
 } from '@/services/supabase/chemflow';
+import { listProdutos } from '@transbordo/lib/cadastroProdutosCentral';
 import { computePainelTransbordoDashboard } from '@painel/lib/dashboardTransbordoMetrics';
 
 const PAGE_SIZE = 1000;
@@ -127,28 +128,9 @@ export async function fetchProducoesFinalizadasByYear(year) {
   }
 }
 
-/** Mapa leve produto → filtrado (cadastro_produtos, fallback t_produtos). */
+/** Mapa leve produto → filtrado (01_cadastro_produtos via cache de catálogo). */
 export async function fetchProdutosFiltradoFlag() {
-  try {
-    return await fetchAllPages(
-      () =>
-        chemflowSupabase
-          .from('cadastro_produtos')
-          .select('id, filtrado')
-          .order('id', { ascending: true }),
-      'cadastro_produtos'
-    );
-  } catch (err) {
-    console.warn('[PainelDashboard] fallback t_produtos:', err?.message || err);
-    return fetchAllPages(
-      () =>
-        chemflowSupabase
-          .from('t_produtos')
-          .select('id, filtrado')
-          .order('id', { ascending: true }),
-      't_produtos'
-    );
-  }
+  return listProdutos({ select: 'id, filtrado' });
 }
 
 /**

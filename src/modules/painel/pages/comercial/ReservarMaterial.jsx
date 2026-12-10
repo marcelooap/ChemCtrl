@@ -166,7 +166,7 @@ export default function ReservarMaterial() {
       const cached = silent ? null : peekTransbordoWorkspaceLists();
       // Extras críticos (sem Ind): a Ind é pesada e só afeta a aba Vasilhames.
       const criticalLightPromise = Promise.all([
-        entities.clientes.list().catch(() => []),
+        entities.clientes.list('nome', { select: 'id,nome' }).catch(() => []),
         // Só reservas ativas — removidas só crescem e não entram no cálculo.
         entities.materialReservas.filter({ status: 'ativa' }).catch(() => []),
         listAllAjustesManuais().catch(() => []),

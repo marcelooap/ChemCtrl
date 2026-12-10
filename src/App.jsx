@@ -9,6 +9,7 @@ import GuestRoute from '@/components/GuestRoute';
 import ModuleAccessRoute from '@/components/ModuleAccessRoute';
 import ModuleErrorBoundary from '@/components/ModuleErrorBoundary';
 import { InternalAuthProvider, useInternalAuth } from '@/lib/InternalAuthContext';
+import { PermissionProvider } from '@industrializacao/lib/rbac/PermissionProvider';
 import ScrollToTop from './components/ScrollToTop';
 import { UpdateProvider } from '@/pwa/context/UpdateProvider';
 import { UpdateModal } from '@/pwa/components/UpdateModal';
@@ -199,10 +200,12 @@ function App() {
               >
                 <ScrollToTop />
                 <InternalAuthProvider>
-                  <UpdateProvider>
-                    <AuthenticatedApp />
-                    <UpdateModal />
-                  </UpdateProvider>
+                  <PermissionProvider>
+                    <UpdateProvider>
+                      <AuthenticatedApp />
+                      <UpdateModal />
+                    </UpdateProvider>
+                  </PermissionProvider>
                 </InternalAuthProvider>
               </Router>
             </ModuleErrorBoundary>

@@ -27,6 +27,7 @@ import FaturamentoVasilhamesTabela from '@painel/components/faturamento/vasilham
 import FaturamentoVasilhamesDetalheModal from '@painel/components/faturamento/vasilhames/FaturamentoVasilhamesDetalheModal';
 import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
 import { PAINEL_RT } from '@painel/lib/realtimeSources';
+import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
 
 export default function FaturamentoVasilhames() {
   const { t } = useTranslation();
@@ -47,27 +48,42 @@ export default function FaturamentoVasilhames() {
   const [clienteId, setClienteId] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [dateFrom, setDateFrom] = useState(month.from);
   const [dateTo, setDateTo] = useState(month.to);
   const [viewRow, setViewRow] = useState(null);
 
   const loadData = useCallback(
-    async ({ silent = false } = {}) => {
+    async ({ silent = false, changedSources } = {}) => {
       if (!silent) setLoading(true);
       try {
+        const isSelective =
+          silent && changedSources && changedSources.size > 0 && !changedSources.has('*');
+        const needVas = !isSelective || changedSources.has('t_vasilhames');
+        const needSaidas = !isSelective || changedSources.has('t_saidas');
+        const needClientes = !isSelective || changedSources.has('t_clientes');
+        const needTarifas = !isSelective || changedSources.has('t_faturamento_tarifas_vasilhames');
+        const needCap = !isSelective || changedSources.has('t_vasilhames_capacidade_nominal');
+
         const [vasilhamesList, saidasList, clientesList, tarifasList, capacidadesList] =
           await Promise.all([
-            entities.vasilhames.list('-created_date'),
-            entities.saidas.list('-created_date'),
-            entities.clientes.list(),
-            listFaturamentoTarifasVasilhames().catch(() => []),
-            listCapacidadesNominais().catch(() => []),
+            needVas ? entities.vasilhames.list('-created_date') : Promise.resolve(null),
+            needSaidas ? entities.saidas.list('-created_date') : Promise.resolve(null),
+            needClientes
+              ? entities.clientes.list('nome', { select: 'id,nome' })
+              : Promise.resolve(null),
+            needTarifas
+              ? listFaturamentoTarifasVasilhames().catch(() => [])
+              : Promise.resolve(null),
+            needCap
+              ? listCapacidadesNominais().catch(() => [])
+              : Promise.resolve(null),
           ]);
-        setVasilhames(vasilhamesList || []);
-        setSaidas(saidasList || []);
-        setClientes(uniqueClientesByNome(clientesList || []));
-        setTarifas(tarifasList || []);
-        setCapacidades(capacidadesList || []);
+        if (vasilhamesList !== null) setVasilhames(vasilhamesList || []);
+        if (saidasList !== null) setSaidas(saidasList || []);
+        if (clientesList !== null) setClientes(uniqueClientesByNome(clientesList || []));
+        if (tarifasList !== null) setTarifas(tarifasList || []);
+        if (capacidadesList !== null) setCapacidades(capacidadesList || []);
       } catch (err) {
         console.error('[FaturamentoVasilhames] loadData:', err);
         toast({
@@ -116,7 +132,7 @@ export default function FaturamentoVasilhames() {
         clienteId,
         clienteNome: clienteNomeSelecionado,
         statusFilter,
-        search,
+        search: debouncedSearch,
       }),
     [
       vasilhames,
@@ -128,7 +144,7 @@ export default function FaturamentoVasilhames() {
       clienteId,
       clienteNomeSelecionado,
       statusFilter,
-      search,
+      debouncedSearch,
     ]
   );
 

@@ -157,9 +157,11 @@ export function ValidacaoNovasProvider({ children, onlyIndustrializacao = false 
     );
 
     const poll = setInterval(() => {
-      const s1 = getChemflowChannelStatus(`chemflow-saida-novas-${channelKey}-${sourceTable}`);
-      const s2 = getChemflowChannelStatus(`chemflow-saida-novas-${channelKey}-t_validacao_leituras`);
-      if (s1 === 'connected' && s2 === 'connected') return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      const s1 = getChemflowChannelStatus(sourceTable);
+      const s2 = getChemflowChannelStatus("t_validacao_leituras");
+      if (s1 === "connected" && s2 === "connected") return;
+      if (s1 === "connecting" || s2 === "connecting") return;
       refreshUnread();
     }, POLL_INTERVAL_MS);
 

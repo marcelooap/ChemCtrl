@@ -17,6 +17,7 @@ import { translateStockExpiryStatus, translateContainerStatus } from '@/i18n/dom
 import { containerDisplayVolume, containerDisplayNetWeight, containerDisplayGrossWeight } from '@industrializacao/lib/fractionalSupply';
 import moment from 'moment';
 import { useDebouncedValue } from '@industrializacao/hooks/useDebouncedValue';
+import { LIST_PROJECTIONS } from '@shared/lib/pagination';
 import {
   listTankas,
   normalizeTankaRow,
@@ -49,14 +50,44 @@ export default function EstoqueCliente() {
   const { t, i18n } = useTranslation();
   const { user } = useOutletContext();
   const { toast } = useToast();
-  const { data: stocks, loading } = useRealtimeEntity('RawMaterialStock', () => base44.entities.RawMaterialStock.list('-created_date', 2000));
-  const { data: containers } = useRealtimeEntity('Container', () => base44.entities.Container.list('-created_date', 500));
-  const { data: productions } = useRealtimeEntity('Production', () => base44.entities.Production.list('-created_date', 500));
+  const externoClient = getUserClient(user);
+  const showClientFilter = canUseClientFilter(user);
+  const { data: stocks, loading } = useRealtimeEntity(
+    'RawMaterialStock',
+    () =>
+      externoClient
+        ? base44.entities.RawMaterialStock.filter({ client: externoClient }, '-created_date', 2000)
+        : base44.entities.RawMaterialStock.list('-created_date', 2000),
+    [externoClient]
+  );
+  const { data: containers } = useRealtimeEntity(
+    'Container',
+    () =>
+      externoClient
+        ? base44.entities.Container.filter({ client: externoClient }, '-created_date', 500)
+        : base44.entities.Container.list('-created_date', 500),
+    [externoClient]
+  );
+  const { data: productions } = useRealtimeEntity(
+    'Production',
+    () =>
+      externoClient
+        ? base44.entities.Production.filter(
+            { client: externoClient },
+            '-created_date',
+            500,
+            { select: LIST_PROJECTIONS.Production }
+          )
+        : base44.entities.Production.list('-created_date', 500, {
+            select: LIST_PROJECTIONS.Production,
+          }),
+    [externoClient]
+  );
   const { data: recipes } = useRecipes('-updated_date', 500);
   const { data: tanks } = useRealtimeEntity('Tank', async () => {
-    const rows = await listTankas();
+    const rows = await listTankas(externoClient ? { clienteNome: externoClient } : {});
     return (rows || []).map(normalizeTankaRow);
-  });
+  }, [externoClient]);
   const [selectedClient, setSelectedClient] = useState('all');
   const [generating, setGenerating] = useState(false);
   const [search, setSearch] = useState('');
@@ -64,8 +95,6 @@ export default function EstoqueCliente() {
 
   const fmt = (n) => fmtNumber(n, { minimumFractionDigits: 0 }, i18n.language);
 
-  const externoClient = getUserClient(user);
-  const showClientFilter = canUseClientFilter(user);
   const effectiveClient = externoClient || (showClientFilter && selectedClient !== 'all' ? selectedClient : null);
 
   const clientList = useMemo(() => {

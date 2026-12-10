@@ -1,7 +1,7 @@
 /**
  * Ajuste manual de saldo (Estoque / Armazenagem) — exclusivo Administrador.
  *
- * - Ledger: t_estoque_ajustes_manuais
+ * - Ledger: 01_estoque_ajuste
  * - Persistência atômica: RPC t_ajustar_saldo_estoque
  * - Não cria OP / entrada / saída / produção
  */
@@ -404,7 +404,7 @@ export async function listAjustesManuais({
   if (!isChemFlowConfigured || !chemflowSupabase) return [];
 
   let q = chemflowSupabase
-    .from("t_estoque_ajustes_manuais")
+    .from("01_estoque_ajuste")
     .select("*")
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -429,7 +429,7 @@ export async function listAjustesManuais({
 export async function listAllAjustesManuais(limit = 2000) {
   if (!isChemFlowConfigured || !chemflowSupabase) return [];
   const { data, error } = await chemflowSupabase
-    .from("t_estoque_ajustes_manuais")
+    .from("01_estoque_ajuste")
     .select("*")
     .order("created_at", { ascending: false })
     .limit(limit);

@@ -5,6 +5,9 @@ import { applyLanguage, isSupportedLocale, DEFAULT_LOCALE } from '@/i18n';
 import i18n from '@/i18n';
 import { isHttpError } from '@industrializacao/lib/HttpError';
 import { clearAllCache } from '@industrializacao/lib/queryCache';
+import { queryClientInstance } from '@/lib/query-client';
+import { invalidateTransbordoWorkspaceCache } from '@transbordo/services/transbordoWorkspace';
+import { invalidateIndClientNamesCache } from '@painel/lib/saidaClientes';
 import { safeLocalStorage, safeSessionStorage } from '@/lib/safeStorage';
 
 const InternalAuthContext = createContext();
@@ -276,6 +279,9 @@ export const InternalAuthProvider = ({ children }) => {
     resetRealtimeClient();
     clearLocalAuth();
     clearAllCache(); // evita que dados da sessão anterior "vazem" para o próximo usuário no mesmo navegador
+    invalidateTransbordoWorkspaceCache();
+    invalidateIndClientNamesCache();
+    queryClientInstance.clear();
     setUser(null);
     window.location.href = '/login';
   }, []);

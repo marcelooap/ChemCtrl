@@ -1,6 +1,6 @@
 /**
  * CRUD e resolução de tarifas versionadas do faturamento embalado.
- * Tabela: t_faturamento_tarifas
+ * Tabela: 01_config_tarifa
  *
  * Tarifas são mantidas como string decimal (até 15 casas) para não perder
  * precisão no Number do JS. Cálculos monetários arredondam só o valor final.
@@ -12,7 +12,7 @@ import {
 } from '@/services/supabase/chemflow';
 import { isAdminUser } from '@industrializacao/lib/permissions';
 
-const TABLE = 't_faturamento_tarifas';
+const TABLE = '01_config_tarifa';
 export const RATE_MAX_DECIMALS = 15;
 
 const DEFAULT_RATES = Object.freeze({
@@ -125,10 +125,16 @@ export function parseRateInput(raw) {
   return normalizeDecimalString(raw);
 }
 
+function normalizeCliente(value) {
+  const s = String(value || '').trim().replace(/\s+/g, ' ');
+  return s || null;
+}
+
 function normalizeTarifa(row) {
   if (!row) return null;
   return {
     id: row.id,
+    cliente: normalizeCliente(row.cliente),
     vigencia_inicio: toIsoDate(row.vigencia_inicio),
     movimentacao_palete: normalizeDecimalString(row.movimentacao_palete) ?? '0',
     armazenagem_tenda: normalizeDecimalString(row.armazenagem_tenda) ?? '0',
@@ -152,37 +158,53 @@ export async function listFaturamentoTarifas() {
 
 /**
  * Resolve a tarifa vigente para a data (última vigencia_inicio <= date).
+ * Se `clienteNome` for informado, prioriza tarifas do cliente; caso contrário usa a tarifa padrão (cliente = null).
  * @param {Array} tarifas — lista já carregada (qualquer ordem)
  * @param {string} dateIso — YYYY-MM-DD
+ * @param {string|null} [clienteNome] — nome do cliente (opcional)
  */
-export function resolveTarifaForDate(tarifas, dateIso) {
+export function resolveTarifaForDate(tarifas, dateIso, clienteNome = null) {
   const day = toIsoDate(dateIso);
   if (!day) return { ...DEFAULT_RATES };
 
-  const sorted = [...(tarifas || [])]
+  const all = [...(tarifas || [])]
     .map(normalizeTarifa)
     .filter((t) => t?.vigencia_inicio)
     .sort((a, b) => String(b.vigencia_inicio).localeCompare(String(a.vigencia_inicio)));
 
-  const match = sorted.find((t) => t.vigencia_inicio <= day);
+  const targetClient = normalizeCliente(clienteNome)?.toLowerCase() || null;
+  if (targetClient) {
+    const clientRows = all.filter(
+      (t) => normalizeCliente(t.cliente)?.toLowerCase() === targetClient
+    );
+    const clientMatch = clientRows.find((t) => t.vigencia_inicio <= day);
+    if (clientMatch) return clientMatch;
+    if (clientRows.length > 0) return clientRows[clientRows.length - 1];
+  }
+
+  const defaultRows = all.filter((t) => !t.cliente);
+  const pool = defaultRows.length > 0 ? defaultRows : all;
+
+  const match = pool.find((t) => t.vigencia_inicio <= day);
   if (match) return match;
 
-  const oldest = sorted[sorted.length - 1];
+  const oldest = pool[pool.length - 1];
   return oldest || { ...DEFAULT_RATES };
 }
 
 /** Tarifa vigente “hoje” (ou data informada). */
-export function getTarifaVigente(tarifas, dateIso = todayISO()) {
-  return resolveTarifaForDate(tarifas, dateIso);
+export function getTarifaVigente(tarifas, dateIso = todayISO(), clienteNome = null) {
+  return resolveTarifaForDate(tarifas, dateIso, clienteNome);
 }
 
 /**
  * Cria ou atualiza vigência.
- * Mesma vigencia_inicio → atualiza (correção); data nova → novo histórico.
- * Se `id` for informado, atualiza aquele registro (permite corrigir a data).
+ * Mesma (cliente + vigencia_inicio) → atualiza (correção); data nova → novo histórico.
+ * Se `id` for informado, atualiza aquele registro (permite corrigir a data/cliente).
  */
 export async function createFaturamentoTarifa({
   id,
+  cliente,
   vigencia_inicio,
   movimentacao_palete,
   armazenagem_tenda,
@@ -192,6 +214,7 @@ export async function createFaturamentoTarifa({
 } = {}) {
   assertConfigured('create');
 
+  const cleanCliente = normalizeCliente(cliente);
   const vigencia = toIsoDate(vigencia_inicio) || todayISO();
   const mov = normalizeDecimalString(movimentacao_palete);
   const tenda = normalizeDecimalString(armazenagem_tenda);
@@ -202,6 +225,7 @@ export async function createFaturamentoTarifa({
   }
 
   const payload = {
+    cliente: cleanCliente,
     vigencia_inicio: vigencia,
     movimentacao_palete: mov,
     armazenagem_tenda: tenda,
@@ -214,6 +238,7 @@ export async function createFaturamentoTarifa({
     const { data, error } = await chemflowSupabase
       .from(TABLE)
       .update({
+        cliente: payload.cliente,
         vigencia_inicio: payload.vigencia_inicio,
         movimentacao_palete: payload.movimentacao_palete,
         armazenagem_tenda: payload.armazenagem_tenda,
@@ -228,11 +253,16 @@ export async function createFaturamentoTarifa({
     return normalizeTarifa(data);
   }
 
-  const { data: existing, error: existingError } = await chemflowSupabase
+  let existingQuery = chemflowSupabase
     .from(TABLE)
     .select('id')
-    .eq('vigencia_inicio', vigencia)
-    .maybeSingle();
+    .eq('vigencia_inicio', vigencia);
+  if (cleanCliente) {
+    existingQuery = existingQuery.ilike('cliente', cleanCliente);
+  } else {
+    existingQuery = existingQuery.is('cliente', null);
+  }
+  const { data: existing, error: existingError } = await existingQuery.maybeSingle();
   throwIfError(existingError, 'create');
 
   let data;
@@ -240,6 +270,7 @@ export async function createFaturamentoTarifa({
     const { data: updated, error } = await chemflowSupabase
       .from(TABLE)
       .update({
+        cliente: payload.cliente,
         movimentacao_palete: payload.movimentacao_palete,
         armazenagem_tenda: payload.armazenagem_tenda,
         armazenagem_patio: payload.armazenagem_patio,

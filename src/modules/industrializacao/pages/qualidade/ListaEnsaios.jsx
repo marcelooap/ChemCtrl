@@ -88,31 +88,7 @@ export default function ListaEnsaios() {
     loadCatalog();
   }, [loadCatalog]);
 
-  /** One-time backfill: set Resp. Cadastro for existing analyses */
-  useEffect(() => {
-    if (!catalogAvailable || backfillCreatedByRef.current || catalog.length === 0) return;
-
-    const toUpdate = catalog.filter(
-      (row) => row.id && normalizeName(row.created_by) !== DEFAULT_CREATED_BY,
-    );
-    backfillCreatedByRef.current = true;
-    if (toUpdate.length === 0) return;
-
-    (async () => {
-      try {
-        for (const row of toUpdate) {
-          try {
-            await base44.entities.QualityAnalysis.update(row.id, { created_by: DEFAULT_CREATED_BY });
-          } catch {
-            // ignore row-level failures
-          }
-        }
-        await loadCatalog();
-      } catch {
-        backfillCreatedByRef.current = false;
-      }
-    })();
-  }, [catalogAvailable, catalog, loadCatalog]);
+  // Removido backfill automático em montagem (mutava catálogo linha a linha a cada visita).
 
   /** Seed / sync catalog from analyses already registered in Cadastro CQ */
   useEffect(() => {

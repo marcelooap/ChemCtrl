@@ -3,9 +3,41 @@ import {
   isChemFlowConfigured,
   CHEMFLOW_CONFIG_ERROR,
 } from '@/services/supabase/chemflow';
+import { queryClientInstance, QUERY_STALE_TIMES } from '@/lib/query-client';
 import { LIST_PROJECTIONS } from '@shared/lib/pagination';
 import { withLoteList } from '@transbordo/lib/lotesList';
 import { createEntradaEntity, createEstoqueEntity } from '@transbordo/services/estoqueProdutos';
+
+/**
+ * Tabelas de catálogo/configuração com cache compartilhado via TanStack Query.
+ * Tabelas operacionais/de saldo (t_estoque, t_vasilhames, t_saidas, t_transbordos,
+ * t_entradas, t_material_reservas, t_agendamentos_carregamento, t_transbordo_validacoes)
+ * ficam explicitamente FORA deste mapa (staleTime = 0) para nunca servir saldo stale.
+ */
+const CATALOG_TABLE_STALE_MS = Object.freeze({
+  t_clientes: QUERY_STALE_TIMES.catalog,
+  '01_cadastro_produtos': QUERY_STALE_TIMES.catalog,
+  '01_cadastro_tanka': QUERY_STALE_TIMES.catalog,
+  t_operadores: QUERY_STALE_TIMES.catalog,
+  t_saida_destinos: QUERY_STALE_TIMES.catalog,
+  t_elementos_filtrantes: QUERY_STALE_TIMES.catalog,
+  t_justificativas_atraso: QUERY_STALE_TIMES.catalog,
+  ind_misturadores: QUERY_STALE_TIMES.config,
+  t_etiqueta_configs: QUERY_STALE_TIMES.config,
+  t_checklist_expedicao_itens: QUERY_STALE_TIMES.config,
+  t_checklist_expedicao_config: QUERY_STALE_TIMES.config,
+  t_checklist_expedicao_validade_destinos: QUERY_STALE_TIMES.config,
+});
+
+export function invalidateEntityTableCache(preferredTable) {
+  if (!preferredTable) {
+    queryClientInstance.invalidateQueries({ queryKey: ['chemflow', 'table'] });
+    return;
+  }
+  queryClientInstance.invalidateQueries({
+    queryKey: ['chemflow', 'table', preferredTable],
+  });
+}
 
 /**
  * Camada de dados do módulo Transbordo.
@@ -113,6 +145,11 @@ const TABLE_FALLBACKS = {
   '01_cadastro_produtos': ['01_cadastro_produtos', 'cadastro_produtos', 't_produtos'],
   // Ajuste 01: mestre único com fallback transitório durante rollout.
   '01_cadastro_tanka': ['01_cadastro_tanka', 'cadastro_tanka'],
+  '01_config_operadores': ['01_config_operadores', 't_operadores'],
+  '01_config_destinos': ['01_config_destinos', 't_saida_destinos'],
+  '01_config_atraso': ['01_config_atraso', 't_justificativas_atraso'],
+  '01_config_misturadores': ['01_config_misturadores', 'ind_misturadores'],
+  '01_config_etiquetas': ['01_config_etiquetas', 't_etiqueta_configs'],
 };
 const physicalTableCache = new Map();
 const physicalTableInFlight = new Map();
@@ -183,6 +220,13 @@ async function resolvePhysicalTable(preferredName) {
 
 function createEntity(preferredTable) {
   const tableOf = async () => resolvePhysicalTable(preferredTable);
+  const catalogStaleMs = CATALOG_TABLE_STALE_MS[preferredTable] || 0;
+  const invalidateSelf = () => {
+    if (catalogStaleMs > 0) {
+      invalidateEntityTableCache(preferredTable);
+      queryClientInstance.invalidateQueries({ queryKey: ['chemflow'] });
+    }
+  };
 
   return {
     async list(sort, options = {}) {
@@ -190,17 +234,40 @@ function createEntity(preferredTable) {
       assertConfigured(`${table}.list`);
       const { column, ascending } = normalizeOrder(sort);
       const select = resolveListSelect(table, options.select);
-      const rows = await fetchAllPages({
-        table,
-        select,
-        column,
-        ascending,
-        limit: options.limit,
-        offset: options.offset,
-        signal: options.signal,
-        context: `${table}.list`,
-      });
-      return presentRows(preferredTable, rows);
+
+      const runFetch = async () => {
+        const rows = await fetchAllPages({
+          table,
+          select,
+          column,
+          ascending,
+          limit: options.limit,
+          offset: options.offset,
+          signal: options.signal,
+          context: `${table}.list`,
+        });
+        return presentRows(preferredTable, rows);
+      };
+
+      if (catalogStaleMs > 0 && !options.noCache && !options.signal) {
+        return queryClientInstance.fetchQuery({
+          queryKey: [
+            'chemflow',
+            'table',
+            preferredTable,
+            'list',
+            column,
+            ascending,
+            select,
+            options.limit ?? null,
+            options.offset ?? null,
+          ],
+          queryFn: runFetch,
+          staleTime: catalogStaleMs,
+        });
+      }
+
+      return runFetch();
     },
 
     async listPage({
@@ -268,6 +335,28 @@ function createEntity(preferredTable) {
       return presentRow(preferredTable, data);
     },
 
+    async getByIds(ids = [], options = {}) {
+      const unique = [...new Set((ids || []).map((id) => String(id || '').trim()).filter(Boolean))];
+      if (unique.length === 0) return [];
+      const table = await tableOf();
+      assertConfigured(`${table}.getByIds`);
+      const select = options.select || '*';
+      const all = [];
+      const CHUNK = 150;
+      for (let i = 0; i < unique.length; i += CHUNK) {
+        const slice = unique.slice(i, i + CHUNK);
+        let builder = chemflowSupabase
+          .from(table)
+          .select(select)
+          .in('id', slice);
+        builder = withAbort(builder, options.signal);
+        const { data, error } = await builder;
+        throwIfError(error, `${table}.getByIds`);
+        if (Array.isArray(data)) all.push(...data);
+      }
+      return presentRows(preferredTable, all);
+    },
+
     async filter(query = {}, options = {}) {
       const table = await tableOf();
       assertConfigured(`${table}.filter`);
@@ -300,6 +389,7 @@ function createEntity(preferredTable) {
         .select()
         .single();
       throwIfError(error, `${table}.create`);
+      invalidateSelf();
       return presentRow(preferredTable, data);
     },
 
@@ -312,6 +402,7 @@ function createEntity(preferredTable) {
         .insert(payloads)
         .select();
       throwIfError(error, `${table}.bulkCreate`);
+      invalidateSelf();
       return presentRows(preferredTable, data);
     },
 
@@ -325,6 +416,7 @@ function createEntity(preferredTable) {
         .select()
         .single();
       throwIfError(error, `${table}.update`);
+      invalidateSelf();
       return presentRow(preferredTable, data);
     },
 
@@ -332,23 +424,30 @@ function createEntity(preferredTable) {
       const table = await tableOf();
       assertConfigured(`${table}.bulkUpdate`);
       if (!records || records.length === 0) return [];
-      const results = await Promise.all(
-        records.map(async ({ id, ...changes }) => {
-          if (!id) return { error: { message: 'Registro sem id' } };
-          const { data, error } = await chemflowSupabase
-            .from(table)
-            .update(changes)
-            .eq('id', id)
-            .select();
-          if (error) return { error };
-          const row = Array.isArray(data) ? data[0] : data;
-          if (!row) {
-            return { error: { message: `Registro não encontrado (${id})` } };
-          }
-          return { data: row };
-        })
-      );
+      const results = [];
+      const CHUNK = 6;
+      for (let i = 0; i < records.length; i += CHUNK) {
+        const slice = records.slice(i, i + CHUNK);
+        const batch = await Promise.all(
+          slice.map(async ({ id, ...changes }) => {
+            if (!id) return { error: { message: 'Registro sem id' } };
+            const { data, error } = await chemflowSupabase
+              .from(table)
+              .update(changes)
+              .eq('id', id)
+              .select();
+            if (error) return { error };
+            const row = Array.isArray(data) ? data[0] : data;
+            if (!row) {
+              return { error: { message: `Registro não encontrado (${id})` } };
+            }
+            return { data: row };
+          })
+        );
+        results.push(...batch);
+      }
       results.forEach((r) => throwIfError(r.error, `${table}.bulkUpdate`));
+      invalidateSelf();
       return results.map((r) => presentRow(preferredTable, r.data));
     },
 
@@ -357,6 +456,7 @@ function createEntity(preferredTable) {
       assertConfigured(`${table}.delete`);
       const { error } = await chemflowSupabase.from(table).delete().eq('id', id);
       throwIfError(error, `${table}.delete`);
+      invalidateSelf();
       return true;
     },
 
@@ -369,6 +469,7 @@ function createEntity(preferredTable) {
       }
       const { error } = await builder;
       throwIfError(error, `${table}.deleteMany`);
+      invalidateSelf();
       return true;
     },
   };
@@ -384,7 +485,7 @@ export const entities = {
   estoque: createEstoqueEntity(),
   transbordos: createEntity('t_transbordos'),
   vasilhames: createEntity('t_vasilhames'),
-  estoqueAjustesManuais: createEntity('t_estoque_ajustes_manuais'),
+  estoqueAjustesManuais: createEntity('01_estoque_ajuste'),
   saidas: createEntity('t_saidas'),
   filtracoes: createEntity('t_filtracoes'),
   elementos_filtrantes: createEntity('t_elementos_filtrantes'),
@@ -392,11 +493,11 @@ export const entities = {
   agendamentosCarregamento: createEntity('t_agendamentos_carregamento'),
   saidaLeituras: createEntity('t_saida_leituras'),
   validacaoLeituras: createEntity('t_validacao_leituras'),
-  operadores: createEntity('t_operadores'),
-  saidaDestinos: createEntity('t_saida_destinos'),
-  justificativasAtraso: createEntity('t_justificativas_atraso'),
-  misturadores: createEntity('ind_misturadores'),
-  etiquetaConfigs: createEntity('t_etiqueta_configs'),
+  operadores: createEntity('01_config_operadores'),
+  saidaDestinos: createEntity('01_config_destinos'),
+  justificativasAtraso: createEntity('01_config_atraso'),
+  misturadores: createEntity('01_config_misturadores'),
+  etiquetaConfigs: createEntity('01_config_etiquetas'),
   checklistExpedicaoItens: createEntity('t_checklist_expedicao_itens'),
   checklistExpedicaoConfig: createEntity('t_checklist_expedicao_config'),
   checklistExpedicaoValidadeDestinos: createEntity('t_checklist_expedicao_validade_destinos'),

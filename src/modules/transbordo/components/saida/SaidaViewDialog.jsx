@@ -455,9 +455,13 @@ export default function SaidaViewDialog({
 
     let cancelled = false;
     (async () => {
-      const rows = await Promise.all(
-        ids.map((id) => base44.entities.Container.get(id).catch(() => null))
-      );
+      const containerApi = base44.entities.Container;
+      const rows =
+        typeof containerApi?.getByIds === "function"
+          ? await containerApi.getByIds(ids).catch(() => [])
+          : await Promise.all(
+              ids.map((id) => containerApi.get(id).catch(() => null))
+            );
       if (cancelled) return;
 
       const next = new Map();
@@ -531,11 +535,13 @@ export default function SaidaViewDialog({
 
     let cancelled = false;
     (async () => {
-      const rows = await Promise.all(
-        ids.map((id) =>
-          base44.entities.RawMaterialStock.get(id).catch(() => null)
-        )
-      );
+      const stockApi = base44.entities.RawMaterialStock;
+      const rows =
+        typeof stockApi?.getByIds === "function"
+          ? await stockApi.getByIds(ids).catch(() => [])
+          : await Promise.all(
+              ids.map((id) => stockApi.get(id).catch(() => null))
+            );
       if (cancelled) return;
       const next = new Map();
       rows.forEach((row) => {

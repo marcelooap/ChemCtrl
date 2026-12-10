@@ -1,16 +1,16 @@
 -- Consultas candidatas a EXPLAIN ANALYZE (auditoria de performance ChemCtrl).
 -- Executar no SQL Editor do Supabase / psql. Não altera dados.
 
--- 1) estoque_produtos (fetchAll / entradas)
+-- 1) "01_estoque_produtos" (fetchAll / entradas)
 EXPLAIN (ANALYZE, BUFFERS)
-SELECT * FROM public.estoque_produtos
-ORDER BY id
+SELECT id, origem, cliente_nome, created_at FROM public."01_estoque_produtos"
+ORDER BY created_at DESC, id DESC
 LIMIT 1000;
 
 EXPLAIN (ANALYZE, BUFFERS)
-SELECT * FROM public.estoque_produtos
+SELECT id, origem, cliente_nome, created_at FROM public."01_estoque_produtos"
 WHERE origem = 'ARMAZENAGEM'
-ORDER BY id
+ORDER BY created_at DESC, id DESC
 LIMIT 1000;
 
 -- 2) t_saidas / t_vasilhames / t_transbordos (listagens operacionais)

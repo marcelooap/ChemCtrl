@@ -21,6 +21,13 @@ import {
 
 const EMPTY_SET = new Set();
 
+const SaidaNovasBadgeContext = createContext({
+  unreadIds: EMPTY_SET,
+  count: 0,
+  isNew: () => false,
+  markAsRead: async () => {},
+});
+
 const SaidaNovasContext = createContext({
   unreadIds: EMPTY_SET,
   count: 0,
@@ -44,6 +51,10 @@ export function SaidaNovasProvider({
   const [lastSaidaChange, setLastSaidaChange] = useState(null);
   const usuarioIdRef = useRef(usuarioId);
   usuarioIdRef.current = usuarioId;
+  const unreadIdsRef = useRef(unreadIds);
+  unreadIdsRef.current = unreadIds;
+  const refreshTimerRef = useRef(null);
+  const refreshInFlightRef = useRef(null);
   const channelKey =
     channelKeyProp || (onlyIndustrializacao ? 'ind' : 'tb');
   const modulo = onlyIndustrializacao ? ORIGEM_INDUSTRIALIZACAO : ORIGEM_TRANSBORDO;
@@ -66,13 +77,28 @@ export function SaidaNovasProvider({
       setUnreadIds(EMPTY_SET);
       return;
     }
-    try {
-      const ids = await loadUnreadSaidaIds(id, { modulo });
-      setUnreadIds(ids.length ? new Set(ids) : EMPTY_SET);
-    } catch {
-      // Tabela ainda não migrada ou falha de rede: não quebra o módulo.
-    }
+    if (refreshInFlightRef.current) return refreshInFlightRef.current;
+    const req = loadUnreadSaidaIds(id, { modulo })
+      .then((ids) => {
+        setUnreadIds(ids.length ? new Set(ids) : EMPTY_SET);
+      })
+      .catch(() => {
+        // Tabela ainda não migrada ou falha de rede: não quebra o módulo.
+      })
+      .finally(() => {
+        refreshInFlightRef.current = null;
+      });
+    refreshInFlightRef.current = req;
+    return req;
   }, [modulo]);
+
+  const scheduleRefreshUnread = useCallback(() => {
+    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = setTimeout(() => {
+      refreshTimerRef.current = null;
+      void refreshUnread();
+    }, 1000);
+  }, [refreshUnread]);
 
   useEffect(() => {
     if (!usuarioId) {
@@ -102,14 +128,14 @@ export function SaidaNovasProvider({
 
         const row = payload?.new;
         if (!row?.id) {
-          refreshUnread();
+          scheduleRefreshUnread();
           return;
         }
 
         if (eventType === 'INSERT') {
-          // Payload realtime pode omitir JSONB `itens` — recalcula no servidor.
+          // Payload realtime pode omitir JSONB `itens` — recalcula no servidor (com debounce).
           if (!Array.isArray(row.itens)) {
-            refreshUnread();
+            scheduleRefreshUnread();
             return;
           }
           if (isSaidaNovaCandidata(row, { modulo })) {
@@ -134,7 +160,7 @@ export function SaidaNovasProvider({
             return;
           }
           if (!Array.isArray(row.itens)) {
-            refreshUnread();
+            scheduleRefreshUnread();
             return;
           }
           if (!isSaidaNovaCandidata(row, { modulo })) {
@@ -146,9 +172,12 @@ export function SaidaNovasProvider({
             });
             return;
           }
-          // Ainda candidata: não reabre badge às cegas (ignoraria "já lida").
-          // Item novo após clearSaidaLeituras → refresh consulta leituras.
-          refreshUnread();
+          // Se já está marcada como não lida, evita bater no banco à toa para todos os usuários.
+          if (unreadIdsRef.current.has(row.id)) {
+            return;
+          }
+          // Ainda candidata e não estava no set local: agenda refresh com debounce.
+          scheduleRefreshUnread();
         }
       },
       { channelKey }
@@ -162,11 +191,11 @@ export function SaidaNovasProvider({
         if (normalizeSaidaModulo(row.modulo) !== modulo) return;
         const saidaId = row.saida_id;
         if (!saidaId) {
-          refreshUnread();
+          scheduleRefreshUnread();
           return;
         }
         if (payload?.eventType === 'DELETE') {
-          refreshUnread();
+          scheduleRefreshUnread();
           return;
         }
         setUnreadIds((prev) => {
@@ -180,12 +209,12 @@ export function SaidaNovasProvider({
     );
 
     const poll = setInterval(() => {
-      const saidasCh = `chemflow-saida-novas-${channelKey}-t_saidas`;
-      const leiturasCh = `chemflow-saida-novas-${channelKey}-t_saida_leituras`;
-      const s1 = getChemflowChannelStatus(saidasCh);
-      const s2 = getChemflowChannelStatus(leiturasCh);
-      // Só polla se algum canal não estiver saudável (igual useRealtimeEntity)
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const s1 = getChemflowChannelStatus('t_saidas');
+      const s2 = getChemflowChannelStatus('t_saida_leituras');
+      // Só polla se algum canal não estiver saudável
       if (s1 === 'connected' && s2 === 'connected') return;
+      if (s1 === 'connecting' || s2 === 'connecting') return;
       refreshUnread();
     }, POLL_INTERVAL_MS);
 
@@ -193,8 +222,12 @@ export function SaidaNovasProvider({
       unsubSaidas();
       unsubLeituras();
       clearInterval(poll);
+      if (refreshTimerRef.current) {
+        clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
     };
-  }, [usuarioId, refreshUnread, bumpSaidasRevision, modulo, channelKey]);
+  }, [usuarioId, refreshUnread, scheduleRefreshUnread, bumpSaidasRevision, modulo, channelKey]);
 
   const markAsRead = useCallback(
     async (saidaId) => {
@@ -219,23 +252,40 @@ export function SaidaNovasProvider({
     [unreadIds]
   );
 
-  const value = useMemo(
+  const badgeValue = useMemo(
     () => ({
       unreadIds,
       count: unreadIds.size,
       isNew,
       markAsRead,
+    }),
+    [unreadIds, isNew, markAsRead]
+  );
+
+  const value = useMemo(
+    () => ({
+      ...badgeValue,
       saidasRevision,
       lastSaidaChange,
     }),
-    [unreadIds, isNew, markAsRead, saidasRevision, lastSaidaChange]
+    [badgeValue, saidasRevision, lastSaidaChange]
   );
 
   return (
-    <SaidaNovasContext.Provider value={value}>{children}</SaidaNovasContext.Provider>
+    <SaidaNovasBadgeContext.Provider value={badgeValue}>
+      <SaidaNovasContext.Provider value={value}>{children}</SaidaNovasContext.Provider>
+    </SaidaNovasBadgeContext.Provider>
   );
 }
 
 export function useSaidaNovas() {
   return useContext(SaidaNovasContext);
+}
+
+/**
+ * Consumidores de badge/contagem (ex.: Sidebars) usam este hook para NÃO
+ * re-renderizar a cada UPDATE de t_saidas quando o número de não-lidas não mudou.
+ */
+export function useSaidaNovasCount() {
+  return useContext(SaidaNovasBadgeContext);
 }

@@ -212,24 +212,9 @@ export default function Validacao() {
         loadTransbordoWorkspaceLists(),
       ]);
 
-      let valsHealed = vals || [];
-      try {
-        const heal = await healValidacoesLotes({
-          estoqueRows: workspace.estoque || [],
-          transbordos: workspace.transbordos || [],
-          validacoes: valsHealed,
-        });
-        if (heal?.validacoes > 0) {
-          valsHealed =
-            (await entities.transbordoValidacoes.list("-created_at")) ||
-            valsHealed;
-        }
-      } catch (healErr) {
-        console.error("[Validacao] heal lotes:", healErr);
-      }
-
+      const valsInitial = vals || [];
       setValidacoes(
-        filterValidacoesTransbordo(valsHealed || [], {
+        filterValidacoesTransbordo(valsInitial, {
           produtosIndustrializacaoOnly: prodsInd || [],
         })
       );
@@ -239,6 +224,31 @@ export default function Validacao() {
       setIsotanques(isos || []);
       setVasilhames(workspace.vasilhames || []);
       setTransbordos(workspace.transbordos || []);
+      if (!silent) setLoading(false);
+
+      // Heal de lotes roda em segundo plano sem bloquear o primeiro paint.
+      void (async () => {
+        try {
+          const heal = await healValidacoesLotes({
+            estoqueRows: workspace.estoque || [],
+            transbordos: workspace.transbordos || [],
+            validacoes: valsInitial,
+          });
+          if (heal?.validacoes > 0) {
+            const refreshed = await entities.transbordoValidacoes.list("-created_at");
+            if (refreshed) {
+              setValidacoes(
+                filterValidacoesTransbordo(refreshed, {
+                  produtosIndustrializacaoOnly: prodsInd || [],
+                })
+              );
+            }
+          }
+        } catch (healErr) {
+          console.error("[Validacao] heal lotes:", healErr);
+        }
+      })();
+      return;
     } catch (err) {
       console.error("[Validacao] load:", err);
       toast({

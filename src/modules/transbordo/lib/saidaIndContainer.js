@@ -54,11 +54,16 @@ export function collectContainerIdsFromSaidas(saidas = []) {
 
 /**
  * Carrega containers referenciados pelas saídas (para heal de volume).
+ * Usa busca em lote (getByIds) para evitar tempestade N+1 de requisições.
  */
 export async function loadContainersForSaidas(saidas = [], containerApi) {
-  if (!containerApi?.get) return [];
+  if (!containerApi?.get && !containerApi?.getByIds) return [];
   const ids = collectContainerIdsFromSaidas(saidas);
   if (ids.length === 0) return [];
+  if (typeof containerApi.getByIds === "function") {
+    const rows = await containerApi.getByIds(ids).catch(() => []);
+    return (rows || []).filter((row) => row?.id);
+  }
   const rows = await Promise.all(
     ids.map((id) => containerApi.get(id).catch(() => null))
   );

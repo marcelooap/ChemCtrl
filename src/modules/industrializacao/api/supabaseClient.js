@@ -74,7 +74,17 @@ const parseSort = (sort) => {
 const applyFilters = (params, queryObj) => {
   if (!queryObj) return params;
   Object.entries(queryObj).forEach(([key, value]) => {
-    if (value !== undefined && value !== null) {
+    if (value === undefined || value === null) return;
+    if (typeof value === 'object' && !Array.isArray(value)) {
+      if (value.$neq !== undefined) params.set(key, `neq.${value.$neq}`);
+      else if (Array.isArray(value.$in) && value.$in.length) {
+        params.set(key, `in.(${value.$in.join(',')})`);
+      } else if (Array.isArray(value.$notIn) && value.$notIn.length) {
+        params.set(key, `not.in.(${value.$notIn.join(',')})`);
+      } else if (value.$gte !== undefined) params.set(key, `gte.${value.$gte}`);
+      else if (value.$lte !== undefined) params.set(key, `lte.${value.$lte}`);
+      else if (value.$ilike !== undefined) params.set(key, `ilike.*${value.$ilike}*`);
+    } else {
       params.set(key, `eq.${value}`);
     }
   });
@@ -125,6 +135,11 @@ export const resolvePhysicalTable = async (preferredName) => {
 
   const request = (async () => {
     const candidates = TABLE_FALLBACKS[preferredName] || [preferredName];
+    // Sem fallback não há necessidade de sonda HTTP na inicialização
+    if (candidates.length === 1) {
+      physicalTableCache.set(preferredName, candidates[0]);
+      return candidates[0];
+    }
     for (const name of candidates) {
       if (await probeTableExists(name)) {
         physicalTableCache.set(preferredName, name);
@@ -287,15 +302,16 @@ const createEntity = (entityName, preferredTableName) => {
     const total = totalMatch && totalMatch[1] !== '*' ? Number(totalMatch[1]) : null;
     return { rows: rows || [], page: p, pageSize: size, total };
   },
-  filter: async (queryObj, sort, limit) => {
+  filter: async (queryObj, sort, limit, options = {}) => {
     const tableName = await tableOf();
     const params = new URLSearchParams();
-    params.set('select', '*');
+    const select = options.select || '*';
+    params.set('select', select);
     applyFilters(params, queryObj);
     const sortInfo = parseSort(sort);
     if (sortInfo) params.set('order', `${sortInfo.column}.${sortInfo.ascending ? 'asc' : 'desc'}`);
     if (limit) params.set('limit', String(limit));
-    const cacheKey = `${entityName}:filter:${JSON.stringify(queryObj || {})}:${sort || ''}:${limit || ''}`;
+    const cacheKey = `${entityName}:filter:${JSON.stringify(queryObj || {})}:${sort || ''}:${limit || ''}:${select}`;
     return withCache(cacheKey, cacheTtl, async () => {
       const resp = await rateLimitedFetch(`${restUrl}/${tableName}?${params.toString()}`, { headers: getHeaders(), ...noCacheFetch }, { kind: 'read' });
       return handleResponse(resp, { allowMissingTable: OPTIONAL_TABLES.has(preferredTableName) });
@@ -314,9 +330,33 @@ const createEntity = (entityName, preferredTableName) => {
       return data[0];
     });
   },
+  getByIds: async (ids = [], options = {}) => {
+    const unique = [...new Set((ids || []).map((id) => String(id || '').trim()).filter(Boolean))];
+    if (unique.length === 0) return [];
+    const tableName = await tableOf();
+    const select = options.select || '*';
+    const all = [];
+    const CHUNK = 150;
+    for (let i = 0; i < unique.length; i += CHUNK) {
+      const slice = unique.slice(i, i + CHUNK);
+      const params = new URLSearchParams();
+      params.set('select', select);
+      params.set('id', `in.(${slice.join(',')})`);
+      const cacheKey = `${entityName}:getByIds:${select}:${slice.join(',')}`;
+      const batch = await withCache(cacheKey, cacheTtl, async () => {
+        const resp = await rateLimitedFetch(
+          `${restUrl}/${tableName}?${params.toString()}`,
+          { headers: getHeaders(), ...noCacheFetch },
+          { kind: 'read' }
+        );
+        return handleResponse(resp, { allowMissingTable: OPTIONAL_TABLES.has(preferredTableName) });
+      });
+      if (Array.isArray(batch)) all.push(...batch);
+    }
+    return all;
+  },
   create: async (itemData) => {
     const tableName = await tableOf();
-    invalidateTableColumns(tableName);
     const cols = await getTableColumns(tableName);
     const body = cleanData(filterKnownColumns(itemData, cols));
     const resp = await rateLimitedFetch(`${restUrl}/${tableName}`, {
@@ -327,6 +367,7 @@ const createEntity = (entityName, preferredTableName) => {
     if (!resp.ok) {
       const errText = await resp.text();
       if (errText.includes('PGRST204') || errText.includes('column')) {
+        invalidateTableColumns(tableName);
         const safeBody = {};
         for (const [k, v] of Object.entries(body)) {
           if (!errText.includes(`'${k}'`)) safeBody[k] = v;
@@ -353,7 +394,6 @@ const createEntity = (entityName, preferredTableName) => {
     const hasComplex = Object.values(itemData).some(v => Array.isArray(v) || (typeof v === 'object' && v !== null));
     let body;
     if (hasComplex) {
-      invalidateTableColumns(tableName);
       const cols = await getTableColumns(tableName);
       body = cleanData(filterKnownColumns(itemData, cols));
     } else {
@@ -369,6 +409,7 @@ const createEntity = (entityName, preferredTableName) => {
     if (!resp.ok) {
       const errText = await resp.text();
       if (errText.includes('PGRST204') || errText.includes('column')) {
+        invalidateTableColumns(tableName);
         const safeBody = {};
         for (const [k, v] of Object.entries(body)) {
           if (!errText.includes(`'${k}'`)) safeBody[k] = v;
@@ -423,19 +464,28 @@ const createEntity = (entityName, preferredTableName) => {
     const tableName = await tableOf();
     const cols = await getTableColumns(tableName);
     const results = [];
-    for (const item of items) {
-      const { id, ...updates } = item;
-      const params = new URLSearchParams();
-      params.set('id', `eq.${id}`);
-      const resp = await rateLimitedFetch(`${restUrl}/${tableName}?${params.toString()}`, {
-        method: 'PATCH',
-        headers: getHeaders({ 'Prefer': 'return=representation' }),
-        body: JSON.stringify(cleanData(filterKnownColumns(updates, cols))),
-      }, { kind: 'write' });
-      const data = await handleResponse(resp);
-      if (data && data.length > 0) {
-        results.push(data[0]);
-        emitEntityChange(entityName, { eventType: 'UPDATE', new: data[0], old: null });
+    const CHUNK = 6;
+    for (let i = 0; i < (items || []).length; i += CHUNK) {
+      const slice = items.slice(i, i + CHUNK);
+      const batch = await Promise.all(
+        slice.map(async (item) => {
+          const { id, ...updates } = item;
+          const params = new URLSearchParams();
+          params.set('id', `eq.${id}`);
+          const resp = await rateLimitedFetch(`${restUrl}/${tableName}?${params.toString()}`, {
+            method: 'PATCH',
+            headers: getHeaders({ 'Prefer': 'return=representation' }),
+            body: JSON.stringify(cleanData(filterKnownColumns(updates, cols))),
+          }, { kind: 'write' });
+          const data = await handleResponse(resp);
+          return data && data.length > 0 ? data[0] : null;
+        })
+      );
+      for (const row of batch) {
+        if (row) {
+          results.push(row);
+          emitEntityChange(entityName, { eventType: 'UPDATE', new: row, old: null });
+        }
       }
     }
     invalidate(entityName);
@@ -496,6 +546,7 @@ function materiaPrimaEntity(entityName) {
     list: (...args) => api.list(...args),
     filter: (...args) => api.filter(...args),
     get: (...args) => api.get(...args),
+    getByIds: (...args) => api.getByIds(...args),
     create: async (payload) => {
       const row = await api.create(payload);
       touch('INSERT', row);

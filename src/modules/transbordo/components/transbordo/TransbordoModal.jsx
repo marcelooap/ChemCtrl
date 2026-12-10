@@ -324,10 +324,17 @@ export default function TransbordoModal({
   const [pendingPayload, setPendingPayload] = useState(null);
   const operadoresRef = useRef(null);
   const resolvedEditIdRef = useRef(null);
+  const initializedKeyRef = useRef(null);
   const [isEditingResolved, setIsEditingResolved] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      initializedKeyRef.current = null;
+      return;
+    }
+    const initKey = `${editingTransbordo?.id || "new"}|${prefillEntrada?.id || ""}|${prefillOrigemTipo || ""}|${headerPrefill?.cliente_id || ""}|${headerPrefill?.produto_id || ""}`;
+    if (initializedKeyRef.current === initKey) return;
+    initializedKeyRef.current = initKey;
 
     let nextOrigens = [];
     let nextDestinos = [];

@@ -53,6 +53,8 @@ export default function ChecklistProducao() {
         const prod = await base44.entities.Production.get(id);
         if (cancelled) return;
         setProduction(prod);
+        // Libera a interface assim que a OP carrega; receita ajusta a ordenação em segundo plano.
+        setLoading(false);
         const loadedRecipe = await loadRecipeForProduction(prod);
         if (!cancelled) setRecipe(loadedRecipe);
       } finally {

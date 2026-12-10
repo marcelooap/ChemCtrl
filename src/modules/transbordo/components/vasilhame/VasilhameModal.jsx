@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -112,9 +112,16 @@ export default function VasilhameModal({
   const [observacao, setObservacao] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const initializedKeyRef = useRef(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      initializedKeyRef.current = null;
+      return;
+    }
+    const initKey = editingVasilhame?.id ? `edit:${editingVasilhame.id}` : "new";
+    if (initializedKeyRef.current === initKey) return;
+    initializedKeyRef.current = initKey;
     if (editingVasilhame) {
       const prod = (produtos || []).find(
         (p) =>

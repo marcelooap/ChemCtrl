@@ -12,15 +12,23 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { subscribeToTable, getRealtimeStatus } from '@industrializacao/lib/realtime';
 import { onEntityChange } from '@industrializacao/lib/entityEvents';
+import { invalidate } from '@industrializacao/lib/queryCache';
 
 const POLL_INTERVAL_MS = 30000;
 const HEALTHY_STATUS = 'connected';
 /** Janela em que REFRESH da 1ª assinatura (SUBSCRIBED) é ignorado — o mount já fez o fetch. */
 const SKIP_SUBSCRIBED_MS = 2500;
 
-export function useRealtimeEntity(entityName, fetchFn, deps = [], transform = (x) => x) {
+export function useRealtimeEntity(
+  entityName,
+  fetchFn,
+  deps = [],
+  transform = (x) => x,
+  options = {}
+) {
+  const enabled = options?.enabled !== false;
   const [data, setData] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState(null);
 
   const fetchFnRef = useRef(fetchFn);
@@ -33,6 +41,7 @@ export function useRealtimeEntity(entityName, fetchFn, deps = [], transform = (x
   const mountedAtRef = useRef(0);
 
   const reload = useCallback(() => {
+    if (!enabled) return Promise.resolve();
     if (abortRef.current) {
       try { abortRef.current.abort(); } catch { /* ignore */ }
     }
@@ -54,10 +63,11 @@ export function useRealtimeEntity(entityName, fetchFn, deps = [], transform = (x
         if (mountedRef.current) setLoading(false);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+  }, [enabled, ...deps]);
 
   const silentReload = useCallback(() => {
     if (inFlightRef.current) return inFlightRef.current;
+    invalidate(entityName);
     const request = fetchFnRef.current()
       .then((result) => {
         if (!mountedRef.current) return;
@@ -71,7 +81,7 @@ export function useRealtimeEntity(entityName, fetchFn, deps = [], transform = (x
       .finally(() => { inFlightRef.current = null; });
     inFlightRef.current = request;
     return request;
-  }, []);
+  }, [entityName]);
 
   const handleChange = useCallback((payload) => {
     if (!mountedRef.current) return;
@@ -128,6 +138,12 @@ export function useRealtimeEntity(entityName, fetchFn, deps = [], transform = (x
 
   useEffect(() => {
     mountedRef.current = true;
+    if (!enabled) {
+      setLoading(false);
+      return () => {
+        mountedRef.current = false;
+      };
+    }
     mountedAtRef.current = Date.now();
     reload();
 
@@ -136,7 +152,9 @@ export function useRealtimeEntity(entityName, fetchFn, deps = [], transform = (x
 
     const pollTimer = setInterval(() => {
       if (!mountedRef.current) return;
-      if (getRealtimeStatus(entityName) === HEALTHY_STATUS) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const status = getRealtimeStatus(entityName);
+      if (status === HEALTHY_STATUS || status === 'connecting') return;
       silentReload();
     }, POLL_INTERVAL_MS);
 
@@ -150,7 +168,7 @@ export function useRealtimeEntity(entityName, fetchFn, deps = [], transform = (x
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entityName, reload]);
+  }, [entityName, enabled, reload]);
 
   return { data, loading, error, reload, setData };
 }

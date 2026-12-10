@@ -105,8 +105,9 @@ function isTableMissingError(err) {
   const msg = String(err?.message || err || '').toLowerCase();
   return (
     msg.includes('pgrst205') ||
+    msg.includes("could not find the table 'public.01_config_misturadores'") ||
     msg.includes("could not find the table 'public.ind_misturadores'") ||
-    (msg.includes('ind_misturadores') &&
+    ((msg.includes('01_config_misturadores') || msg.includes('ind_misturadores')) &&
       (msg.includes('does not exist') ||
         msg.includes('schema cache') ||
         msg.includes('could not find') ||

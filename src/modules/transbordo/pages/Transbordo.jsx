@@ -287,13 +287,14 @@ async function fetchTransbordoLists({ force = false } = {}) {
       listProdutos({ modulo: "ARMAZENAGEM" }),
       entities.clientes.list(),
       listTankas(),
-      entities.entradas.list(),
-      entities.transbordoValidacoes.list("-created_at").catch(() => []),
+      entities.entradas.list(undefined, { skipTankHydration: true }),
+      entities.transbordoValidacoes.filter({ status: "pendente" }).catch(() => []),
     ]);
   return {
     trans: workspace.transbordos,
     ents: workspace.estoque,
     vascs: workspace.vasilhames,
+    saics: workspace.saidas || [],
     prods,
     cliens,
     isos,
@@ -353,31 +354,35 @@ export default function Transbordo() {
       let isos = snapshot.isos;
       let migrationChanged = false;
 
-      // Migra Bombona/IBC/Tambor legados do Estoque → Vasilhames
-      try {
-        const mig = await migrateEstoqueEmbaladoParaVasilhames();
-        if (mig.deletedEstoque > 0) {
-          console.info(
-            `[ChemFlow] Migrados ${mig.migrated} embalagem(ns) do Estoque → Vasilhames; removidos ${mig.deletedEstoque} do estoque.`
-          );
+      // Migrações legadas de embalado rodam no máximo 1x por sessão (evita 4x full-scan a cada visita).
+      if (!Transbordo._legacyMigrationsRan) {
+        Transbordo._legacyMigrationsRan = true;
+        try {
+          const mig = await migrateEstoqueEmbaladoParaVasilhames();
+          if (mig.deletedEstoque > 0) {
+            console.info(
+              `[ChemFlow] Migrados ${mig.migrated} embalagem(ns) do Estoque → Vasilhames; removidos ${mig.deletedEstoque} do estoque.`
+            );
+          }
+          const norm = await normalizeBarrilEmbalagensUnitarias();
+          const cons = await consolidateUnitarioVasilhamesDuplicados();
+          if (cons.deleted > 0) {
+            console.info(
+              `[ChemFlow] Consolidadas ${cons.mergedGroups} embalagem(ns) unitária(s); removidas ${cons.deleted} linha(s) duplicada(s).`
+            );
+          }
+          migrationChanged =
+            mig.migrated > 0 ||
+            mig.deletedEstoque > 0 ||
+            norm?.updated > 0 ||
+            cons.deleted > 0;
+        } catch (migErr) {
+          console.warn("[ChemFlow] Migração embalado (estoque→vasilhame):", migErr);
         }
-        const norm = await normalizeBarrilEmbalagensUnitarias();
-        const cons = await consolidateUnitarioVasilhamesDuplicados();
-        if (cons.deleted > 0) {
-          console.info(
-            `[ChemFlow] Consolidadas ${cons.mergedGroups} embalagem(ns) unitária(s); removidas ${cons.deleted} linha(s) duplicada(s).`
-          );
-        }
-        migrationChanged =
-          mig.migrated > 0 ||
-          mig.deletedEstoque > 0 ||
-          norm?.updated > 0 ||
-          cons.deleted > 0;
-      } catch (migErr) {
-        console.warn("[ChemFlow] Migração embalado (estoque→vasilhame):", migErr);
       }
       if (seq !== loadSeqRef.current) return;
 
+      let saics = snapshot.saics;
       // Só refaz a busca se a migração realmente alterou dados.
       if (migrationChanged) {
         const fresh = await fetchTransbordoLists({ force: true });
@@ -393,6 +398,7 @@ export default function Transbordo() {
         cliens = fresh.cliens;
         isos = fresh.isos;
         entradasDoc = fresh.entradasDoc;
+        saics = fresh.saics;
       }
 
       let transbordosAlinhados = volumes.transbordos;
@@ -403,6 +409,7 @@ export default function Transbordo() {
           estoqueRows: volumes.estoque,
           transbordos: volumes.transbordos,
           vasilhames: volumes.vasilhames,
+          saidas: saics,
         });
         transbordosAlinhados = healed.transbordos || transbordosAlinhados;
         vasilhamesAlinhados = healed.vasilhames || vasilhamesAlinhados;
@@ -479,6 +486,7 @@ export default function Transbordo() {
           prods: lists.prods,
           cliens: lists.cliens,
           isos: lists.isos,
+          saics: lists.saics,
           entradasDoc: lists.entradasDoc,
           validacoesPendentes: lists.validacoesPendentes || [],
         };

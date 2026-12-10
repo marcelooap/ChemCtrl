@@ -11,6 +11,8 @@
 
 import { useEffect, useRef } from 'react';
 import { invalidate } from '@industrializacao/lib/queryCache';
+import { invalidateEntityTableCache } from '@transbordo/services/entities';
+import { invalidateTransbordoWorkspaceCache } from '@transbordo/services/transbordoWorkspace';
 import {
   subscribeToTable,
   getRealtimeStatus,
@@ -22,6 +24,12 @@ import {
 } from '@painel/lib/realtime';
 
 const HEALTHY = 'connected';
+const WORKSPACE_TABLES = new Set([
+  't_vasilhames',
+  't_transbordos',
+  't_saidas',
+  '01_estoque_produtos',
+]);
 
 function stableKey(list) {
   return (list || []).slice().sort().join('|');
@@ -60,6 +68,7 @@ export function usePainelRealtimeReload({
     let inFlight = false;
     let queued = false;
     let cancelled = false;
+    const pendingSources = new Set();
     // SUBSCRIBED dispara REFRESH em cada canal; nas telas com 5–7 tabelas
     // isso dobrava o fan-out de queries logo após o load inicial.
     const mountedAt = Date.now();
@@ -72,23 +81,41 @@ export function usePainelRealtimeReload({
         return;
       }
       inFlight = true;
+      const changedSources = new Set(pendingSources);
+      pendingSources.clear();
       try {
-        for (const entityName of entityList) {
+        // Invalida apenas as entidades/tabelas afetadas (ou todas em REFRESH global)
+        const isGlobalRefresh = changedSources.size === 0 || changedSources.has('*');
+        const entitiesToInvalidate = isGlobalRefresh
+          ? entityList
+          : entityList.filter((e) => changedSources.has(e));
+        for (const entityName of entitiesToInvalidate) {
           invalidate(entityName);
         }
-        await onReloadRef.current?.({ silent: true });
+        const tablesToInvalidate = isGlobalRefresh
+          ? tableList
+          : tableList.filter((t) => changedSources.has(t));
+        let touchWorkspace = false;
+        for (const tableName of tablesToInvalidate) {
+          invalidateEntityTableCache(tableName);
+          if (WORKSPACE_TABLES.has(tableName)) touchWorkspace = true;
+        }
+        if (touchWorkspace || (isGlobalRefresh && tableList.some((t) => WORKSPACE_TABLES.has(t)))) {
+          invalidateTransbordoWorkspaceCache();
+        }
+        await onReloadRef.current?.({ silent: true, changedSources });
       } catch (err) {
         console.error('[PainelRealtime] reload:', err);
       } finally {
         inFlight = false;
         if (queued && !cancelled) {
           queued = false;
-          schedule();
+          schedule(null, '*');
         }
       }
     };
 
-    const schedule = (payload) => {
+    const schedule = (payload, sourceName = '*') => {
       if (cancelled) return;
       // Ignora REFRESH de 1ª assinatura (ChemFlow: reason=subscribed; Ind: sem reason).
       if (
@@ -98,17 +125,23 @@ export function usePainelRealtimeReload({
       ) {
         return;
       }
+      pendingSources.add(sourceName);
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(runReload, debounceMs);
     };
 
     const unsubscribers = [
-      ...tableList.map((tableName) => subscribePainelTable(tableName, schedule)),
-      ...entityList.map((entityName) => subscribeToTable(entityName, schedule)),
+      ...tableList.map((tableName) =>
+        subscribePainelTable(tableName, (payload) => schedule(payload, tableName))
+      ),
+      ...entityList.map((entityName) =>
+        subscribeToTable(entityName, (payload) => schedule(payload, entityName))
+      ),
     ];
 
     const pollTimer = setInterval(() => {
       if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
 
       const tablesOk =
         tableList.length === 0 ||

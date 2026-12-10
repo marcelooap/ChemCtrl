@@ -101,6 +101,7 @@ const clearDifferentProductPatioVolumes = async (list, tankaName, product) => {
   if (!tankaName || !product) return list;
   const tankKey = normTankKey(tankaName);
   const next = [...(list || [])];
+  const jobs = [];
   for (let i = 0; i < next.length; i += 1) {
     const c = next[i];
     if (!isTankContainerType(c.type)) continue;
@@ -115,8 +116,15 @@ const clearDifferentProductPatioVolumes = async (list, tankaName, product) => {
       gross_weight: tare,
       is_fractional: false,
     };
-    await supabase.Container.update(c.id, updates);
-    next[i] = { ...c, ...updates };
+    jobs.push({ idx: i, id: c.id, c, updates });
+  }
+  if (jobs.length > 0) {
+    await Promise.all(
+      jobs.map(async ({ idx, id, c, updates }) => {
+        await supabase.Container.update(id, updates);
+        next[idx] = { ...c, ...updates };
+      })
+    );
   }
   return next;
 };

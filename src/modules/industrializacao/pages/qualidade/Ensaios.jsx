@@ -92,38 +92,7 @@ export default function Ensaios() {
     };
   }, []);
 
-  /** One-time backfill: Resp. Cadastro = Marcelo Amaral for existing tests */
-  useEffect(() => {
-    if (loading || backfillCreatedByRef.current || tests.length === 0) return;
-
-    const toUpdate = tests.filter(
-      (row) => row.id && normalizeCreatedBy(row.created_by) !== DEFAULT_CREATED_BY,
-    );
-    backfillCreatedByRef.current = true;
-    if (toUpdate.length === 0) return;
-
-    (async () => {
-      try {
-        for (const row of toUpdate) {
-          try {
-            if (row.ensaio_id && row._is_grouped) {
-              await base44.entities.QualityTest.updateMany(
-                { ensaio_id: row.ensaio_id },
-                { created_by: DEFAULT_CREATED_BY },
-              );
-            } else {
-              await base44.entities.QualityTest.update(row.id, { created_by: DEFAULT_CREATED_BY });
-            }
-          } catch {
-            // ignore row-level failures (e.g. column not migrated yet)
-          }
-        }
-        load();
-      } catch {
-        backfillCreatedByRef.current = false;
-      }
-    })();
-  }, [loading, tests, load]);
+  // Removido backfill automático em montagem (mutava registros linha a linha a cada visita).
 
   const methodologyOptions = useMemo(() => {
     const set = new Set();

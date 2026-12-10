@@ -180,45 +180,18 @@ export default function Entrada() {
     await withScreenLoadPerf("entrada", async () => {
       try {
         // Workspace cobre transbordos/estoque/vasilhames; entradas + catálogos em paralelo.
-        const [ents, prods, cliens, workspace, nomesInd, isotanques] =
+        // listNomesClientesIndustrializacao carrega em segundo plano para não bloquear o primeiro paint.
+        const [ents, prods, cliens, workspace, isotanques] =
           await Promise.all([
             entities.entradas.list("-created_date"),
             listProdutos({ modulo: "ARMAZENAGEM" }),
             listAllClientes(),
             loadTransbordoWorkspaceLists({ force: silent }),
-            listNomesClientesIndustrializacao().catch((err) => {
-              console.warn(
-                "[Entrada] Clientes da Industrialização não carregaram:",
-                err?.message || err
-              );
-              return [];
-            }),
             listTankas({ select: "id, cliente_nome" }).catch(() => []),
           ]);
         const transbs = workspace.transbordos || [];
         const ests = workspace.estoque || [];
         const vascs = workspace.vasilhames || [];
-
-        const nomesExistentes = new Set(
-          cliens.map((c) => c.nome?.trim().toLowerCase()).filter(Boolean)
-        );
-        const nomesFaltando = [
-          ...new Set(
-            prods
-              .map((p) => p.cliente_nome?.trim())
-              .filter((n) => n && !nomesExistentes.has(n.toLowerCase()))
-          ),
-        ];
-        let clientesAtualizados = cliens;
-        if (nomesFaltando.length > 0) {
-          const criados = await Promise.all(
-            nomesFaltando.map((nome) => ensureClienteByNome(nome))
-          );
-          clientesAtualizados = [
-            ...cliens,
-            ...criados.filter((c) => c.id).map((c) => ({ id: c.id, nome: c.nome })),
-          ];
-        }
 
         const volumes = applyDeclaredVolumeDecimals({
           estoque: ests,
@@ -228,20 +201,60 @@ export default function Entrada() {
         });
         void persistDeclaredVolumeDecimals(volumes);
 
+        const baseExtras = [
+          ...(prods || []).map((p) => p.cliente_nome),
+          ...(ents || []).map((e) => e.cliente_nome),
+          ...(vascs || []).map((v) => v.cliente_nome),
+          ...(isotanques || []).map((iso) => iso.cliente_nome),
+        ];
+
         setEntradas(ents);
         setProdutos(prods);
-        setClientes(
-          buildSaidaClienteOptions(clientesAtualizados, [
-            ...(nomesInd || []),
-            ...(prods || []).map((p) => p.cliente_nome),
-            ...(ents || []).map((e) => e.cliente_nome),
-            ...(vascs || []).map((v) => v.cliente_nome),
-            ...(isotanques || []).map((iso) => iso.cliente_nome),
-          ])
-        );
+        setClientes(buildSaidaClienteOptions(cliens, baseExtras));
         setTransbordos(volumes.transbordos);
         setEstoque(volumes.estoque);
         setVasilhames(vascs);
+        if (!silent) setLoading(false);
+
+        // Complementa clientes da Industrialização e cadastra clientes faltantes em segundo plano
+        void (async () => {
+          const [nomesInd] = await Promise.all([
+            listNomesClientesIndustrializacao().catch((err) => {
+              console.warn(
+                "[Entrada] Clientes da Industrialização não carregaram:",
+                err?.message || err
+              );
+              return [];
+            }),
+          ]);
+          const nomesExistentes = new Set(
+            cliens.map((c) => c.nome?.trim().toLowerCase()).filter(Boolean)
+          );
+          const nomesFaltando = [
+            ...new Set(
+              prods
+                .map((p) => p.cliente_nome?.trim())
+                .filter((n) => n && !nomesExistentes.has(n.toLowerCase()))
+            ),
+          ];
+          let clientesAtualizados = cliens;
+          if (nomesFaltando.length > 0) {
+            const criados = await Promise.all(
+              nomesFaltando.map((nome) => ensureClienteByNome(nome).catch(() => ({})))
+            );
+            clientesAtualizados = [
+              ...cliens,
+              ...criados.filter((c) => c?.id).map((c) => ({ id: c.id, nome: c.nome })),
+            ];
+          }
+          setClientes(
+            buildSaidaClienteOptions(clientesAtualizados, [
+              ...(nomesInd || []),
+              ...baseExtras,
+            ])
+          );
+        })();
+        return;
       } catch (err) {
         console.error("[Transbordo] Erro ao carregar Entrada:", err);
         if (!silent) {
@@ -355,6 +368,19 @@ export default function Entrada() {
     const start = (page - 1) * DEFAULT_PAGE_SIZE;
     return filtered.slice(start, start + DEFAULT_PAGE_SIZE);
   }, [filtered, page]);
+
+  const totalQuantidadeFiltrada = useMemo(
+    () =>
+      filtered.reduce((sum, e) => {
+        const lotes = getEntradaLotes(e);
+        const fromLotes = lotes.reduce(
+          (s, l) => s + (parseFloat(l.quantidade) || 0),
+          0
+        );
+        return sum + (fromLotes > 0 ? fromLotes : e.quantidade || 0);
+      }, 0),
+    [filtered]
+  );
 
   const clienteFilterOptions = [
     { id: "all", nome: "Todos os clientes" },
@@ -951,16 +977,7 @@ export default function Entrada() {
               <span>
                 Quantidade total:{" "}
                 <span className="font-medium text-foreground">
-                  {formatQuantidade(
-                    filtered.reduce((sum, e) => {
-                      const lotes = getEntradaLotes(e);
-                      const fromLotes = lotes.reduce(
-                        (s, l) => s + (parseFloat(l.quantidade) || 0),
-                        0
-                      );
-                      return sum + (fromLotes > 0 ? fromLotes : e.quantidade || 0);
-                    }, 0)
-                  )}
+                  {formatQuantidade(totalQuantidadeFiltrada)}
                 </span>
               </span>
             </>

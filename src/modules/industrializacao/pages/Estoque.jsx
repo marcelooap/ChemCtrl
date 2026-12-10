@@ -89,11 +89,16 @@ export default function Estoque() {
   const canEdit = !isReadOnly && hasPermission('raw_material_stock.edit');
   const canDelete = !isReadOnly && hasPermission('raw_material_stock.delete');
   const canBlockLot = !isReadOnly && isAdminUser(user);
+  const [viewMode, setViewMode] = useState('estoque');
+  const isFiscalView = viewMode === 'fiscal';
   const parseTankEntries = (i) => ({ ...i, tank_entries: parseJsonArray(i.tank_entries) });
   const { data: items, loading, reload: load, setData: setItems } = useRealtimeEntity('RawMaterialStock', () => base44.entities.RawMaterialStock.list('-created_date', 500), [], parseTankEntries);
   const { data: movements, loading: loadingMovements, reload: loadMovements } = useRealtimeEntity(
     'StockMovement',
     () => base44.entities.StockMovement.list('-movement_date', 1000),
+    [],
+    (x) => x,
+    { enabled: isFiscalView }
   );
   const { data: recipes } = useRecipes('-created_date', 2000);
   const { data: tanks } = useRealtimeEntity('Tank', async () => {
@@ -101,7 +106,6 @@ export default function Estoque() {
     return (rows || []).map(normalizeTankaRow);
   });
   const { data: containers } = useRealtimeEntity('Container', () => base44.entities.Container.list('-created_date', 500));
-  const [viewMode, setViewMode] = useState('estoque');
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search);
   const [stockFilter, setStockFilter] = useState('todas');
@@ -125,7 +129,6 @@ export default function Estoque() {
   const [blockTarget, setBlockTarget] = useState(null);
   const [unblockTarget, setUnblockTarget] = useState(null);
   const { toast } = useToast();
-  const isFiscalView = viewMode === 'fiscal';
   const [catalogProdutos, setCatalogProdutos] = useState([]);
 
   useEffect(() => {
@@ -144,7 +147,7 @@ export default function Estoque() {
 
   const reloadAfterMovement = () => {
     load();
-    loadMovements();
+    if (isFiscalView) loadMovements();
   };
 
   const mpOptions = useMemo(() => {
