@@ -163,7 +163,7 @@ BEGIN
 
   SELECT
     it->>'vasilhame_id' AS vas_id,
-    s.codigo_saida AS outra_saida
+    s.codigo AS outra_saida
   INTO v_dup
   FROM jsonb_array_elements(coalesce(NEW.itens, '[]'::jsonb)) it
   JOIN public.t_saidas s
