@@ -133,20 +133,22 @@ export default function ReservarMaterial() {
         saics
       );
       setRows(aggregated);
-      setVasilhameRows(
-        buildVasilhameReservaRows({
-          vasilhames: vascs,
-          containers: ind.containers,
-          reservas: reservasList || [],
-          recipes: ind.recipes,
-          productions: ind.productions,
-          transfers: ind.transfers,
-          includeSaidos: true,
-          saidas: saics,
-          transbordos: trans,
-          estoque: ests,
-        })
-      );
+      if (indPack) {
+        setVasilhameRows(
+          buildVasilhameReservaRows({
+            vasilhames: vascs,
+            containers: ind.containers,
+            reservas: reservasList || [],
+            recipes: ind.recipes,
+            productions: ind.productions,
+            transfers: ind.transfers,
+            includeSaidos: true,
+            saidas: saics,
+            transbordos: trans,
+            estoque: ests,
+          })
+        );
+      }
       setReservas(reservasList || []);
       setClientes(cliens || []);
       snapshotRef.current = { rows: aggregated, reservas: reservasList || [] };
@@ -171,8 +173,9 @@ export default function ReservarMaterial() {
         entities.materialReservas.filter({ status: 'ativa' }).catch(() => []),
         listAllAjustesManuais().catch(() => []),
       ]);
-      const indPromise = loadIndustrializacaoVasilhames();
-      const workspacePromise = loadTransbordoWorkspaceLists({ force: true });
+      // Reutiliza cache quente do workspace (TTL 25s) ao navegar entre telas do Comercial;
+      // só força refetch em reloads silenciosos (realtime / pós-save).
+      const workspacePromise = loadTransbordoWorkspaceLists({ force: silent });
 
       let paintedFromCache = false;
 
@@ -187,7 +190,7 @@ export default function ReservarMaterial() {
           applyWorkspaceView(
             cached,
             cliens,
-            EMPTY_IND_PACK,
+            null,
             reservasList,
             ajustes
           );
@@ -201,7 +204,8 @@ export default function ReservarMaterial() {
       }
 
       try {
-        // Workspace + extras críticos primeiro — Ind completa a aba Vasilhames depois.
+        // Workspace + extras críticos primeiro — Ind completa a aba Vasilhames depois,
+        // sem competir por banda/conexões com o carregamento inicial de Embalados.
         const [workspace, criticalLight] = await Promise.all([
           workspacePromise,
           criticalLightPromise,
@@ -216,14 +220,14 @@ export default function ReservarMaterial() {
           applyWorkspaceView(
             workspace,
             cliens,
-            EMPTY_IND_PACK,
+            null,
             reservasList,
             ajustes
           );
           setLoading(false);
         }
 
-        const indPack = await indPromise;
+        const indPack = await loadIndustrializacaoVasilhames();
         if (!isCurrent()) return snapshotRef.current;
         // Só monta a aba Vasilhames — evita recalcular saldo de embalados.
         const ind = indPack || EMPTY_IND_PACK;

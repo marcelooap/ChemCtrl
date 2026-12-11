@@ -8,8 +8,7 @@ import { entities } from '@transbordo/services/entities';
 import {
   isSaidaAgendamentoPendente,
   isSaidaExpedida,
-  listSaidaIdsAgendadas,
-  listSaidaIdsExpedidas,
+  listSaidaStatusAgendamento,
 } from '@transbordo/lib/saidaExpedicao';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
 import AgendamentoSlotModal from '@painel/components/comercial/AgendamentoSlotModal';
@@ -73,6 +72,7 @@ import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
 import { PAINEL_RT } from '@painel/lib/realtimeSources';
 import {
   getRecentSaidaPatches,
+  loadTransbordoWorkspaceLists,
   peekTransbordoWorkspaceLists,
 } from '@transbordo/services/transbordoWorkspace';
 import { useSaidaNovas } from '@transbordo/context/SaidaNovasContext';
@@ -234,15 +234,14 @@ export default function AgendamentosGrade({
       const fromIso = toISODate(weekStart);
       const toIso = toISODate(addDays(weekStart, WEEKDAY_COUNT - 1));
       try {
-        const [bookings, saidasList, vascs, ents, expedidas, agendadas] =
-          await Promise.all([
-            listAgendamentosByRange(fromIso, toIso),
-            entities.saidas.list('-created_date'),
-            needVasilhames ? entities.vasilhames.list() : Promise.resolve([]),
-            needVasilhames ? entities.estoque.list() : Promise.resolve([]),
-            listSaidaIdsExpedidas(),
-            listSaidaIdsAgendadas(),
-          ]);
+        // Apenas dados essenciais para renderizar a grade imediatamente.
+        // Vasilhames e estoque (usados só nos modais de visualização/checklist)
+        // são carregados em background via cache compartilhado do workspace.
+        const [bookings, saidasList, statusAgendamento] = await Promise.all([
+          listAgendamentosByRange(fromIso, toIso),
+          entities.saidas.list('-created_date'),
+          listSaidaStatusAgendamento(),
+        ]);
         if (seq !== loadSeqRef.current) return;
         const recentPatches = getRecentSaidaPatches();
         const mergedSaidas = (saidasList || []).map((row) => {
@@ -259,10 +258,16 @@ export default function AgendamentosGrade({
         });
         setAgendamentos(bookings || []);
         setSaidas(mergedSaidas);
-        setExpedidasIds(expedidas instanceof Set ? expedidas : new Set());
-        setAgendadasIds(agendadas instanceof Set ? agendadas : new Set());
-        setVasilhames(vascs || []);
-        setEntradas(ents || []);
+        setExpedidasIds(
+          statusAgendamento?.expedidasIds instanceof Set
+            ? statusAgendamento.expedidasIds
+            : new Set()
+        );
+        setAgendadasIds(
+          statusAgendamento?.agendadasIds instanceof Set
+            ? statusAgendamento.agendadasIds
+            : new Set()
+        );
         setViewSaida((prev) => {
           if (!prev?.id) return prev;
           const fresh = mergedSaidas.find(
@@ -271,6 +276,25 @@ export default function AgendamentosGrade({
           return fresh || prev;
         });
         didLoadOnceRef.current = true;
+        if (!isSilent) setLoading(false);
+
+        if (needVasilhames) {
+          const cachedWs = peekTransbordoWorkspaceLists();
+          if (cachedWs) {
+            setVasilhames(cachedWs.vasilhames || []);
+            setEntradas(cachedWs.estoque || []);
+          } else {
+            void loadTransbordoWorkspaceLists()
+              .then((ws) => {
+                if (seq !== loadSeqRef.current || !ws) return;
+                setVasilhames(ws.vasilhames || []);
+                setEntradas(ws.estoque || []);
+              })
+              .catch(() => {
+                /* carregamento auxiliar para modais — não bloqueia a grade */
+              });
+          }
+        }
       } catch (err) {
         if (seq !== loadSeqRef.current) return;
         console.error('[AgendamentosGrade] loadData:', err);

@@ -80,12 +80,13 @@ export function applyAce75EstoqueEnvioAjuste(row) {
  * Ajuste pontual Estoque Envio — PHASETREAT 19472 (33007525358).
  * Entrada inteira (21.840 kg). Os 2 IBCs fecham embalado em 1.439,22 kg
  * porque o fracionado ficou com casa decimal. Arredonda esse fracionado
- * para 439 kg (embalado 1.439,22 → 1.439). Só aplica enquanto o embalado
- * ainda é 1.439,22; some sozinho quando o saldo mudar.
+ * para cima em 440 kg (embalado 1.439,22 → 1.440) para fechar com a nota
+ * (21.840 kg). Só aplica enquanto o embalado ainda é 1.439,22; some sozinho
+ * quando o saldo mudar.
  */
 const PHASETREAT_19472_CODIGOS = new Set(["33007525358"]);
 const PHASETREAT_19472_EMBALADO_ATUAL = 1439.22;
-const PHASETREAT_19472_EMBALADO_ALVO = 1439;
+const PHASETREAT_19472_EMBALADO_ALVO = 1440;
 
 function isPhasetreat19472EstoqueEnvioProduto(row) {
   const codigoRaw = String(row?.codigo || "").trim();
@@ -101,7 +102,7 @@ function isPhasetreat19472EstoqueEnvioProduto(row) {
 }
 
 /**
- * Tira a casa decimal do IBC fracionado (439,22 → 439 kg).
+ * Arredonda para cima o IBC fracionado (439,22 → 440 kg) para fechar a nota.
  * Afeta tela e PDF (mesma linha de breakdown).
  */
 export function applyPhasetreat19472EstoqueEnvioAjuste(row) {

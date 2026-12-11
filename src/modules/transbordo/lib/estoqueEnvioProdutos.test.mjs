@@ -402,7 +402,7 @@ assert(
   assert(other.saldo === 63459, "outro produto não recebe ajuste ACE 75");
 }
 
-// --- PHASETREAT 19472: fracionado 439,22 → 439 kg (embalado 1.439,22 → 1.439) ---
+// --- PHASETREAT 19472: fracionado 439,22 → 440 kg (embalado 1.439,22 → 1.440) ---
 {
   const adjusted = applyPhasetreat19472EstoqueEnvioAjuste({
     codigo: "33007525358",
@@ -415,16 +415,16 @@ assert(
     saldoFinal: 21839.22,
   });
   assert(
-    adjusted.saldoEmbalado === 1439,
-    `PHASETREAT embalado 1439 (got ${adjusted.saldoEmbalado})`
+    adjusted.saldoEmbalado === 1440,
+    `PHASETREAT embalado 1440 (got ${adjusted.saldoEmbalado})`
   );
   assert(
-    adjusted.saldo === 21839,
-    `PHASETREAT saldo 21839 (got ${adjusted.saldo})`
+    adjusted.saldo === 21840,
+    `PHASETREAT saldo 21840 (got ${adjusted.saldo})`
   );
   assert(
-    adjusted.saldoFinal === 21839,
-    `PHASETREAT final 21839 (got ${adjusted.saldoFinal})`
+    adjusted.saldoFinal === 21840,
+    `PHASETREAT final 21840 (got ${adjusted.saldoFinal})`
   );
   assert(adjusted.saldoTanque === 20400, "PHASETREAT tanque permanece 20400");
 
@@ -436,7 +436,7 @@ assert(
     saldoEmbalado: 1439.22,
     saldoFinal: 21839.22,
   });
-  assert(byNome.saldoEmbalado === 1439, "PHASETREAT pelo nome também ajusta");
+  assert(byNome.saldoEmbalado === 1440, "PHASETREAT pelo nome também ajusta");
 
   const untouched = applyPhasetreat19472EstoqueEnvioAjuste({
     codigo: "33007525358",

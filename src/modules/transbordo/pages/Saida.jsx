@@ -89,7 +89,10 @@ import {
 } from "@transbordo/lib/vasilhameComposicao";
 import { loadContainersForSaidas } from "@transbordo/lib/saidaIndContainer";
 import { healTransbordoDensidadeMassaPatch } from "@transbordo/lib/densidadeOperacional";
-import { loadTransbordoWorkspaceLists } from "@transbordo/services/transbordoWorkspace";
+import {
+  loadTransbordoWorkspaceLists,
+  peekTransbordoWorkspaceLists,
+} from "@transbordo/services/transbordoWorkspace";
 import { base44 } from "@industrializacao/api/base44Client";
 
 const STATUS_OPTIONS_VALIDACAO = [
@@ -377,33 +380,36 @@ export default function Saida({
     [applySaidaVisibility]
   );
 
+  const loadSeqRef = useRef(0);
+
   const loadData = async ({ silent = false } = {}) => {
+    const seq = ++loadSeqRef.current;
+    const isCurrent = () => seq === loadSeqRef.current;
     if (!silent) setLoading(true);
     await withScreenLoadPerf("saida", async () => {
       try {
-        // Workspace já inclui saidas — evita double-fetch de t_saidas.
-        // Em modo expedição, `expedidas` é derivado de `agends` (evita 2ª query em t_agendamentos_carregamento).
-        const [workspace, cliens, agends, entradasDoc] =
-          await Promise.all([
-            loadTransbordoWorkspaceLists({ force: silent }),
-            entities.clientes
-              .list("nome", { select: "id,nome,created_at" })
-              .catch((err) => {
-                console.error("[Saida] Falha ao carregar clientes:", err);
-                return [];
-              }),
-            isExpedicao
-              ? entities.agendamentosCarregamento
-                  .list("-created_at")
-                  .catch(() => [])
-              : Promise.resolve([]),
-            entities.entradas
-              .list(undefined, { skipTankHydration: true })
-              .catch((err) => {
-                console.error("[Saida] Falha ao carregar entradas:", err);
-                return [];
-              }),
-          ]);
+        const cachedWs = silent ? null : peekTransbordoWorkspaceLists();
+
+        // Fase 1 (crítica): carrega apenas o necessário para renderizar a listagem
+        // sem bloquear a abertura esperando t_vasilhames, t_transbordos, t_estoque e t_entradas.
+        const [saidasList, cliens, agends] = await Promise.all([
+          cachedWs?.saidas
+            ? Promise.resolve(cachedWs.saidas)
+            : entities.saidas.list(),
+          entities.clientes
+            .list("nome", { select: "id,nome,created_at" })
+            .catch((err) => {
+              console.error("[Saida] Falha ao carregar clientes:", err);
+              return [];
+            }),
+          isExpedicao
+            ? entities.agendamentosCarregamento
+                .list("-created_at")
+                .catch(() => [])
+            : Promise.resolve([]),
+        ]);
+        if (!isCurrent()) return;
+
         const expedidas = isExpedicao
           ? new Set(
               (agends || [])
@@ -411,34 +417,59 @@ export default function Saida({
                 .map((a) => String(a.saida_id))
             )
           : new Set();
-        const ents = workspace.estoque;
-        const vascs = workspace.vasilhames;
-        const trans = workspace.transbordos;
-        const saics = workspace.saidas || [];
-        const volumes = applyDeclaredVolumeDecimals({
-          estoque: ents,
-          entradas: entradasDoc,
-          transbordos: trans,
-          vasilhames: vascs,
-        });
-        void persistDeclaredVolumeDecimals(volumes);
 
-        const visible = applySaidaVisibility(saics);
-        setSaidas(visible);
+        setSaidas(applySaidaVisibility(saidasList || []));
         setClientes(cliens || []);
-        setEntradas(volumes.estoque);
-        setVasilhames(volumes.vasilhames);
-        setTransbordos(volumes.transbordos);
         setExpedidasIds(expedidas instanceof Set ? expedidas : new Set());
         setAgendamentos(Array.isArray(agends) ? agends : []);
+        if (cachedWs) {
+          setEntradas(cachedWs.estoque || []);
+          setVasilhames(cachedWs.vasilhames || []);
+          setTransbordos(cachedWs.transbordos || []);
+        }
         if (!silent) setLoading(false);
 
-        void runHealsInBackground({
-          list: saics,
-          volumes,
-          entradasDoc,
-        });
+        // Fase 2 (background): hidrata estoque/vasilhames/transbordos/entradas
+        // para alertas WMS, busca por placa/barril, modal de visualização e heals.
+        void Promise.all([
+          loadTransbordoWorkspaceLists({ force: silent }),
+          entities.entradas
+            .list(undefined, { skipTankHydration: true })
+            .catch((err) => {
+              console.error("[Saida] Falha ao carregar entradas:", err);
+              return [];
+            }),
+        ])
+          .then(([workspace, entradasDoc]) => {
+            if (!isCurrent() || !workspace) return;
+            const ents = workspace.estoque || [];
+            const vascs = workspace.vasilhames || [];
+            const trans = workspace.transbordos || [];
+            const saics = workspace.saidas || saidasList || [];
+            const volumes = applyDeclaredVolumeDecimals({
+              estoque: ents,
+              entradas: entradasDoc,
+              transbordos: trans,
+              vasilhames: vascs,
+            });
+            void persistDeclaredVolumeDecimals(volumes);
+
+            setSaidas(applySaidaVisibility(saics));
+            setEntradas(volumes.estoque);
+            setVasilhames(volumes.vasilhames);
+            setTransbordos(volumes.transbordos);
+
+            void runHealsInBackground({
+              list: saics,
+              volumes,
+              entradasDoc,
+            });
+          })
+          .catch((err) => {
+            console.warn("[Saida] Falha ao hidratar contexto auxiliar:", err);
+          });
       } catch (err) {
+        if (!isCurrent()) return;
         console.error("[Saida] Falha ao carregar listagem:", err);
         if (!silent) {
           setSaidas([]);
