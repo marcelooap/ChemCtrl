@@ -16,6 +16,8 @@ import {
 import {
   isVasilhameLinkedToEstoque,
   listTankaIdsLinkedToEstoque,
+  listDestinosFifoForEstoque,
+  listHistoricoTransbordosEncadeados,
   getEstoqueQuantidade,
   getEstoqueUnidade,
   getEstoqueUnidadeEntrada,
@@ -25,7 +27,11 @@ import {
 } from "@transbordo/lib/estoqueSaldo";
 import { isVasilhameNoPatio } from "@transbordo/lib/vasilhameComposicao";
 import { isVasilhameLegadoEmbalado } from "@transbordo/lib/tiposEmbalagem";
-import { matchesTanka, computeTankaSaldo } from "@transbordo/lib/tankaVolume";
+import {
+  computeTankaSaldo,
+  computeTankaRemainingByEstoqueId,
+  computeTankaLotesDisponiveis,
+} from "@transbordo/lib/tankaVolume";
 import { entities } from "@transbordo/services/entities";
 import { chemflowSupabase, isChemFlowConfigured } from "@/services/supabase/chemflow";
 
@@ -141,18 +147,158 @@ export function listTanquesParaAjuste(
 }
 
 /**
- * Tankas com saldo vinculadas ao estoque (via OP + espelho No Pátio).
+ * Tankas com saldo vinculadas ao estoque (via OP/FIFO + espelho No Pátio quando existir).
  */
 export function listTankasParaAjuste(
   estoqueItem,
-  { vasilhames = [], transbordos = [], ajustes = [] } = {}
+  { vasilhames = [], transbordos = [], ajustes = [], tankasMaster = [] } = {}
 ) {
   if (!estoqueItem?.id) return [];
+
+  const masterById = new Map();
+  const masterByCodigo = new Map();
+  for (const t of tankasMaster || []) {
+    if (!t) continue;
+    if (t.id) masterById.set(String(t.id), t);
+    const nomeNorm = normCodigo(t.nome || t.tanka || t.name || "");
+    if (nomeNorm && !masterByCodigo.has(nomeNorm)) masterByCodigo.set(nomeNorm, t);
+    const itkuNorm = normCodigo(t.codigo_itku || "");
+    if (itkuNorm && !masterByCodigo.has(itkuNorm)) masterByCodigo.set(itkuNorm, t);
+  }
+
+  const mirrorByTankaId = new Map();
+  const mirrorByCodigo = new Map();
+  for (const v of vasilhames || []) {
+    if (!v?.id) continue;
+    if ((v.tipo || "") !== "Tankagem") continue;
+    if (isVasilhameExpedido(v)) continue;
+    if (!isVasilhameNoPatio(v)) continue;
+    if (v.tanka_id) mirrorByTankaId.set(String(v.tanka_id), v);
+    const cNorm = normCodigo(v.placa || v.tanka || "");
+    if (cNorm && !mirrorByCodigo.has(cNorm)) mirrorByCodigo.set(cNorm, v);
+  }
+
+  const byKey = new Map();
+
+  // 1) Fonte primária: destinos Tankagem nas OPs (FIFO + encadeados), mesmo sem espelho em t_vasilhames.
+  const tankaEntries = new Map();
+  const opRows = [
+    ...listDestinosFifoForEstoque(estoqueItem, transbordos),
+    ...listHistoricoTransbordosEncadeados(estoqueItem, transbordos, vasilhames),
+  ];
+  for (const row of opRows) {
+    const d = row?.rawDestino;
+    if (!d || d.tipo_embalagem !== "Tankagem") continue;
+    const tankaId = d.tanka_id || null;
+    const codigo = String(d.tanka_codigo || d.placa || "").trim();
+    const codigoNorm = normCodigo(codigo);
+    const key = codigoNorm || (tankaId ? String(tankaId) : "");
+    if (!key) continue;
+    if (!tankaEntries.has(key)) {
+      tankaEntries.set(key, {
+        tankaId,
+        codigo,
+        codigoNorm,
+        enviado: 0,
+      });
+    }
+    const entry = tankaEntries.get(key);
+    if (!entry.tankaId && tankaId) entry.tankaId = tankaId;
+    if (!entry.codigo && codigo) entry.codigo = codigo;
+    entry.enviado += Number(row.volume) || 0;
+  }
+
+  const loteEstoque = normCodigo(
+    estoqueItem.lote || estoqueItem.lotes?.[0]?.lote || ""
+  );
+
+  for (const [key, { tankaId, codigo, codigoNorm, enviado }] of tankaEntries) {
+    const mirror =
+      (tankaId && mirrorByTankaId.get(String(tankaId))) ||
+      (codigoNorm && mirrorByCodigo.get(codigoNorm)) ||
+      null;
+
+    const byEstoque = computeTankaRemainingByEstoqueId({
+      isotanqueId: tankaId || mirror?.tanka_id || null,
+      tankaCodigo: codigo || mirror?.placa || mirror?.tanka || "",
+      transbordos,
+    });
+    let litros = 0;
+    for (const [estId, vol] of byEstoque) {
+      if (idsEqual(estId, estoqueItem.id)) {
+        litros += Number(vol) || 0;
+      }
+    }
+
+    if (!(litros > 0) && byEstoque.size === 0) {
+      const lotes = computeTankaLotesDisponiveis({
+        isotanqueId: tankaId || mirror?.tanka_id || null,
+        tankaCodigo: codigo || mirror?.placa || mirror?.tanka || "",
+        transbordos,
+      });
+      for (const l of lotes) {
+        const loteL = normCodigo(l.lote || "");
+        if (loteEstoque && loteL && loteL !== loteEstoque) continue;
+        litros += Number(l.quantidade_l) || 0;
+      }
+    }
+
+    if (enviado > 0) litros = Math.min(litros, enviado);
+
+    const volumeAjuste = sumAjustesTankaLitros(ajustes, {
+      tankaId: tankaId || mirror?.tanka_id || null,
+      tankaCodigo: codigo || mirror?.placa || mirror?.tanka || "",
+      vasilhameId: mirror?.id || null,
+      estoqueId: estoqueItem.id,
+    });
+    const volume = roundVolume(Math.max(0, litros + volumeAjuste));
+    if (volume <= 0.0005) continue;
+
+    const labelCodigo = codigo || mirror?.placa || mirror?.tanka || "";
+    const master =
+      (tankaId && masterById.get(String(tankaId))) ||
+      (codigoNorm && masterByCodigo.get(codigoNorm)) ||
+      (labelCodigo && masterByCodigo.get(normCodigo(labelCodigo))) ||
+      null;
+    const capacidade = Number(master?.capacidade || mirror?.capacidade) || 0;
+    const volumeOpTotal = computeTankaSaldo({
+      isotanqueId: tankaId || mirror?.tanka_id || master?.id || null,
+      tankaCodigo: labelCodigo,
+      transbordos,
+    });
+    const volumeAjusteTotal = sumAjustesTankaLitros(ajustes, {
+      tankaId: tankaId || mirror?.tanka_id || master?.id || null,
+      tankaCodigo: labelCodigo,
+      vasilhameId: mirror?.id || null,
+    });
+    const volumeTotalTanka = roundVolume(
+      Math.max(volume, volumeOpTotal + volumeAjusteTotal, Number(mirror?.volume) || 0)
+    );
+
+    byKey.set(key, {
+      id: mirror?.id || (tankaId ? `tanka:${tankaId}` : `tanka:${key}`),
+      vasilhame_id: mirror?.id || null,
+      tanka_id: tankaId || mirror?.tanka_id || master?.id || null,
+      placa: labelCodigo,
+      tanka_codigo: labelCodigo,
+      barril: mirror?.barril || "",
+      codigo: mirror?.codigo || master?.codigo_itku || "",
+      tipo: "Tankagem",
+      capacidade,
+      volume,
+      volume_total_tanka: volumeTotalTanka,
+      saldo_atual: litrosParaQuantidade(volume, estoqueItem),
+      densidade: mirror?.densidade || estoqueItem.densidade || "",
+      lote: mirror?.lote || estoqueItem.lote || "",
+      raw: mirror || null,
+    });
+  }
+
+  // 2) Fallback legado: espelhos No Pátio em t_vasilhames com stamp na composição.
   const linked = listTankaIdsLinkedToEstoque(estoqueItem, {
     transbordos,
     vasilhames,
   });
-  const byKey = new Map();
 
   for (const v of vasilhames || []) {
     if (!v?.id) continue;
@@ -161,9 +307,11 @@ export function listTankasParaAjuste(
     if (!isVasilhameNoPatio(v)) continue;
     const codigo = v.placa || v.tanka || "";
     const codigoNorm = normCodigo(codigo);
+    const key = codigoNorm || (v.tanka_id ? String(v.tanka_id) : String(v.id));
+    if (byKey.has(key)) continue;
+
     const idOk = v.tanka_id && linked.ids.has(v.tanka_id);
     const codigoOk = codigoNorm && linked.codigos.has(codigoNorm);
-    // Fallback: composição com stamp deste estoque
     const stampOk = (Array.isArray(v.composicao) ? v.composicao : []).some(
       (c) =>
         idsEqual(c.estoque_id, estoqueItem.id) ||
@@ -180,18 +328,16 @@ export function listTankasParaAjuste(
       tankaId: v.tanka_id,
       tankaCodigo: codigo,
       vasilhameId: v.id,
+      estoqueId: estoqueItem.id,
     });
     const volume = roundVolume(
       Math.max(Number(v.volume) || 0, volumeOp + volumeAjuste)
     );
-    if (volume <= 0 && !stampOk) continue;
-
-    const key = codigoNorm || String(v.id);
-    const prev = byKey.get(key);
-    if (prev && (Number(prev.volume) || 0) >= volume) continue;
+    if (volume <= 0.0005 && !stampOk) continue;
 
     byKey.set(key, {
       id: v.id,
+      vasilhame_id: v.id,
       tanka_id: v.tanka_id || null,
       placa: codigo,
       tanka_codigo: codigo,
@@ -211,7 +357,8 @@ export function listTankasParaAjuste(
   rows.sort((a, b) =>
     String(a.tanka_codigo || a.placa).localeCompare(
       String(b.tanka_codigo || b.placa),
-      "pt-BR"
+      "pt-BR",
+      { numeric: true }
     )
   );
   return rows;
@@ -242,12 +389,13 @@ export function sumAjustesQuantidadeSigned(
 /** Soma signed volume_l dos ajustes de uma tanka. */
 export function sumAjustesTankaLitros(
   ajustes = [],
-  { tankaId = null, tankaCodigo = "", vasilhameId = null } = {}
+  { tankaId = null, tankaCodigo = "", vasilhameId = null, estoqueId = null } = {}
 ) {
   const codigo = normCodigo(tankaCodigo);
   let sum = 0;
   for (const a of ajustes || []) {
     if (a?.tipo_local !== TIPO_LOCAL.TANKA) continue;
+    if (estoqueId && !idsEqual(a.estoque_id, estoqueId)) continue;
     const matchId = tankaId && idsEqual(a.tanka_id, tankaId);
     const matchVas = vasilhameId && idsEqual(a.vasilhame_id, vasilhameId);
     const matchCodigo =
@@ -278,8 +426,20 @@ export function validateAjusteManualPayload({
   justificativa,
   saldoLocalAtual,
   vasilhameId,
+  tankaId = null,
+  tankaCodigo = null,
   selectedContainer,
+  estoqueItem = null,
+  volumeL = null,
 }) {
+  const saldo = Number(saldoLocalAtual) || 0;
+  if (tipoAjuste === TIPO_AJUSTE.DIMINUIR && saldo <= 0.0005) {
+    return {
+      ok: false,
+      message: `Não é possível diminuir o saldo em ${labelTipoLocal(tipoLocal)} porque o saldo atual está zerado.`,
+    };
+  }
+
   const qtd = Number(quantidade);
   if (!Number.isFinite(qtd) || qtd <= 0) {
     return { ok: false, message: "Informe uma quantidade maior que zero." };
@@ -287,21 +447,30 @@ export function validateAjusteManualPayload({
   if (!justificativa || !String(justificativa).trim()) {
     return { ok: false, message: "A justificativa é obrigatória." };
   }
-  if (
-    tipoLocal !== TIPO_LOCAL.EMBALADO &&
-    !vasilhameId &&
-    !selectedContainer?.id
-  ) {
+  const hasTankaRef =
+    tipoLocal === TIPO_LOCAL.TANKA &&
+    Boolean(
+      selectedContainer?.id ||
+        tankaId ||
+        (tankaCodigo && String(tankaCodigo).trim()) ||
+        vasilhameId
+    );
+  const hasTanqueRef =
+    tipoLocal === TIPO_LOCAL.TANQUE &&
+    Boolean(vasilhameId || selectedContainer?.id);
+  if (tipoLocal === TIPO_LOCAL.TANKA && !hasTankaRef) {
     return {
       ok: false,
-      message:
-        tipoLocal === TIPO_LOCAL.TANKA
-          ? "Selecione a Tanka que receberá o ajuste."
-          : "Selecione o tanque que receberá o ajuste.",
+      message: "Selecione a Tanka que receberá o ajuste.",
+    };
+  }
+  if (tipoLocal === TIPO_LOCAL.TANQUE && !hasTanqueRef) {
+    return {
+      ok: false,
+      message: "Selecione o tanque que receberá o ajuste.",
     };
   }
 
-  const saldo = Number(saldoLocalAtual) || 0;
   const signed = tipoAjuste === TIPO_AJUSTE.AUMENTAR ? qtd : -qtd;
   const novo = roundQuantidade(saldo + signed);
   if (novo < -0.0005) {
@@ -315,6 +484,40 @@ export function validateAjusteManualPayload({
       ok: false,
       message: "A redução é superior ao saldo disponível.",
     };
+  }
+
+  if (
+    tipoAjuste === TIPO_AJUSTE.AUMENTAR &&
+    (tipoLocal === TIPO_LOCAL.TANKA || tipoLocal === TIPO_LOCAL.TANQUE) &&
+    selectedContainer &&
+    Number(selectedContainer.capacidade) > 0
+  ) {
+    const capacidade = roundVolume(Number(selectedContainer.capacidade));
+    const volumeAtual = roundVolume(
+      tipoLocal === TIPO_LOCAL.TANKA
+        ? Number(selectedContainer.volume_total_tanka ?? selectedContainer.volume) || 0
+        : Number(selectedContainer.volume) || 0
+    );
+    const deltaL =
+      volumeL != null && Number(volumeL) > 0
+        ? roundVolume(Number(volumeL))
+        : estoqueItem
+          ? quantidadeParaLitros(qtd, estoqueItem)
+          : roundVolume(qtd);
+    const volumeFinal = roundVolume(volumeAtual + deltaL);
+    if (volumeFinal > capacidade + 1e-6) {
+      const disponivel = roundVolume(Math.max(0, capacidade - volumeAtual));
+      const nomeContainer =
+        selectedContainer.tanka_codigo ||
+        selectedContainer.placa ||
+        selectedContainer.codigo ||
+        (tipoLocal === TIPO_LOCAL.TANKA ? "Tanka" : "Tanque");
+      const labelTipo = tipoLocal === TIPO_LOCAL.TANKA ? "da Tanka" : "do tanque";
+      return {
+        ok: false,
+        message: `O aumento excede a capacidade ${labelTipo} ${nomeContainer} (${capacidade.toLocaleString("pt-BR")} L). Volume atual: ${volumeAtual.toLocaleString("pt-BR")} L · Após ajuste: ${volumeFinal.toLocaleString("pt-BR")} L · Espaço disponível: ${disponivel.toLocaleString("pt-BR")} L.`,
+      };
+    }
   }
 
   return { ok: true, signed, novoSaldo: Math.max(0, novo) };
@@ -333,6 +536,7 @@ export async function persistAjusteManualSaldo({
   tankaId = null,
   tankaCodigo = null,
   saldoLocalAtual = null,
+  volumeL: volumeLParam = null,
 }) {
   if (!estoqueItem?.id) {
     throw new Error("Registro de estoque inválido.");
@@ -348,6 +552,9 @@ export async function persistAjusteManualSaldo({
         ? saldoLocalAtual
         : Number(estoqueItem.saldo_atual) || 0,
     vasilhameId,
+    tankaId,
+    tankaCodigo,
+    volumeL: volumeLParam,
   });
   if (!validation.ok) {
     throw new Error(validation.message);
@@ -355,7 +562,10 @@ export async function persistAjusteManualSaldo({
 
   let volumeL = null;
   if (tipoLocal === TIPO_LOCAL.TANQUE || tipoLocal === TIPO_LOCAL.TANKA) {
-    volumeL = quantidadeParaLitros(qtd, estoqueItem);
+    volumeL =
+      volumeLParam != null && Number(volumeLParam) > 0
+        ? roundVolume(Number(volumeLParam))
+        : quantidadeParaLitros(qtd, estoqueItem);
   }
 
   try {

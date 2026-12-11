@@ -29,6 +29,7 @@ export default function ComunicacaoRecebimentoDialog({
   produtos = [],
   transbordos = [],
   estoque = [],
+  vasilhames = [],
   destinosInformados = [],
   controleLotes = [],
 }) {
@@ -43,6 +44,7 @@ export default function ComunicacaoRecebimentoDialog({
             produtos,
             transbordos,
             estoque,
+            vasilhames,
             destinosInformados,
             controleLotes,
           })
@@ -53,6 +55,7 @@ export default function ComunicacaoRecebimentoDialog({
       produtos,
       transbordos,
       estoque,
+      vasilhames,
       destinosInformados,
       controleLotes,
     ]
@@ -81,6 +84,7 @@ export default function ComunicacaoRecebimentoDialog({
         produtos,
         transbordos,
         estoque,
+        vasilhames,
         destinosInformados,
         controleLotes,
       });

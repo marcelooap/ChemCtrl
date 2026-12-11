@@ -230,6 +230,24 @@ export function patchTransbordoWorkspaceSaida(saida) {
 }
 
 /**
+ * Atualiza um vasilhame no snapshot em memória sem invalidar o workspace.
+ * O save do formulário não pode disparar um refetch + heal de todo o pátio.
+ */
+export function patchTransbordoWorkspaceVasilhame(id, patch) {
+  if (id == null || !patch || typeof patch !== "object") return;
+  if (!cache.data?.vasilhames) return;
+  const idStr = String(id);
+  cache.data = {
+    ...cache.data,
+    vasilhames: cache.data.vasilhames.map((row) =>
+      String(row?.id) === idStr ? { ...row, ...patch } : row
+    ),
+  };
+  cache.expiresAt = Date.now() + CACHE_TTL_MS;
+  queryClientInstance.setQueryData(TRANSBORDO_WORKSPACE_QUERY_KEY, cache.data);
+}
+
+/**
  * Saídas patchadas localmente nos últimos `maxAgeMs` (default 60s).
  * Usado por Agendamentos para não sobrescrever o save com list atrasado.
  * @returns {Map<string, object>}

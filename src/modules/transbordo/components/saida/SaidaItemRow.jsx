@@ -71,6 +71,7 @@ import {
   buildVasilhameReservaChave,
   isVasilhameReservado,
 } from "@painel/lib/vasilhameReservas";
+import { getBloqueioVasilhame } from "@shared/lib/bloqueiosSaldo";
 import {
   buildMateriaPrimaEstoqueIdSet,
   isVasilhameDeMateriaPrima,
@@ -192,6 +193,7 @@ function SaidaItemRow({
   itens = [],
   entradas,
   vasilhames,
+  bloqueiosIndex = null,
   containersInd = [],
   stocksInd = [],
   movementsInd = [],
@@ -426,13 +428,25 @@ function SaidaItemRow({
   const vasilhamesDoProduto = produtoVasilhameSelecionado
     ? vasilhamesDisponiveis
         .filter((v) => v.id === item.vasilhame_id || mesmoProdutoVasilhame(v))
-        .map((v) => ({
-          ...v,
-          reservado: isVasilhameReservado(
-            reservas,
-            buildVasilhameReservaChave(ORIGEM_TRANSBORDO, v.id)
-          ),
-        }))
+        .map((v) => {
+          const bloq = getBloqueioVasilhame(bloqueiosIndex, v);
+          return {
+            ...v,
+            reservado: isVasilhameReservado(
+              reservas,
+              buildVasilhameReservaChave(ORIGEM_TRANSBORDO, v.id)
+            ),
+            bloqueado: Boolean(bloq),
+            ...(bloq
+              ? {
+                  disabled: true,
+                  disabledReason: bloq.motivoTexto
+                    ? `Tanque bloqueado — ${bloq.motivoTexto}`
+                    : "Este tanque está bloqueado e não pode ser selecionado para carregamento.",
+                }
+              : {}),
+          };
+        })
     : [];
 
   // ── Industrialização: vasilhames (containers) ──
@@ -472,15 +486,30 @@ function SaidaItemRow({
       reservas,
       buildVasilhameReservaChave(ORIGEM_TRANSBORDO, v.id)
     );
+    const bloq = getBloqueioVasilhame(bloqueiosIndex, v);
     const label = embalagemSaidaLabel(ORIGEM_TRANSBORDO, v, reservado);
+    const suffix = bloq
+      ? " · Bloqueado"
+      : saidaEmUso
+        ? ` · em uso na ${saidaEmUso}`
+        : "";
+    const disabledFlags = bloq
+      ? {
+          disabled: true,
+          disabledReason: bloq.motivoTexto
+            ? `Tanque bloqueado — ${bloq.motivoTexto}`
+            : "Este tanque está bloqueado e não pode ser selecionado para carregamento.",
+        }
+      : emUsoOptionFlags(saidaEmUso);
     return {
       source: ORIGEM_TRANSBORDO,
       id: `tb:${v.id}`,
       raw: v,
       reservado,
+      bloqueado: Boolean(bloq),
       produtoNome: v.produto_nome || "",
-      embalagemLabel: saidaEmUso ? `${label} · em uso na ${saidaEmUso}` : label,
-      ...emUsoOptionFlags(saidaEmUso),
+      embalagemLabel: `${label}${suffix}`,
+      ...disabledFlags,
     };
   };
   const toContainerIndOption = (c, saidaEmUso = null) => {
@@ -876,7 +905,7 @@ function SaidaItemRow({
   };
 
   const handleVasilhameChange = (_label, option) => {
-    if (!option) return;
+    if (!option || option.disabled || option.bloqueado) return;
     const volumeAtual = option.volume || 0;
     const pesoLiq = massaLiquidaFiscal(option, volumeAtual);
     const tara = roundMass(option.tara || 0);
@@ -1036,7 +1065,7 @@ function SaidaItemRow({
   };
 
   const handleVasilhameUnificadoChange = (_label, option) => {
-    if (!option) return;
+    if (!option || option.disabled || option.bloqueado) return;
     if (option.source === ORIGEM_TRANSBORDO) {
       const v = option.raw;
       const volumeAtual = v.volume || 0;

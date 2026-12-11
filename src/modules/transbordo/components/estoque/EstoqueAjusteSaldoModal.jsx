@@ -12,7 +12,15 @@ import { Textarea } from "@shared/components/ui/textarea";
 import { RadioGroup, RadioGroupItem } from "@shared/components/ui/radio-group";
 import NumberInputBr from "@transbordo/components/NumberInputBr";
 import { AlertCircle, ArrowDownCircle, ArrowUpCircle } from "lucide-react";
-import { formatQuantidade, formatVolume } from "@transbordo/lib/format";
+import {
+  formatQuantidade,
+  formatVolume,
+  parseDensidade,
+  roundMass,
+  roundVolume,
+} from "@transbordo/lib/format";
+import { isUnidadeVolumeEntrada } from "@transbordo/lib/estoqueSaldo";
+import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
 import {
   TIPO_AJUSTE,
   TIPO_LOCAL,
@@ -23,6 +31,7 @@ import {
   listTankasParaAjuste,
   saldoAtualDoLocal,
   unidadeDoEstoque,
+  quantidadeParaLitros,
   validateAjusteManualPayload,
   persistAjusteManualSaldo,
 } from "@transbordo/lib/estoqueAjusteManual";
@@ -51,12 +60,28 @@ export default function EstoqueAjusteSaldoModal({
   const [tipoLocal, setTipoLocal] = useState(TIPO_LOCAL.EMBALADO);
   const [tipoAjuste, setTipoAjuste] = useState(TIPO_AJUSTE.AUMENTAR);
   const [quantidade, setQuantidade] = useState("");
+  const [volumeAjuste, setVolumeAjuste] = useState("");
+  const [massaAjuste, setMassaAjuste] = useState("");
   const [justificativa, setJustificativa] = useState("");
   const [containerId, setContainerId] = useState("");
+  const [tankasMaster, setTankasMaster] = useState([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const tankasLoadedRef = useRef(false);
   const itemId = item?.id;
+
+  useEffect(() => {
+    if (!open || tankasLoadedRef.current) return;
+    tankasLoadedRef.current = true;
+    listTankas()
+      .then((rows) => {
+        setTankasMaster(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        tankasLoadedRef.current = false;
+      });
+  }, [open]);
 
   const tiposDisponiveis = useMemo(
     () => listTiposLocaisDisponiveis(locaisSaldo || {}),
@@ -71,8 +96,13 @@ export default function EstoqueAjusteSaldoModal({
 
   const tankas = useMemo(
     () =>
-      listTankasParaAjuste(item, { vasilhames, transbordos, ajustes }),
-    [item, vasilhames, transbordos, ajustes]
+      listTankasParaAjuste(item, {
+        vasilhames,
+        transbordos,
+        ajustes,
+        tankasMaster,
+      }),
+    [item, vasilhames, transbordos, ajustes, tankasMaster]
   );
 
   const containers =
@@ -88,6 +118,11 @@ export default function EstoqueAjusteSaldoModal({
   );
 
   const unidade = unidadeDoEstoque(item);
+  const isTanque = tipoLocal === TIPO_LOCAL.TANQUE;
+  const isUnidadeVolume = isUnidadeVolumeEntrada(unidade);
+  const densidadeAtiva = parseDensidade(
+    selectedContainer?.densidade || item?.densidade
+  );
 
   const saldoLocal = useMemo(() => {
     if (tipoLocal === TIPO_LOCAL.EMBALADO) {
@@ -99,11 +134,117 @@ export default function EstoqueAjusteSaldoModal({
     return saldoAtualDoLocal(locaisSaldo, tipoLocal);
   }, [tipoLocal, locaisSaldo, selectedContainer]);
 
-  const qtdNum = Number(quantidade) || 0;
+  const volumeAtualTanque = isTanque
+    ? roundVolume(Number(selectedContainer?.volume) || 0)
+    : 0;
+  const volNum = Number(volumeAjuste) || 0;
+  const massaNum = Number(massaAjuste) || 0;
+  const qtdNum = isTanque
+    ? isUnidadeVolume
+      ? volNum
+      : massaNum
+    : Number(quantidade) || 0;
+  const canDecrease = saldoLocal > 0.0005;
   const signed =
     tipoAjuste === TIPO_AJUSTE.AUMENTAR ? qtdNum : -qtdNum;
+  const signedVol =
+    tipoAjuste === TIPO_AJUSTE.AUMENTAR ? volNum : -volNum;
   const novoSaldo = Math.max(0, Math.round((saldoLocal + signed) * 1000) / 1000);
+  const novoVolumeTanque = Math.max(
+    0,
+    Math.round((volumeAtualTanque + signedVol) * 1000) / 1000
+  );
   const isEntrada = tipoAjuste === TIPO_AJUSTE.AUMENTAR;
+
+  const handleVolumeAjusteChange = (val) => {
+    if (val === "") {
+      setVolumeAjuste("");
+      setMassaAjuste("");
+      return;
+    }
+    setVolumeAjuste(val);
+    const v = Number(val);
+    if (Number.isFinite(v) && v >= 0) {
+      const m = densidadeAtiva > 0 ? roundMass(v * densidadeAtiva) : roundMass(v);
+      setMassaAjuste(m);
+    }
+  };
+
+  useEffect(() => {
+    if (!canDecrease && tipoAjuste === TIPO_AJUSTE.DIMINUIR) {
+      setTipoAjuste(TIPO_AJUSTE.AUMENTAR);
+    }
+  }, [canDecrease, tipoAjuste]);
+
+  const liveBlockReason = useMemo(() => {
+    if (
+      (tipoLocal === TIPO_LOCAL.TANKA || tipoLocal === TIPO_LOCAL.TANQUE) &&
+      containers.length === 0
+    ) {
+      return `Nenhum ${tipoLocal === TIPO_LOCAL.TANKA ? "Tanka" : "tanque"} vinculado com saldo disponível para este estoque.`;
+    }
+    if (
+      (tipoLocal === TIPO_LOCAL.TANKA || tipoLocal === TIPO_LOCAL.TANQUE) &&
+      !selectedContainer
+    ) {
+      return tipoLocal === TIPO_LOCAL.TANKA
+        ? "Selecione a Tanka que receberá o ajuste."
+        : "Selecione o tanque que receberá o ajuste.";
+    }
+    if (tipoAjuste === TIPO_AJUSTE.DIMINUIR && !canDecrease) {
+      return `Não é possível diminuir o saldo em ${labelTipoLocal(tipoLocal)} porque o saldo atual está zerado.`;
+    }
+    if (qtdNum > 0 || (isTanque && volNum > 0)) {
+      if (tipoAjuste === TIPO_AJUSTE.DIMINUIR && qtdNum > saldoLocal + 0.0005) {
+        return `A redução (${formatQuantidade(qtdNum)} ${unidade}) é superior ao saldo disponível (${formatQuantidade(saldoLocal)} ${unidade}).`;
+      }
+      if (
+        isTanque &&
+        tipoAjuste === TIPO_AJUSTE.DIMINUIR &&
+        volNum > volumeAtualTanque + 0.0005
+      ) {
+        return `A redução de volume (${formatVolume(volNum)} L) é superior ao volume atual do tanque (${formatVolume(volumeAtualTanque)} L).`;
+      }
+      if (
+        tipoAjuste === TIPO_AJUSTE.AUMENTAR &&
+        (tipoLocal === TIPO_LOCAL.TANKA || tipoLocal === TIPO_LOCAL.TANQUE) &&
+        selectedContainer &&
+        Number(selectedContainer.capacidade) > 0
+      ) {
+        const capacidade = Number(selectedContainer.capacidade);
+        const volumeAtual =
+          tipoLocal === TIPO_LOCAL.TANKA
+            ? Number(selectedContainer.volume_total_tanka ?? selectedContainer.volume) || 0
+            : Number(selectedContainer.volume) || 0;
+        const deltaL = isTanque ? volNum : quantidadeParaLitros(qtdNum, item);
+        const volumeFinal = Math.round((volumeAtual + deltaL) * 1000) / 1000;
+        if (volumeFinal > capacidade + 1e-6) {
+          const disponivel = Math.max(0, Math.round((capacidade - volumeAtual) * 1000) / 1000);
+          const nomeContainer =
+            selectedContainer.tanka_codigo ||
+            selectedContainer.placa ||
+            selectedContainer.codigo ||
+            (tipoLocal === TIPO_LOCAL.TANKA ? "Tanka" : "Tanque");
+          const labelTipo = tipoLocal === TIPO_LOCAL.TANKA ? "da Tanka" : "do tanque";
+          return `O aumento excede a capacidade ${labelTipo} ${nomeContainer} (${formatVolume(capacidade)} L). Volume atual: ${formatVolume(volumeAtual)} L · Após ajuste: ${formatVolume(volumeFinal)} L · Espaço disponível: ${formatVolume(disponivel)} L.`;
+        }
+      }
+    }
+    return "";
+  }, [
+    tipoLocal,
+    containers.length,
+    selectedContainer,
+    tipoAjuste,
+    canDecrease,
+    qtdNum,
+    isTanque,
+    volNum,
+    volumeAtualTanque,
+    saldoLocal,
+    unidade,
+    item,
+  ]);
 
   useEffect(() => {
     if (!open || !item) return;
@@ -112,6 +253,8 @@ export default function EstoqueAjusteSaldoModal({
     setTipoLocal(initialTipo);
     setTipoAjuste(TIPO_AJUSTE.AUMENTAR);
     setQuantidade("");
+    setVolumeAjuste("");
+    setMassaAjuste("");
     setJustificativa("");
     setContainerId("");
     setError("");
@@ -127,7 +270,12 @@ export default function EstoqueAjusteSaldoModal({
     }
     const list =
       tipoLocal === TIPO_LOCAL.TANKA
-        ? listTankasParaAjuste(item, { vasilhames, transbordos, ajustes })
+        ? listTankasParaAjuste(item, {
+            vasilhames,
+            transbordos,
+            ajustes,
+            tankasMaster,
+          })
         : listTanquesParaAjuste(item, { vasilhames, transbordos });
     if (list.length === 1) {
       setContainerId(String(list[0].id));
@@ -137,7 +285,7 @@ export default function EstoqueAjusteSaldoModal({
     ) {
       setContainerId("");
     }
-  }, [tipoLocal, open, itemId, vasilhames, transbordos, ajustes]);
+  }, [tipoLocal, open, itemId, vasilhames, transbordos, ajustes, tankasMaster]);
 
   const produtoLabel =
     item?.produto_codigo && item?.produto_nome
@@ -149,14 +297,26 @@ export default function EstoqueAjusteSaldoModal({
     e.stopPropagation();
     if (savingRef.current) return;
 
+    const resolvedVasilhameId =
+      tipoLocal === TIPO_LOCAL.TANQUE
+        ? containerId || null
+        : tipoLocal === TIPO_LOCAL.TANKA
+          ? selectedContainer?.vasilhame_id || null
+          : null;
+
     const validation = validateAjusteManualPayload({
       tipoLocal,
       tipoAjuste,
       quantidade: qtdNum,
       justificativa,
       saldoLocalAtual: saldoLocal,
-      vasilhameId: containerId,
+      vasilhameId: resolvedVasilhameId,
+      tankaId: selectedContainer?.tanka_id || null,
+      tankaCodigo:
+        selectedContainer?.tanka_codigo || selectedContainer?.placa || null,
       selectedContainer,
+      estoqueItem: item,
+      volumeL: isTanque ? volNum : null,
     });
     if (!validation.ok) {
       setError(validation.message);
@@ -173,11 +333,12 @@ export default function EstoqueAjusteSaldoModal({
         tipoAjuste,
         quantidade: qtdNum,
         justificativa,
-        vasilhameId: containerId || null,
+        vasilhameId: resolvedVasilhameId,
         tankaId: selectedContainer?.tanka_id || null,
         tankaCodigo:
           selectedContainer?.tanka_codigo || selectedContainer?.placa || null,
         saldoLocalAtual: saldoLocal,
+        volumeL: isTanque ? volNum : null,
       });
       await onSuccess?.(result);
     } catch (err) {
@@ -281,9 +442,11 @@ export default function EstoqueAjusteSaldoModal({
                                 {[
                                   c.barril ? `Barril ${c.barril}` : null,
                                   c.tipo,
-                                  c.capacidade
-                                    ? `Cap. ${formatVolume(c.capacidade)} L`
-                                    : null,
+                                  tipoLocal === TIPO_LOCAL.TANQUE
+                                    ? `Vol. ${formatVolume(c.volume)} L`
+                                    : c.capacidade
+                                      ? `Cap. ${formatVolume(c.capacidade)} L`
+                                      : null,
                                 ]
                                   .filter(Boolean)
                                   .join(" · ")}
@@ -328,41 +491,97 @@ export default function EstoqueAjusteSaldoModal({
                   </span>
                 </label>
                 <label
-                  className={`flex items-center gap-2 rounded-lg border px-3 py-2.5 cursor-pointer ${
-                    !isEntrada
-                      ? "border-red-400 bg-red-50"
-                      : "border-border bg-card"
+                  className={`flex items-center gap-2 rounded-lg border px-3 py-2.5 ${
+                    !canDecrease
+                      ? "border-border bg-muted/50 opacity-60 cursor-not-allowed"
+                      : !isEntrada
+                        ? "border-red-400 bg-red-50 cursor-pointer"
+                        : "border-border bg-card cursor-pointer"
                   }`}
                 >
-                  <RadioGroupItem value={TIPO_AJUSTE.DIMINUIR} id="ajuste-down" />
+                  <RadioGroupItem
+                    value={TIPO_AJUSTE.DIMINUIR}
+                    id="ajuste-down"
+                    disabled={saving || !canDecrease}
+                  />
                   <ArrowDownCircle className="w-4 h-4 text-red-600" />
                   <span className="text-sm font-medium">
                     {labelTipoAjuste(TIPO_AJUSTE.DIMINUIR)}
                   </span>
                 </label>
               </RadioGroup>
+              {!canDecrease && (
+                <p className="text-xs text-muted-foreground">
+                  Saldo atual zerado em {labelTipoLocal(tipoLocal)} — apenas aumento de saldo está disponível.
+                </p>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Saldo atual ({labelTipoLocal(tipoLocal)})</Label>
-                <div className="h-10 flex items-center px-3 rounded-md border border-border bg-muted/40 text-sm font-semibold tabular-nums">
-                  {formatQuantidade(saldoLocal)} {unidade}
+            {isTanque ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label>Volume atual (Tanque)</Label>
+                    <div className="h-10 flex items-center px-3 rounded-md border border-border bg-muted/40 text-sm font-semibold tabular-nums">
+                      {formatVolume(volumeAtualTanque)} L
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Saldo atual (Tanque)</Label>
+                    <div className="h-10 flex items-center px-3 rounded-md border border-border bg-muted/40 text-sm font-semibold tabular-nums">
+                      {formatQuantidade(saldoLocal)} {unidade}
+                    </div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label>Volume a ajustar (L) *</Label>
+                    <NumberInputBr
+                      decimals={3}
+                      min={0}
+                      value={volumeAjuste}
+                      onChange={handleVolumeAjusteChange}
+                      placeholder="0"
+                      disabled={saving}
+                      className="bg-card"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Massa a ajustar (kg) *</Label>
+                    <NumberInputBr
+                      decimals={3}
+                      min={0}
+                      value={massaAjuste}
+                      onChange={(v) => setMassaAjuste(v === "" ? "" : v)}
+                      placeholder="0"
+                      disabled={saving}
+                      className="bg-card"
+                    />
+                  </div>
                 </div>
               </div>
-              <div className="space-y-1.5">
-                <Label>Quantidade a ajustar *</Label>
-                <NumberInputBr
-                  decimals={3}
-                  min={0}
-                  value={quantidade}
-                  onChange={(v) => setQuantidade(v === "" ? "" : v)}
-                  placeholder="0"
-                  disabled={saving}
-                  className="bg-card"
-                />
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>Saldo atual ({labelTipoLocal(tipoLocal)})</Label>
+                  <div className="h-10 flex items-center px-3 rounded-md border border-border bg-muted/40 text-sm font-semibold tabular-nums">
+                    {formatQuantidade(saldoLocal)} {unidade}
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Quantidade a ajustar *</Label>
+                  <NumberInputBr
+                    decimals={3}
+                    min={0}
+                    value={quantidade}
+                    onChange={(v) => setQuantidade(v === "" ? "" : v)}
+                    placeholder="0"
+                    disabled={saving}
+                    className="bg-card"
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
             <div
               className={`rounded-lg border px-3 py-3 ${
@@ -378,8 +597,13 @@ export default function EstoqueAjusteSaldoModal({
                 <div>
                   <p className="text-[11px] text-muted-foreground">Anterior</p>
                   <p className="text-sm font-semibold tabular-nums">
-                    {formatQuantidade(saldoLocal)}
+                    {formatQuantidade(saldoLocal)} {unidade}
                   </p>
+                  {isTanque && !isUnidadeVolume && (
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {formatVolume(volumeAtualTanque)} L
+                    </p>
+                  )}
                 </div>
                 <div>
                   <p className="text-[11px] text-muted-foreground">Ajuste</p>
@@ -389,14 +613,29 @@ export default function EstoqueAjusteSaldoModal({
                     }`}
                   >
                     {isEntrada ? "+" : "−"}
-                    {formatQuantidade(qtdNum)}
+                    {formatQuantidade(qtdNum)} {unidade}
                   </p>
+                  {isTanque && !isUnidadeVolume && (
+                    <p
+                      className={`text-xs tabular-nums ${
+                        isEntrada ? "text-emerald-700" : "text-red-700"
+                      }`}
+                    >
+                      {isEntrada ? "+" : "−"}
+                      {formatVolume(volNum)} L
+                    </p>
+                  )}
                 </div>
                 <div>
                   <p className="text-[11px] text-muted-foreground">Novo saldo</p>
                   <p className="text-sm font-semibold tabular-nums">
                     {formatQuantidade(novoSaldo)} {unidade}
                   </p>
+                  {isTanque && !isUnidadeVolume && (
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {formatVolume(novoVolumeTanque)} L
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -413,6 +652,13 @@ export default function EstoqueAjusteSaldoModal({
               />
             </div>
 
+            {liveBlockReason && (
+              <div className="flex items-start gap-2 px-3.5 py-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-sm">
+                <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5 text-amber-600" />
+                <span>{liveBlockReason}</span>
+              </div>
+            )}
+
             <DialogFooter className="gap-2 sm:gap-0">
               <Button
                 type="button"
@@ -422,7 +668,7 @@ export default function EstoqueAjusteSaldoModal({
               >
                 Cancelar
               </Button>
-              <Button type="submit" disabled={saving}>
+              <Button type="submit" disabled={saving || Boolean(liveBlockReason)}>
                 {saving ? "Salvando…" : "Confirmar ajuste"}
               </Button>
             </DialogFooter>

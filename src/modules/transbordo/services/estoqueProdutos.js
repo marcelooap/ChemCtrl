@@ -367,7 +367,7 @@ async function vasilhamesById(ids) {
     const slice = unique.slice(i, i + 200);
     const { data, error } = await chemflowSupabase
       .from('01_vasilhames')
-      .select('id, placa, barril, volume, tara, lacres, eslinga, gps, menor_teste, fracionado, peso_bruto')
+      .select('id, placa, barril, volume, tara, peso_liquido, lacres, eslinga, gps, menor_teste, fracionado, peso_bruto')
       .in('id', slice);
     throwIfError(error, 'vasilhames');
     for (const row of data || []) map.set(row.id, row);
@@ -398,7 +398,17 @@ export function hydrateEstoqueTankFields(items, tanksById) {
     const tank = item?.vasilhame_id ? tanksById.get(item.vasilhame_id) : null;
     const lote = item?.lotes?.[0];
     if (!tank || !lote) return item;
-    return { ...item, lotes: [{ ...lote, ...tankFieldsFor(tank) }, ...item.lotes.slice(1)] };
+    return {
+      ...item,
+      lotes: [
+        {
+          ...lote,
+          ...tankFieldsFor(tank),
+          peso_liquido: lote.peso_liquido ?? tank.peso_liquido ?? null,
+        },
+        ...item.lotes.slice(1),
+      ],
+    };
   });
 }
 
@@ -418,11 +428,11 @@ function loteFromRow(row, tank) {
     data_validade: row.validade_indeterminada ? null : row.data_validade,
     validade_indeterminada: Boolean(row.validade_indeterminada),
     preco_unitario: row.preco_unitario,
-    tipo_recebimento: tipoRec,
+    tipo_recebimento: tipoRec ? tipoRec.toLowerCase() : null,
     tipo_embalagem: row.tipo_embalagem,
     embalado: tipoRec === 'EMBALADO',
     capacidade_embalagem: row.capacidade_embalagem ?? null,
-    peso_liquido: row.capacidade_embalagem ?? null,
+    peso_liquido: row.capacidade_embalagem ?? tank?.peso_liquido ?? null,
     quantidade_embalagens: row.quantidade_embalagens,
     local_armazenagem: row.local_armazenagem || null,
     qtd_paletes: row.qtd_paletes,
@@ -522,7 +532,7 @@ function toEstoque(row, tanks) {
     quantidade_embalagens: row.quantidade_embalagens,
     local_armazenagem: row.local_armazenagem || null,
     qtd_paletes: row.qtd_paletes,
-    tipo_recebimento: tipoRec,
+    tipo_recebimento: tipoRec ? tipoRec.toLowerCase() : null,
     tipo_embalagem: row.tipo_embalagem,
     vasilhame_id: row.vasilhame_id,
     status_wms: row.status_wms,
@@ -600,6 +610,7 @@ function toEntrada(lines, tanks) {
     saldo_baixado: sum('saldo_baixado') || sum('expedido'),
     expedido: sum('saldo_baixado') || sum('expedido'),
     embalado: tipoRecebimentoCanon(first.tipo_recebimento) === 'EMBALADO',
+    tipo_embalagem: first.tipo_embalagem || null,
     capacidade_embalagem: first.capacidade_embalagem ?? null,
     peso_liquido: first.capacidade_embalagem ?? null,
     quantidade_embalagens: first.quantidade_embalagens,
@@ -1104,6 +1115,8 @@ export function createEstoqueEntity() {
       }
       if (!Object.prototype.hasOwnProperty.call(patch, 'tipo_embalagem') && Object.prototype.hasOwnProperty.call(payload, 'packaging_type')) {
         patch.tipo_embalagem = nullIfEmpty(payload.packaging_type);
+      } else if (Object.prototype.hasOwnProperty.call(patch, 'tipo_embalagem')) {
+        patch.tipo_embalagem = nullIfEmpty(patch.tipo_embalagem);
       }
       if (!Object.prototype.hasOwnProperty.call(patch, 'quantidade_embalagens') && Object.prototype.hasOwnProperty.call(payload, 'packaging_quantity')) {
         patch.quantidade_embalagens = payload.packaging_quantity;

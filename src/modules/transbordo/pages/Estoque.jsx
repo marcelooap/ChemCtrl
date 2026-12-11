@@ -22,6 +22,12 @@ import ConciliacaoEstoqueSection from "@transbordo/components/estoque/Conciliaca
 import LotBlockedIndicator from "@shared/components/estoque/LotBlockedIndicator";
 import BloquearLoteModal from "@shared/components/estoque/BloquearLoteModal";
 import DesbloquearLoteModal from "@shared/components/estoque/DesbloquearLoteModal";
+import {
+  listBloqueiosAtivos,
+  peekBloqueiosAtivos,
+  indexBloqueiosAtivos,
+  getResumoBloqueioEstoque,
+} from "@shared/lib/bloqueiosSaldo";
 import { useInternalAuth as useAuth } from "@/lib/InternalAuthContext";
 import { useDebouncedValue } from "@shared/hooks/useDebouncedValue";
 import { isAdminUser } from "@industrializacao/lib/permissions";
@@ -135,6 +141,7 @@ export default function Estoque() {
   const [saidas, setSaidas] = useState([]);
   const [vasilhames, setVasilhames] = useState([]);
   const [ajustesManuais, setAjustesManuais] = useState([]);
+  const [bloqueiosAtivos, setBloqueiosAtivos] = useState(() => peekBloqueiosAtivos() || []);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [clienteFilter, setClienteFilter] = useState("");
@@ -227,6 +234,7 @@ export default function Estoque() {
       ajustesOverride
         ? Promise.resolve(ajustesOverride)
         : listAllAjustesManuais().catch(() => []),
+      listBloqueiosAtivos({ force: silent }).catch(() => []),
     ]);
 
     // Stale-while-revalidate: cede o frame (rota pinta) e só então calcula.
@@ -246,9 +254,10 @@ export default function Estoque() {
     }
 
     try {
-      const [workspace, cliens, ajustesRows] = await request;
+      const [workspace, cliens, ajustesRows, bloqueiosRows] = await request;
       if (!isCurrent()) return;
       setAjustesManuais(ajustesRows || []);
+      setBloqueiosAtivos(bloqueiosRows || []);
 
       // Mesmo objeto do peek (revalidate reaproveitou in-flight): não recalcula.
       const sameSnapshot = Boolean(cached && workspace === cached);
@@ -281,6 +290,17 @@ export default function Estoque() {
     } finally {
       if (!silent && isCurrent()) setLoading(false);
     }
+  };
+
+  const bloqueiosIndex = useMemo(
+    () => indexBloqueiosAtivos(bloqueiosAtivos),
+    [bloqueiosAtivos]
+  );
+
+  const reloadBloqueios = () => {
+    listBloqueiosAtivos({ force: true })
+      .then((rows) => setBloqueiosAtivos(rows || []))
+      .catch(() => {});
   };
 
   useEffect(() => {
@@ -474,6 +494,7 @@ export default function Estoque() {
                   data_fabricacao: data.data_fabricacao,
                   data_validade: data.data_validade,
                   preco_unitario: preco,
+                  tipo_embalagem: data.tipo_embalagem,
                   peso_liquido: data.peso_liquido,
                   quantidade_embalagens: data.quantidade_embalagens,
                 }
@@ -494,6 +515,7 @@ export default function Estoque() {
               data_validade: data.data_validade,
               preco_unitario: preco,
               embalado: item.embalado || false,
+              tipo_embalagem: data.tipo_embalagem,
               peso_liquido: data.peso_liquido,
               quantidade_embalagens: data.quantidade_embalagens,
             },
@@ -527,6 +549,7 @@ export default function Estoque() {
       custo_total: saldo_final * preco,
       saldo_final,
       saldo_atual: saldo_final,
+      tipo_embalagem: item.embalado ? data.tipo_embalagem || null : null,
       peso_liquido: item.embalado ? data.peso_liquido : null,
       quantidade_embalagens: item.embalado ? data.quantidade_embalagens : null,
       lotes,
@@ -725,6 +748,9 @@ export default function Estoque() {
                       : valorNaUnidadeEntrada(e, Number(e.saldo_atual) || 0);
                   const saldoZerado = saldoAtualEntrada <= 0;
                   const unidadeEntrada = getEstoqueUnidadeEntrada(e);
+                  const resumoBloq = getResumoBloqueioEstoque(bloqueiosIndex, e);
+                  const isBloqueadoItem = Boolean(e.bloqueado || resumoBloq.hasAny);
+                  const canAddMoreBlock = !resumoBloq.hasTotalBlock;
                   return (
                   <tr key={e.id}
                     className={`border-b border-border last:border-0 hover:bg-muted/40 transition-colors ${
@@ -746,7 +772,15 @@ export default function Estoque() {
                     <td className="px-5 py-3 text-muted-foreground">
                       <span className="inline-flex items-center gap-1.5">
                         {e.lote || "-"}
-                        {e.bloqueado ? <LotBlockedIndicator /> : null}
+                        {isBloqueadoItem ? (
+                          <LotBlockedIndicator
+                            title={
+                              e.bloqueio_motivo
+                                ? `Bloqueado: ${e.bloqueio_motivo}`
+                                : undefined
+                            }
+                          />
+                        ) : null}
                       </span>
                     </td>
                     {/* Saldo Inicial */}
@@ -759,32 +793,56 @@ export default function Estoque() {
                     </td>
                     {/* Saldo Embalado (pátio) */}
                     <td className="px-5 py-3 text-center align-middle">
-                      <div className="flex items-center justify-center">
+                      <div className="flex flex-col items-center justify-center">
                         <SaldoBadge tone={saldoEmbaladoEntrada > 0 ? "blue" : "muted"}>
                           {saldoEmbaladoEntrada > 0
                             ? formatValorNaUnidadeEntrada(e, saldoEmbaladoEntrada)
                             : "—"}
                         </SaldoBadge>
+                        {resumoBloq.embalado > 0 ? (
+                          <span
+                            className="text-[11px] font-medium text-red-600 dark:text-red-400 leading-tight mt-0.5 tabular-nums whitespace-nowrap"
+                            title="Quantidade bloqueada em embalado"
+                          >
+                            Bloq: {formatValorNaUnidadeEntrada(e, resumoBloq.embalado)}
+                          </span>
+                        ) : null}
                       </div>
                     </td>
                     {/* Saldo Tanque (vasilhames) */}
                     <td className="px-5 py-3 text-center align-middle">
-                      <div className="flex items-center justify-center">
+                      <div className="flex flex-col items-center justify-center">
                         <SaldoBadge tone={saldoTanqueEntrada > 0 ? "blue" : "muted"}>
                           {saldoTanqueEntrada > 0
                             ? formatValorNaUnidadeEntrada(e, saldoTanqueEntrada)
                             : "—"}
                         </SaldoBadge>
+                        {resumoBloq.tanque > 0 ? (
+                          <span
+                            className="text-[11px] font-medium text-red-600 dark:text-red-400 leading-tight mt-0.5 tabular-nums whitespace-nowrap"
+                            title="Quantidade bloqueada em tanque"
+                          >
+                            Bloq: {formatValorNaUnidadeEntrada(e, resumoBloq.tanque)}
+                          </span>
+                        ) : null}
                       </div>
                     </td>
                     {/* Saldo Tanka (isotanques) */}
                     <td className="px-5 py-3 text-center align-middle">
-                      <div className="flex items-center justify-center">
+                      <div className="flex flex-col items-center justify-center">
                         <SaldoBadge tone={saldoTankaEntrada > 0 ? "blue" : "muted"}>
                           {saldoTankaEntrada > 0
                             ? formatValorNaUnidadeEntrada(e, saldoTankaEntrada)
                             : "—"}
                         </SaldoBadge>
+                        {resumoBloq.tanka > 0 ? (
+                          <span
+                            className="text-[11px] font-medium text-red-600 dark:text-red-400 leading-tight mt-0.5 tabular-nums whitespace-nowrap"
+                            title="Quantidade bloqueada em tanka"
+                          >
+                            Bloq: {formatValorNaUnidadeEntrada(e, resumoBloq.tanka)}
+                          </span>
+                        ) : null}
                       </div>
                     </td>
                     {/* Saldo Atual */}
@@ -835,22 +893,21 @@ export default function Estoque() {
                             <Scale />
                           </RowActionButton>
                         )}
-                        {isAdmin && (
-                          e.bloqueado ? (
-                            <RowActionButton
-                              onClick={() => setUnblockTarget(e)}
-                              title="Desbloquear lote"
-                            >
-                              <Unlock className="text-emerald-600" />
-                            </RowActionButton>
-                          ) : (
-                            <RowActionButton
-                              onClick={() => setBlockTarget(e)}
-                              title="Bloquear lote"
-                            >
-                              <Lock />
-                            </RowActionButton>
-                          )
+                        {isAdmin && isBloqueadoItem && (
+                          <RowActionButton
+                            onClick={() => setUnblockTarget(e)}
+                            title="Desbloquear saldo / lote"
+                          >
+                            <Unlock className="text-emerald-600" />
+                          </RowActionButton>
+                        )}
+                        {isAdmin && canAddMoreBlock && (
+                          <RowActionButton
+                            onClick={() => setBlockTarget(e)}
+                            title={isBloqueadoItem ? "Bloquear mais saldo deste lote" : "Bloquear lote"}
+                          >
+                            <Lock />
+                          </RowActionButton>
                         )}
                         <RowActionButton tone="danger" onClick={() => setDeleteId(e.id)} title="Excluir">
                           <Trash2 />
@@ -926,6 +983,13 @@ export default function Estoque() {
             blockTarget.saldo_final ?? blockTarget.saldo_atual
           ) + ` ${getEstoqueUnidadeEntrada(blockTarget)}`,
         } : null}
+        saldosContext={blockTarget ? {
+          locaisSaldo: locaisMap.get(blockTarget.id) || {},
+          vasilhames,
+          transbordos,
+          ajustes: ajustesManuais,
+          bloqueiosIndex,
+        } : null}
         onSuccess={(result) => {
           const id = blockTarget?.id;
           if (id) {
@@ -942,7 +1006,8 @@ export default function Estoque() {
             );
             patchTransbordoWorkspaceEstoque(id, patch);
           }
-          toast({ title: "Lote bloqueado com sucesso" });
+          reloadBloqueios();
+          toast({ title: "Saldo bloqueado com sucesso" });
         }}
       />
       <DesbloquearLoteModal
@@ -954,22 +1019,29 @@ export default function Estoque() {
           produto: unblockTarget.produto_nome,
           lote: unblockTarget.lote,
         } : null}
-        onSuccess={() => {
+        bloqueiosAtivos={
+          unblockTarget
+            ? getResumoBloqueioEstoque(bloqueiosIndex, unblockTarget).items
+            : []
+        }
+        onSuccess={(result) => {
           const id = unblockTarget?.id;
+          const aindaBloqueado = Boolean(result?.bloqueado);
           if (id) {
             const patch = {
-              bloqueado: false,
-              bloqueio_motivo: null,
-              bloqueado_em: null,
-              bloqueado_por_id: null,
-              bloqueado_por_nome: null,
+              bloqueado: aindaBloqueado,
+              bloqueio_motivo: aindaBloqueado ? (result?.motivo || null) : null,
+              bloqueado_em: aindaBloqueado ? (result?.bloqueado_em || null) : null,
+              bloqueado_por_id: aindaBloqueado ? (result?.usuario_id || null) : null,
+              bloqueado_por_nome: aindaBloqueado ? (result?.usuario_nome || null) : null,
             };
             setEstoque((prev) =>
               (prev || []).map((row) => (row.id === id ? { ...row, ...patch } : row))
             );
             patchTransbordoWorkspaceEstoque(id, patch);
           }
-          toast({ title: "Lote desbloqueado com sucesso" });
+          reloadBloqueios();
+          toast({ title: "Desbloqueio realizado com sucesso" });
         }}
       />
 

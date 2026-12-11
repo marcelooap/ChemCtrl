@@ -1,7 +1,7 @@
 import { entities } from '@transbordo/services/entities';
 import { invalidateTransbordoWorkspaceCache } from '@transbordo/services/transbordoWorkspace';
 import { syncEstoqueSaldos, isUnidadeMassaEntrada } from '@transbordo/lib/estoqueSaldo';
-import { assertLotesDisponiveis } from '@industrializacao/lib/lotBlockRpc';
+import { assertLotesDisponiveis, assertOrigensNaoBloqueadas } from '@industrializacao/lib/lotBlockRpc';
 import {
   roundVolume,
   roundMass,
@@ -605,6 +605,7 @@ export async function persistTransbordo({
           }
         }
         await assertLotesDisponiveis(epIds);
+        await assertOrigensNaoBloqueadas(origensPayload);
       }
 
       const loteSaldoCheck = validateTankaOrigensLoteSaldo({

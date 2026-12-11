@@ -25,6 +25,13 @@ import {
   updateTanka,
 } from "@transbordo/lib/cadastroTankaCentral";
 import { listAllAjustesManuais } from "@transbordo/lib/estoqueAjusteManual";
+import {
+  listBloqueiosAtivos,
+  peekBloqueiosAtivos,
+  indexBloqueiosAtivos,
+  getBloqueioTanka,
+  BLOQUEIOS_CHANGED_EVENT,
+} from "@shared/lib/bloqueiosSaldo";
 
 const PRODUCT_COLORS = [
   "#90EE90", "#87CEEB", "#DDA0DD", "#F0E68C", "#FFB6C1",
@@ -67,6 +74,29 @@ export default function Tankagem() {
   const [obsTank, setObsTank] = useState(null);
   const [obsOpen, setObsOpen] = useState(false);
   const [obsSaving, setObsSaving] = useState(false);
+  const [bloqueiosAtivos, setBloqueiosAtivos] = useState(() => peekBloqueiosAtivos() || []);
+  const bloqueiosIndex = useMemo(
+    () => indexBloqueiosAtivos(bloqueiosAtivos),
+    [bloqueiosAtivos]
+  );
+
+  useEffect(() => {
+    let active = true;
+    const refresh = (force = false) => {
+      listBloqueiosAtivos({ force })
+        .then((rows) => {
+          if (active) setBloqueiosAtivos(rows || []);
+        })
+        .catch(() => {});
+    };
+    refresh(false);
+    const onChanged = () => refresh(true);
+    window.addEventListener(BLOQUEIOS_CHANGED_EVENT, onChanged);
+    return () => {
+      active = false;
+      window.removeEventListener(BLOQUEIOS_CHANGED_EVENT, onChanged);
+    };
+  }, []);
 
   const estoqueFilterId = location.state?.estoqueId || null;
   const estoqueFilterCodigo = location.state?.estoqueCodigo || null;
@@ -387,28 +417,37 @@ export default function Tankagem() {
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-6">
-                {tanks.map((tank) => (
-                  <TankSilo
-                    key={tank.id}
-                    tanka={tank.tanka || tank.codigo_itku}
-                    capacidade={
-                      Number(tank.isotanque?.capacidade) ||
-                      Number(tank.capacidade) ||
-                      0
-                    }
-                    volume={tank.volumeAtual}
-                    produto={tank.produto}
-                    fillColor={
-                      tank.produto ? productColorMap[tank.produto] : null
-                    }
-                    observacao={tank.observacao}
-                    onView={() => handleView(tank)}
-                    onEdit={() => {
-                      setObsTank(tank);
-                      setObsOpen(true);
-                    }}
-                  />
-                ))}
+                {tanks.map((tank) => {
+                  const bloqTanka = getBloqueioTanka(bloqueiosIndex, {
+                    tankaId: tank.id || tank.isotanque?.id || null,
+                    tankaCodigo: tank.tanka || tank.isotanque?.nome || "",
+                    codigoItku: tank.codigo_itku || tank.isotanque?.codigo_itku || "",
+                  });
+                  return (
+                    <TankSilo
+                      key={tank.id}
+                      tanka={tank.tanka || tank.codigo_itku}
+                      capacidade={
+                        Number(tank.isotanque?.capacidade) ||
+                        Number(tank.capacidade) ||
+                        0
+                      }
+                      volume={tank.volumeAtual}
+                      produto={tank.produto}
+                      fillColor={
+                        tank.produto ? productColorMap[tank.produto] : null
+                      }
+                      observacao={tank.observacao}
+                      bloqueadoVolume={bloqTanka.totalVolumeL}
+                      bloqueioMotivo={bloqTanka.motivoTexto}
+                      onView={() => handleView(tank)}
+                      onEdit={() => {
+                        setObsTank(tank);
+                        setObsOpen(true);
+                      }}
+                    />
+                  );
+                })}
               </div>
             </div>
           );

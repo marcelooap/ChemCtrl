@@ -43,11 +43,99 @@ function resolvePesoBrutoVasilhame(lote, pesoLiquido) {
   return roundMass(tara + liquido);
 }
 
-function buildTanquesRecebimento(lotes) {
-  const vasilhames = (lotes || []).filter(
-    (l) => resolveTipoRecebimento(l) === "vasilhame"
+function vasilhamePertenceEntradaRecebimento(vasilhame, entrada, entradaId) {
+  if (!vasilhame) return false;
+  const code = String(entradaId || entrada?.id_entrada || "").trim().toUpperCase();
+  if (code && /^E\d+$/i.test(code)) {
+    const vCode = String(vasilhame.codigo || "").trim().toUpperCase();
+    const vOp = String(vasilhame.numero_op || "").trim().toUpperCase();
+    if (vCode === code || vOp === code) return true;
+  }
+  const entradaUuid = entrada?.id ? String(entrada.id) : "";
+  return (vasilhame.composicao || []).some((item) => {
+    if (entradaUuid && item?.entrada_id && String(item.entrada_id) === entradaUuid) {
+      return true;
+    }
+    if (
+      code &&
+      /^E\d+$/i.test(code) &&
+      item?.entrada_codigo &&
+      String(item.entrada_codigo).trim().toUpperCase() === code
+    ) {
+      return true;
+    }
+    return false;
+  });
+}
+
+function mergeLoteWithTank(lote, tank) {
+  if (!tank) return lote;
+  return {
+    ...lote,
+    placa: lote.placa || tank.placa || "",
+    barril: lote.barril || tank.barril || "",
+    volume:
+      lote.volume != null && lote.volume !== "" ? lote.volume : tank.volume,
+    tara: lote.tara != null && lote.tara !== "" ? lote.tara : tank.tara,
+    peso_liquido:
+      lote.peso_liquido != null && lote.peso_liquido !== ""
+        ? lote.peso_liquido
+        : tank.peso_liquido,
+    peso_bruto:
+      lote.peso_bruto != null && lote.peso_bruto !== ""
+        ? lote.peso_bruto
+        : tank.peso_bruto,
+    lacres: String(lote.lacres || "").trim() || tank.lacres || "",
+  };
+}
+
+function buildTanquesRecebimento(
+  lotes,
+  { entrada = null, entradaId = null, vasilhames = [] } = {}
+) {
+  const tanksById = new Map(
+    (vasilhames || []).filter((v) => v?.id != null).map((v) => [String(v.id), v])
   );
-  if (vasilhames.length === 0) return null;
+  const entradaTanks = (vasilhames || []).filter((v) =>
+    vasilhamePertenceEntradaRecebimento(v, entrada, entradaId)
+  );
+  const usedTankIds = new Set();
+
+  const vasilhameLotes = (lotes || [])
+    .filter((l) => resolveTipoRecebimento(l) === "vasilhame")
+    .map((l) => {
+      let tank = l.vasilhame_id ? tanksById.get(String(l.vasilhame_id)) : null;
+      if (!tank && !String(l.placa || "").trim()) {
+        const loteCode = String(l.lote || "").trim().toLowerCase();
+        tank =
+          entradaTanks.find(
+            (v) =>
+              !usedTankIds.has(String(v.id)) &&
+              loteCode &&
+              String(v.lote || "").trim().toLowerCase() === loteCode
+          ) ||
+          entradaTanks.find((v) => !usedTankIds.has(String(v.id))) ||
+          null;
+      }
+      if (tank?.id != null) usedTankIds.add(String(tank.id));
+      return mergeLoteWithTank(l, tank);
+    });
+
+  // Fallback para entradas legadas sem tipo_recebimento='vasilhame', mas com tanque direto da entrada (codigo === E###)
+  const fallbackCode = String(entradaId || entrada?.id_entrada || "")
+    .trim()
+    .toUpperCase();
+  const directTanks =
+    vasilhameLotes.length === 0 && /^E\d+$/i.test(fallbackCode)
+      ? entradaTanks.filter(
+          (v) =>
+            String(v.codigo || "").trim().toUpperCase() === fallbackCode ||
+            String(v.numero_op || "").trim().toUpperCase() === fallbackCode
+        )
+      : [];
+
+  const sourceRows = vasilhameLotes.length > 0 ? vasilhameLotes : directTanks;
+  if (sourceRows.length === 0) return null;
 
   let totalVolume = 0;
   let totalPesoLiquido = 0;
@@ -55,7 +143,7 @@ function buildTanquesRecebimento(lotes) {
   let hasPesoLiquido = false;
   let hasPesoBruto = false;
 
-  const rows = vasilhames.map((l) => {
+  const rows = sourceRows.map((l) => {
     const volumeNum = Number(l.volume);
     const pesoLiquidoNum = resolvePesoLiquidoVasilhame(l);
     const pesoBrutoNum = resolvePesoBrutoVasilhame(l, pesoLiquidoNum);
@@ -225,6 +313,16 @@ function buildLotes(entrada) {
       data_fabricacao: entrada.data_fabricacao,
       data_validade: entrada.data_validade,
       densidade: entrada.densidade,
+      tipo_recebimento: entrada.tipo_recebimento,
+      embalado: entrada.embalado,
+      vasilhame_id: entrada.vasilhame_id,
+      placa: entrada.placa,
+      barril: entrada.barril,
+      volume: entrada.volume,
+      tara: entrada.tara,
+      peso_liquido: entrada.peso_liquido,
+      peso_bruto: entrada.peso_bruto,
+      lacres: entrada.lacres,
     },
   ];
 }
@@ -359,6 +457,7 @@ export function buildEntradaRecebimentoViewModel({
   produtos = [],
   transbordos = [],
   estoque = [],
+  vasilhames = [],
   destinosInformados = [],
   controleLotes = [],
 } = {}) {
@@ -504,7 +603,11 @@ export function buildEntradaRecebimentoViewModel({
       }),
       densidade: formatDensidade(resolveDensidade(l, produtosById)),
     })),
-    tanques: buildTanquesRecebimento(lotes),
+    tanques: buildTanquesRecebimento(lotes, {
+      entrada,
+      entradaId: refId,
+      vasilhames,
+    }),
     pesagem: hasPesagem
       ? {
           ticket: entrada.granel_ticket

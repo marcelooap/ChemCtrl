@@ -29,6 +29,12 @@ import ReservaViewModal from '@painel/components/comercial/ReservaViewModal';
 import VasilhamesReservaTable from '@painel/components/comercial/VasilhamesReservaTable';
 import OperacionalTankagemBoard from '@painel/components/operacional/OperacionalTankagemBoard';
 import {
+  listBloqueiosAtivos,
+  peekBloqueiosAtivos,
+  indexBloqueiosAtivos,
+  BLOQUEIOS_CHANGED_EVENT,
+} from '@shared/lib/bloqueiosSaldo';
+import {
   aggregateEstoqueByLote,
   formatQty,
 } from '@painel/lib/materialReservas';
@@ -69,6 +75,29 @@ export default function Estoque() {
   const { toast } = useToast();
 
   const [tab, setTab] = useState('vasilhames');
+  const [bloqueiosAtivos, setBloqueiosAtivos] = useState(() => peekBloqueiosAtivos() || []);
+  const bloqueiosIndex = useMemo(
+    () => indexBloqueiosAtivos(bloqueiosAtivos),
+    [bloqueiosAtivos]
+  );
+
+  useEffect(() => {
+    let active = true;
+    const refresh = (force = false) => {
+      listBloqueiosAtivos({ force })
+        .then((rows) => {
+          if (active) setBloqueiosAtivos(rows || []);
+        })
+        .catch(() => {});
+    };
+    refresh(false);
+    const onChanged = () => refresh(true);
+    window.addEventListener(BLOQUEIOS_CHANGED_EVENT, onChanged);
+    return () => {
+      active = false;
+      window.removeEventListener(BLOQUEIOS_CHANGED_EVENT, onChanged);
+    };
+  }, []);
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState([]);
   const [vasilhameRows, setVasilhameRows] = useState([]);
@@ -456,6 +485,7 @@ export default function Estoque() {
           <OperacionalTankagemBoard
             groupedByClient={groupedByClient}
             productColorMap={productColorMap}
+            bloqueiosIndex={bloqueiosIndex}
             onView={handleViewTanka}
           />
         </TabsContent>

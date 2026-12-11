@@ -6,13 +6,15 @@ export const TIPOS_RECEBIMENTO = [
 
 /** Resolve tipo de recebimento com fallback para entradas legadas (só `embalado`). */
 export function resolveTipoRecebimento(lote) {
+  const normalized = String(lote?.tipo_recebimento || "").trim().toLowerCase();
   if (
-    lote?.tipo_recebimento === "embalado" ||
-    lote?.tipo_recebimento === "vasilhame" ||
-    lote?.tipo_recebimento === "granel"
+    normalized === "embalado" ||
+    normalized === "vasilhame" ||
+    normalized === "granel"
   ) {
-    return lote.tipo_recebimento;
+    return normalized;
   }
+  if (lote?.vasilhame_id) return "vasilhame";
   return lote?.embalado ? "embalado" : "granel";
 }
 
@@ -20,6 +22,8 @@ export function resolveTipoRecebimento(lote) {
 export function resolveTipoRecebimentoEstoque(estoqueItem) {
   return resolveTipoRecebimento({
     embalado: estoqueItem?.embalado || estoqueItem?.lotes?.[0]?.embalado,
+    vasilhame_id:
+      estoqueItem?.vasilhame_id || estoqueItem?.lotes?.[0]?.vasilhame_id,
     tipo_recebimento:
       estoqueItem?.tipo_recebimento ||
       estoqueItem?.lotes?.[0]?.tipo_recebimento,

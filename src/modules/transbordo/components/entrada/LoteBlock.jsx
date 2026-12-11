@@ -26,6 +26,7 @@ import {
   TIPOS_RECEBIMENTO,
   resolveTipoRecebimento,
 } from "@transbordo/lib/tipoRecebimento";
+import { TIPOS_EMBALAGEM_ENTRADA } from "@transbordo/lib/tiposEmbalagem";
 import { applyTipoRecebimento } from "@transbordo/lib/entradaForm";
 
 const UNIDADES = ["kg", "L", "lb", "gal", "unid."];
@@ -47,6 +48,7 @@ const emptyLote = () => ({
   preco_unitario: "",
   tipo_recebimento: "granel",
   embalado: false,
+  tipo_embalagem: "",
   peso_liquido: "",
   quantidade_embalagens: "",
   local_armazenagem: "",
@@ -594,8 +596,33 @@ export default function LoteBlock({
       {/* Embalagem Fields */}
       {isEmbalado && (
         <div className="grid grid-cols-2 gap-3 p-3 rounded-lg border border-border">
+          <div className="col-span-2 space-y-1.5">
+            <Label>Tipo de Embalagem *</Label>
+            <Select
+              value={lote.tipo_embalagem || undefined}
+              onValueChange={(value) => update("tipo_embalagem", value)}
+              disabled={readOnly}
+            >
+              <SelectTrigger className={`h-10 ${INPUT_EDITABLE}`}>
+                <SelectValue placeholder="Selecione" />
+              </SelectTrigger>
+              <SelectContent>
+                {lote.tipo_embalagem &&
+                  !TIPOS_EMBALAGEM_ENTRADA.includes(lote.tipo_embalagem) && (
+                    <SelectItem value={lote.tipo_embalagem}>
+                      {lote.tipo_embalagem}
+                    </SelectItem>
+                  )}
+                {TIPOS_EMBALAGEM_ENTRADA.map((tipoEmb) => (
+                  <SelectItem key={tipoEmb} value={tipoEmb}>
+                    {tipoEmb}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <div className="space-y-1.5">
-            <Label>Peso Líquido</Label>
+            <Label>Peso Líquido *</Label>
             <NumberInputBr
               decimals={3}
               min={0}
@@ -607,7 +634,7 @@ export default function LoteBlock({
             />
           </div>
           <div className="space-y-1.5">
-            <Label>Qtd. Embalagens</Label>
+            <Label>Qtd. Embalagens *</Label>
             <NumberInputBr
               decimals={3}
               min={0}
@@ -620,7 +647,7 @@ export default function LoteBlock({
             />
           </div>
           <div className="space-y-1.5">
-            <Label>Local Armazenagem</Label>
+            <Label>Local Armazenagem *</Label>
             <Select
               value={lote.local_armazenagem || undefined}
               onValueChange={(value) => update("local_armazenagem", value)}
@@ -636,7 +663,7 @@ export default function LoteBlock({
             </Select>
           </div>
           <div className="space-y-1.5">
-            <Label>Qtd Paletes</Label>
+            <Label>Qtd Paletes *</Label>
             <NumberInputBr
               decimals={0}
               min={0}

@@ -3,6 +3,15 @@
  * value = valor persistido; label = texto exibido.
  */
 
+export const TIPOS_EMBALAGEM_ENTRADA = [
+  "One Way (IBC)",
+  "Tambor",
+  "Bombona",
+  "Sacaria",
+  "Balde",
+  "Caixa",
+];
+
 export const TIPOS_EMBALAGEM_DESTINO = [
   { value: "Vasilhame", label: "Vasilhames" },
   { value: "Tankagem", label: "Tankagem" },

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { Fragment, useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { entities } from '@transbordo/services/entities';
@@ -676,10 +676,23 @@ export default function Saida({
       );
     });
 
+    // Ordenação por status de validação: Pendente → Validado → Cancelado,
+    // mantendo desempate por código (ID) decrescente.
+    const getValidacaoSortRank = (s) => {
+      if (isSaidaCancelada(s)) return 2;
+      return isSaidaValidadaNaLista(s) ? 1 : 0;
+    };
+
+    const compareSaidaPorValidacao = (a, b) => {
+      const rankDiff = getValidacaoSortRank(a) - getValidacaoSortRank(b);
+      if (rankDiff !== 0) return rankDiff;
+      return compareSaidaCodigoDesc(a, b);
+    };
+
     // Operacional: saídas com tag "Novo" ficam no topo, separadas do restante.
-    // Depois de visualizar/validar, voltam à ordem normal por código (ID).
+    // Depois de visualizar/validar, voltam à ordem por status (Pendente → Validado) e código (ID).
     if (!trackNewFromPainel) {
-      return [...rows].sort(compareSaidaCodigoDesc);
+      return [...rows].sort(compareSaidaPorValidacao);
     }
 
     const novas = [];
@@ -689,7 +702,7 @@ export default function Saida({
       else demais.push(s);
     }
     novas.sort(compareSaidaCodigoDesc);
-    demais.sort(compareSaidaCodigoDesc);
+    demais.sort(compareSaidaPorValidacao);
     return [...novas, ...demais];
   }, [
     saidas,
@@ -717,6 +730,17 @@ export default function Saida({
       ),
     [filtered, vasilhames, transbordos]
   );
+
+  const validacaoGroupCounts = useMemo(() => {
+    const counts = { pendente: 0, validado: 0, cancelado: 0 };
+    if (isExpedicao) return counts;
+    for (const s of filtered) {
+      if (isSaidaCancelada(s)) counts.cancelado += 1;
+      else if (isSaidaValidadaNaLista(s)) counts.validado += 1;
+      else counts.pendente += 1;
+    }
+    return counts;
+  }, [filtered, isExpedicao, operationalModule]);
 
   useEffect(() => {
     setPage(1);
@@ -1214,9 +1238,43 @@ export default function Saida({
                     isNova &&
                     (!next || !(trackNewFromPainel && isNew(next.id)));
 
+                  const getGroupKey = (row) => {
+                    if (isSaidaCancelada(row)) return "cancelado";
+                    return isSaidaValidadaNaLista(row) ? "validado" : "pendente";
+                  };
+                  const groupKey = !isExpedicao ? getGroupKey(s) : null;
+                  const prevGroupKey =
+                    !isExpedicao && i > 0 ? getGroupKey(pagedFiltered[i - 1]) : null;
+                  const showGroupHeader =
+                    !isExpedicao && (i === 0 || prevGroupKey !== groupKey);
+                  const groupMeta =
+                    groupKey === "pendente"
+                      ? { label: "Pendente", dot: "bg-amber-500" }
+                      : groupKey === "validado"
+                        ? { label: "Validado", dot: "bg-emerald-500" }
+                        : { label: "Cancelado", dot: "bg-red-500" };
+
                   return (
+                  <Fragment key={s.id}>
+                    {showGroupHeader && (
+                      <tr className="border-b border-border bg-muted/50">
+                        <td colSpan={tableColSpan} className="px-5 py-2">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${groupMeta.dot}`}
+                              aria-hidden="true"
+                            />
+                            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                              {groupMeta.label}
+                            </span>
+                            <span className="text-xs text-muted-foreground/70">
+                              ({validacaoGroupCounts[groupKey] || 0})
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
                   <tr
-                    key={s.id}
                     className={`transition-opacity duration-150 ${
                       removingId === s.id ? "opacity-0" : ""
                     } ${
@@ -1226,11 +1284,9 @@ export default function Saida({
                               ? "border-b-2 border-primary/25"
                               : "border-b border-primary/10"
                           }`
-                        : wmsNok && !isExpedicao
-                          ? `border-b border-border last:border-0 bg-amber-50/40 dark:bg-amber-950/20 hover:bg-amber-50/60 dark:hover:bg-amber-950/30`
-                          : `border-b border-border last:border-0 hover:bg-muted/40 ${
-                              i % 2 === 1 ? "bg-muted/40/30" : ""
-                            }`
+                        : `border-b border-border last:border-0 hover:bg-muted/40 ${
+                            i % 2 === 1 ? "bg-muted/40/30" : ""
+                          }`
                     }`}
                   >
                     <td className="px-5 py-3 font-medium text-primary">
@@ -1425,6 +1481,7 @@ export default function Saida({
                       </div>
                     </td>
                   </tr>
+                  </Fragment>
                   );
                 })
               )}

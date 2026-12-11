@@ -11,6 +11,7 @@ import { Input } from "@shared/components/ui/input";
 import { Label } from "@shared/components/ui/label";
 import { AlertCircle } from "lucide-react";
 import { UNIDADES } from "@transbordo/components/entrada/LoteBlock";
+import { TIPOS_EMBALAGEM_ENTRADA } from "@transbordo/lib/tiposEmbalagem";
 import NumberInputBr from "@transbordo/components/NumberInputBr";
 import { formatCurrency } from "@transbordo/lib/format";
 import {
@@ -36,6 +37,7 @@ export default function EstoqueEditModal({ open, onClose, onSave, item }) {
   const [dataFabricacao, setDataFabricacao] = useState("");
   const [dataValidade, setDataValidade] = useState("");
   const [precoUnitario, setPrecoUnitario] = useState("");
+  const [tipoEmbalagem, setTipoEmbalagem] = useState("");
   const [pesoLiquido, setPesoLiquido] = useState("");
   const [qtdEmbalagens, setQtdEmbalagens] = useState("");
   const [error, setError] = useState("");
@@ -63,6 +65,7 @@ export default function EstoqueEditModal({ open, onClose, onSave, item }) {
         ? String(item.preco_unitario)
         : ""
     );
+    setTipoEmbalagem(item.tipo_embalagem || "");
     setPesoLiquido(
       item.peso_liquido != null && item.peso_liquido !== ""
         ? String(item.peso_liquido)
@@ -134,6 +137,7 @@ export default function EstoqueEditModal({ open, onClose, onSave, item }) {
         data_validade: dataValidade || null,
         preco_unitario: preco,
         custo_total: custoTotal,
+        tipo_embalagem: embalado ? tipoEmbalagem || null : null,
         peso_liquido: embalado ? peso || null : null,
         quantidade_embalagens: embalado ? embQtd || null : null,
       });
@@ -306,6 +310,26 @@ export default function EstoqueEditModal({ open, onClose, onSave, item }) {
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
                 Embalagem
               </p>
+              <div className="space-y-1.5">
+                <Label>Tipo de Embalagem</Label>
+                <select
+                  value={tipoEmbalagem}
+                  onChange={(e) => setTipoEmbalagem(e.target.value)}
+                  disabled={saving}
+                  className="flex h-10 w-full rounded-md border border-input bg-card px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <option value="">Selecione</option>
+                  {tipoEmbalagem &&
+                    !TIPOS_EMBALAGEM_ENTRADA.includes(tipoEmbalagem) && (
+                      <option value={tipoEmbalagem}>{tipoEmbalagem}</option>
+                    )}
+                  {TIPOS_EMBALAGEM_ENTRADA.map((tipoEmb) => (
+                    <option key={tipoEmb} value={tipoEmb}>
+                      {tipoEmb}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="grid grid-cols-3 gap-3">
                 <div className="space-y-1.5">
                   <Label>Peso Líq.</Label>

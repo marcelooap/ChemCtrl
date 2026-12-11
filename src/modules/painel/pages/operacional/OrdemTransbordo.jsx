@@ -81,6 +81,15 @@ import { buildTankaDetalhe } from "@transbordo/lib/tankaVolume";
 import { computeTankaVolumeOcupado } from "@transbordo/lib/tankaUnificada";
 import { availableTankaLotesMap } from "@transbordo/lib/tankaLoteSaldoGuard";
 import {
+  listBloqueiosAtivos,
+  peekBloqueiosAtivos,
+  indexBloqueiosAtivos,
+  getResumoBloqueioEstoque,
+  getBloqueioVasilhame,
+  isTankaLoteBloqueado,
+  BLOQUEIOS_CHANGED_EVENT,
+} from "@shared/lib/bloqueiosSaldo";
+import {
   matchesProdutoOperacional,
   matchesProdutoOperacionalTanka,
 } from "@transbordo/lib/produtoMatch";
@@ -296,6 +305,29 @@ export default function OrdemTransbordo() {
   ]);
   const [granel, setGranel] = useState(emptyGranel);
   const [tankaItens, setTankaItens] = useState(() => [emptyTankaItem()]);
+  const [bloqueiosAtivos, setBloqueiosAtivos] = useState(() => peekBloqueiosAtivos() || []);
+  const bloqueiosIndex = useMemo(
+    () => indexBloqueiosAtivos(bloqueiosAtivos),
+    [bloqueiosAtivos]
+  );
+
+  useEffect(() => {
+    let active = true;
+    const refresh = (force = false) => {
+      listBloqueiosAtivos({ force })
+        .then((rows) => {
+          if (active) setBloqueiosAtivos(rows || []);
+        })
+        .catch(() => {});
+    };
+    refresh(false);
+    const onChanged = () => refresh(true);
+    window.addEventListener(BLOQUEIOS_CHANGED_EVENT, onChanged);
+    return () => {
+      active = false;
+      window.removeEventListener(BLOQUEIOS_CHANGED_EVENT, onChanged);
+    };
+  }, []);
   const [vasilhameItens, setVasilhameItens] = useState(() => [
     emptyVasilhameItem(),
   ]);
@@ -831,28 +863,60 @@ export default function OrdemTransbordo() {
           validacoesPendentes,
         });
         const lotes = [...lotesMap.entries()]
-          .map(([lote, quantidade_l]) => ({
-            lote: lote === "—" ? "" : lote,
-            quantidade_l: roundVolume(quantidade_l),
-          }))
+          .map(([lote, quantidade_l]) => {
+            const loteText = lote === "—" ? "" : lote;
+            const bloqTanka = isTankaLoteBloqueado(bloqueiosIndex, {
+              tankaId: i.id,
+              tankaCodigo: codigo,
+              codigoItku: i.codigo_itku || "",
+              lote: loteText,
+            });
+            return {
+              lote: loteText,
+              quantidade_l: roundVolume(quantidade_l),
+              bloqueado: Boolean(bloqTanka),
+              disabled: Boolean(bloqTanka),
+              disabledReason: bloqTanka
+                ? `Saldo bloqueado nesta tanka${bloqTanka.motivo ? ` — ${bloqTanka.motivo}` : "."}`
+                : undefined,
+            };
+          })
           .filter((l) => roundVolume(l.quantidade_l) > 0);
         const detalhe = buildTankaDetalhe({
           isotanque: i,
           transbordos,
         });
+        const saldoDisponivelLivre = roundVolume(
+          lotes
+            .filter((l) => !l.bloqueado)
+            .reduce((s, l) => s + (Number(l.quantidade_l) || 0), 0)
+        );
+        const todosLotesBloqueados =
+          lotes.length > 0 && saldoDisponivelLivre <= 0;
+        const temSaldoBloqueado = lotes.some((l) => l.bloqueado);
         return {
           ...i,
           tankaCodigo: codigo,
-          saldo_atual: saldo,
+          saldo_atual: todosLotesBloqueados ? saldo : (temSaldoBloqueado ? saldoDisponivelLivre : saldo),
+          saldo_total_fisico: saldo,
           lotes_disponiveis: lotes,
+          bloqueado: todosLotesBloqueados,
+          disabled: todosLotesBloqueados,
+          disabledReason: todosLotesBloqueados
+            ? "Todo o saldo desta tanka está bloqueado e não pode ser utilizado para envase."
+            : undefined,
           densidade_entrada:
             parseDensidade(detalhe?.densidade) ||
             parseDensidade(i.densidade) ||
             0,
-          display_label: `${codigo} - ${formatVolume(saldo)} - L`,
+          display_label: todosLotesBloqueados
+            ? `${codigo} - ${formatVolume(saldo)} L — Bloqueado`
+            : temSaldoBloqueado
+              ? `${codigo} - ${formatVolume(saldoDisponivelLivre)} L disp.`
+              : `${codigo} - ${formatVolume(saldo)} - L`,
         };
       })
-      .filter((i) => roundVolume(i.saldo_atual || 0) > 0)
+      .filter((i) => roundVolume(i.saldo_total_fisico || i.saldo_atual || 0) > 0)
       .sort((a, b) =>
         String(a.tankaCodigo).localeCompare(String(b.tankaCodigo), "pt-BR", {
           sensitivity: "base",
@@ -871,6 +935,7 @@ export default function OrdemTransbordo() {
     indStock,
     containers,
     validacoesPendentes,
+    bloqueiosIndex,
   ]);
 
   const applyDensidadeFromSources = (tankaRow = null) => {
@@ -895,10 +960,12 @@ export default function OrdemTransbordo() {
       const saldoDisp = roundVolume((tanka.saldo_atual || 0) - usedElse);
       return {
         ...tanka,
-        saldo_disponivel_item: saldoDisp,
-        display_label: `${tanka.tankaCodigo} - ${formatVolume(Math.max(0, saldoDisp))} - L`,
+        saldo_disponivel_item: tanka.bloqueado ? 0 : saldoDisp,
+        display_label: tanka.bloqueado
+          ? `${tanka.tankaCodigo} - ${formatVolume(Math.max(0, tanka.saldo_total_fisico || tanka.saldo_atual || 0))} L — Bloqueado`
+          : `${tanka.tankaCodigo} - ${formatVolume(Math.max(0, saldoDisp))} - L`,
       };
-    }).filter((t) => t.id === tankaItens[itemIndex]?.tankaId || t.saldo_disponivel_item > 0);
+    }).filter((t) => t.id === tankaItens[itemIndex]?.tankaId || t.saldo_disponivel_item > 0 || t.bloqueado);
 
   const lotesOptionsForItem = (itemIndex) => {
     const item = tankaItens[itemIndex];
@@ -917,7 +984,9 @@ export default function OrdemTransbordo() {
         return {
           ...l,
           quantidade_l: qtdDisp,
-          display_label: `${l.lote || "—"} - ${formatVolume(Math.max(0, qtdDisp))} - L`,
+          display_label: l.bloqueado
+            ? `${l.lote || "—"} - ${formatVolume(Math.max(0, qtdDisp))} L — Bloqueado`
+            : `${l.lote || "—"} - ${formatVolume(Math.max(0, qtdDisp))} - L`,
         };
       })
       .filter(
@@ -937,9 +1006,16 @@ export default function OrdemTransbordo() {
   };
 
   const handleTankaItemChange = (idx, _label, tankaRow) => {
+    if (tankaRow?.bloqueado || tankaRow?.disabled) {
+      setFormError(
+        tankaRow.disabledReason ||
+          "O saldo desta tanka está bloqueado e não pode ser utilizado para envase."
+      );
+      return;
+    }
     const nextId = tankaRow?.id || "";
     const nextCodigo = tankaRow?.tankaCodigo || tankaRow?.nome || "";
-    const lotes = tankaRow?.lotes_disponiveis || [];
+    const lotes = (tankaRow?.lotes_disponiveis || []).filter((l) => !l.bloqueado);
     const dens = applyDensidadeFromSources(tankaRow);
     const densVal = dens > 0 ? dens : undefined;
     if (lotes.length === 1) {
@@ -977,6 +1053,13 @@ export default function OrdemTransbordo() {
   };
 
   const handleTankaLoteChange = (idx, _label, loteRow) => {
+    if (loteRow?.bloqueado || loteRow?.disabled) {
+      setFormError(
+        loteRow.disabledReason ||
+          "Este saldo está bloqueado e não pode ser selecionado para envase."
+      );
+      return;
+    }
     const loteVal = loteRow?.lote || "";
     const qtdL = roundVolume(loteRow?.quantidade_l || 0);
     patchTankaItem(idx, {
@@ -1031,12 +1114,20 @@ export default function OrdemTransbordo() {
           ? `${placa}${barril ? ` - ${barril}` : ""}`
           : barril || ident;
         const vol = roundVolume(v.volume || 0);
+        const bloqVas = getBloqueioVasilhame(bloqueiosIndex, v);
         return {
           ...v,
           lotes_disponiveis: lotes,
           lote_label: formatLotesLabel(lotes) || v.lote || "",
           densidade_entrada: parseDensidade(v.densidade) || 0,
-          display_label: `${identLabel} - ${formatVolume(vol)} L`,
+          bloqueado: Boolean(bloqVas),
+          disabled: Boolean(bloqVas),
+          disabledReason: bloqVas
+            ? `Tanque bloqueado${bloqVas.motivoTexto ? ` — ${bloqVas.motivoTexto}` : "."}`
+            : undefined,
+          display_label: bloqVas
+            ? `${identLabel} - ${formatVolume(vol)} L — Bloqueado`
+            : `${identLabel} - ${formatVolume(vol)} L`,
           identLabel,
         };
       })
@@ -1053,6 +1144,7 @@ export default function OrdemTransbordo() {
     clienteId,
     clienteNome,
     vasilhames,
+    bloqueiosIndex,
   ]);
 
   const vasilhameOptionsForItem = (itemIndex) => {
@@ -1077,6 +1169,13 @@ export default function OrdemTransbordo() {
   };
 
   const handleVasilhameItemChange = (idx, _label, row) => {
+    if (row?.bloqueado || row?.disabled) {
+      setFormError(
+        row.disabledReason ||
+          "Este tanque está bloqueado e não pode ser utilizado para envase."
+      );
+      return;
+    }
     const nextId = row?.id || "";
     const lotes = row?.lotes_disponiveis || [];
     const densProduto = parseDensidade(produtoSelecionado?.densidade);
@@ -1144,14 +1243,27 @@ export default function OrdemTransbordo() {
           parseDensidade(e.densidade) ||
           parseDensidade(e.lotes?.[0]?.densidade) ||
           0;
+        const resumoBloq = getResumoBloqueioEstoque(bloqueiosIndex, e);
+        const qtdBloqEmb = resumoBloq.embalado || 0;
+        const saldoLivre = Math.max(0, Math.round((saldoPatio - qtdBloqEmb) * 1000) / 1000);
+        const bloqTotal = resumoBloq.hasTotalBlock || saldoLivre <= 0.0005;
         return {
           ...e,
           embalado: true,
           unidade_medida: um,
-          saldo_atual: saldoPatio,
+          saldo_atual: bloqTotal ? 0 : saldoLivre,
           lote,
           densidade_entrada: densEntrada,
-          display_label: `${lote} - ${formatQuantidade(saldoPatio)} ${um}`,
+          bloqueado: bloqTotal,
+          disabled: bloqTotal,
+          disabledReason: bloqTotal
+            ? "Este saldo em embalado está bloqueado e não pode ser utilizado para envase."
+            : undefined,
+          display_label: bloqTotal
+            ? `${lote} - ${formatQuantidade(saldoPatio)} ${um} — Bloqueado`
+            : qtdBloqEmb > 0
+              ? `${lote} - ${formatQuantidade(saldoLivre)} ${um} disp. (${formatQuantidade(qtdBloqEmb)} ${um} bloq.)`
+              : `${lote} - ${formatQuantidade(saldoPatio)} ${um}`,
         };
       })
       .filter(Boolean)
@@ -1170,6 +1282,7 @@ export default function OrdemTransbordo() {
     entradas,
     transbordos,
     vasilhames,
+    bloqueiosIndex,
   ]);
 
   const embaladoSemDensidade =

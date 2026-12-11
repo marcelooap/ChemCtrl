@@ -10,6 +10,13 @@ import { Label } from "@shared/components/ui/label";
 import SearchableSelect from "@transbordo/components/cadastro/SearchableSelect";
 import DateInputBr from "@transbordo/components/cadastro/DateInputBr";
 import SaidaItemRow from "@transbordo/components/saida/SaidaItemRow";
+import {
+  listBloqueiosAtivos,
+  peekBloqueiosAtivos,
+  indexBloqueiosAtivos,
+  getBloqueioVasilhame,
+  BLOQUEIOS_CHANGED_EVENT,
+} from "@shared/lib/bloqueiosSaldo";
 import SaidaDestinoSelect from "@transbordo/components/saida/SaidaDestinoSelect";
 import { normalizeDestino } from "@transbordo/lib/saidaDestinos";
 import {
@@ -142,6 +149,29 @@ export default function SaidaForm({
   const { busy: submitBusy, run: runSubmit } = useSubmitGuard();
   const [entradas, setEntradas] = useState([]);
   const [vasilhames, setVasilhames] = useState([]);
+  const [bloqueiosAtivos, setBloqueiosAtivos] = useState(() => peekBloqueiosAtivos() || []);
+  const bloqueiosIndex = useMemo(
+    () => indexBloqueiosAtivos(bloqueiosAtivos),
+    [bloqueiosAtivos]
+  );
+
+  useEffect(() => {
+    let active = true;
+    const refresh = (force = false) => {
+      listBloqueiosAtivos({ force })
+        .then((rows) => {
+          if (active) setBloqueiosAtivos(rows || []);
+        })
+        .catch(() => {});
+    };
+    refresh(false);
+    const onChanged = () => refresh(true);
+    window.addEventListener(BLOQUEIOS_CHANGED_EVENT, onChanged);
+    return () => {
+      active = false;
+      window.removeEventListener(BLOQUEIOS_CHANGED_EVENT, onChanged);
+    };
+  }, []);
   const [containersInd, setContainersInd] = useState([]);
   const [stocksInd, setStocksInd] = useState([]);
   const [movementsInd, setMovementsInd] = useState([]);
@@ -752,6 +782,20 @@ export default function SaidaForm({
     if (editingSaida?.enviado_ao_fiscal && itensPreenchidos.length === 0) {
       setError("Adicione pelo menos um produto.");
       return;
+    }
+
+    // Impede carregamento de tanques/vasilhames bloqueados.
+    for (const it of itensPreenchidos) {
+      if (it.tipo === TIPO_CONVENCIONAL && it.vasilhame_id) {
+        const bloq = getBloqueioVasilhame(bloqueiosIndex, it.vasilhame_id);
+        if (bloq) {
+          const placaLabel = it.vasilhame_placa || it.vasilhame_id;
+          setError(
+            `O tanque ${placaLabel} está bloqueado e não pode ser selecionado para carregamento.${bloq.motivoTexto ? ` Motivo: ${bloq.motivoTexto}` : ""}`
+          );
+          return;
+        }
+      }
     }
 
     // Remoção de agendamento: grava só data_programada + cancela o slot.
@@ -1705,6 +1749,7 @@ export default function SaidaForm({
               itens={formData.itens}
               entradas={entradas}
               vasilhames={vasilhames}
+              bloqueiosIndex={bloqueiosIndex}
               reservas={reservas}
               saidas={saidas}
               saidaId={id || null}

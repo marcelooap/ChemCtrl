@@ -59,6 +59,7 @@ export function applyTipoRecebimento(lote, tipo) {
   if (tipo === "vasilhame") {
     return {
       ...base,
+      tipo_embalagem: "",
       quantidade_embalagens: "",
       local_armazenagem: "",
       qtd_paletes: "",
@@ -68,6 +69,7 @@ export function applyTipoRecebimento(lote, tipo) {
 
   return {
     ...base,
+    tipo_embalagem: "",
     peso_liquido: "",
     quantidade_embalagens: "",
     local_armazenagem: "",
@@ -144,17 +146,34 @@ export function validateEntradaLotes(lotes, produtos = []) {
       }
     }
     if (tipo === "embalado") {
+      if (!String(l.tipo_embalagem || "").trim()) {
+        return `Tipo de Embalagem é obrigatório no bloco ${i + 1}.`;
+      }
       const lPeso = parseFloat(l.peso_liquido) || 0;
+      if (l.peso_liquido === "" || l.peso_liquido == null || lPeso <= 0) {
+        return `Peso Líquido é obrigatório no bloco ${i + 1}.`;
+      }
       const lQtdEmb = parseFloat(l.quantidade_embalagens) || 0;
+      if (
+        l.quantidade_embalagens === "" ||
+        l.quantidade_embalagens == null ||
+        lQtdEmb <= 0
+      ) {
+        return `Qtd. Embalagens é obrigatória no bloco ${i + 1}.`;
+      }
       const lTotalCalc = lPeso * lQtdEmb;
       if (Math.abs(lTotalCalc - lQtd) > 0.001) {
         return `A soma do peso líquido das embalagens deve ser igual à quantidade no bloco ${i + 1}.`;
       }
-      if (l.qtd_paletes !== "" && l.qtd_paletes != null) {
-        const lQtdPaletes = Number(l.qtd_paletes);
-        if (!Number.isFinite(lQtdPaletes) || lQtdPaletes < 0) {
-          return `Qtd Paletes deve ser um número válido no bloco ${i + 1}.`;
-        }
+      if (!String(l.local_armazenagem || "").trim()) {
+        return `Local Armazenagem é obrigatório no bloco ${i + 1}.`;
+      }
+      if (l.qtd_paletes === "" || l.qtd_paletes == null) {
+        return `Qtd Paletes é obrigatória no bloco ${i + 1}.`;
+      }
+      const lQtdPaletes = Number(l.qtd_paletes);
+      if (!Number.isFinite(lQtdPaletes) || lQtdPaletes < 0) {
+        return `Qtd Paletes deve ser um número válido no bloco ${i + 1}.`;
       }
     }
   }
@@ -190,6 +209,7 @@ export function parseEntradaLotes(lotes) {
       preco_unitario: parseFloat(l.preco_unitario) || 0,
       tipo_recebimento: tipo,
       embalado: isEmbalado,
+      tipo_embalagem: isEmbalado ? l.tipo_embalagem || null : null,
       peso_liquido: pesoLiquido,
       quantidade_embalagens: isEmbalado
         ? parseFloat(l.quantidade_embalagens) || 0
@@ -257,6 +277,7 @@ export function buildEntradaPayload({
     saldo_final: qtdKgEfetiva,
     saldo_atual: qtdKgEfetiva,
     embalado: firstLote.embalado,
+    tipo_embalagem: firstLote.embalado ? firstLote.tipo_embalagem || null : null,
     peso_liquido:
       firstLote.embalado || firstLote.tipo_recebimento === "vasilhame"
         ? firstLote.peso_liquido

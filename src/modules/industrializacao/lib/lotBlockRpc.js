@@ -9,6 +9,7 @@ import {
   invalidateTransbordoWorkspaceCache,
   patchTransbordoWorkspaceEstoque,
 } from '@transbordo/services/transbordoWorkspace';
+import { invalidateBloqueiosAtivosCache } from '@shared/lib/bloqueiosSaldo';
 
 const STOCK_ENTITY = 'RawMaterialStock';
 
@@ -75,6 +76,7 @@ function notifyLotBlockChanged(result) {
     patchTransbordoWorkspaceEstoque(tbId, patch);
   }
   invalidateTransbordoWorkspaceCache();
+  invalidateBloqueiosAtivosCache();
 }
 
 /**
@@ -189,6 +191,130 @@ export async function assertLotesDisponiveis(estoqueProdutosIds) {
         err,
         'Este lote está bloqueado e não pode ser utilizado em uma operação de transbordo.'
       )
+    );
+  }
+}
+
+/**
+ * Bloqueio granular por local (embalado, tanque/vasilhame, tanka).
+ * @param {object} params
+ * @param {number|string} params.estoqueProdutosId
+ * @param {Array<object>} params.itens
+ * @param {string} params.motivo
+ * @param {'industrializacao'|'transbordo'} [params.moduloOrigem]
+ */
+export async function bloquearSaldoLote({
+  estoqueProdutosId,
+  itens,
+  motivo,
+  moduloOrigem = 'transbordo',
+}) {
+  const id = Number(estoqueProdutosId);
+  if (!Number.isFinite(id) || id <= 0) {
+    throw new Error('Identificação do estoque inválida.');
+  }
+  const trimmed = String(motivo || '').trim();
+  if (!trimmed) {
+    throw new Error('Motivo do bloqueio obrigatório.');
+  }
+  if (!Array.isArray(itens) || itens.length === 0) {
+    throw new Error('Selecione ao menos um saldo, tanque ou tanka para bloquear.');
+  }
+
+  try {
+    const result = await callRPC('ep_bloquear_saldo_lote', {
+      p_estoque_produtos_id: id,
+      p_itens: itens,
+      p_motivo: trimmed,
+      p_modulo_origem: moduloOrigem,
+    });
+    notifyLotBlockChanged(result);
+    return result;
+  } catch (err) {
+    throw new Error(normalizeLotBlockError(err, 'Falha ao bloquear o saldo do lote.'));
+  }
+}
+
+/**
+ * Desbloqueio granular (IDs específicos ou todos os bloqueios ativos do lote).
+ * @param {object} params
+ * @param {number|string} params.estoqueProdutosId
+ * @param {Array<string>|null} [params.bloqueioIds]
+ * @param {string} params.justificativa
+ * @param {'industrializacao'|'transbordo'} [params.moduloOrigem]
+ */
+export async function desbloquearSaldoLote({
+  estoqueProdutosId,
+  bloqueioIds = null,
+  justificativa,
+  moduloOrigem = 'transbordo',
+}) {
+  const id = Number(estoqueProdutosId);
+  if (!Number.isFinite(id) || id <= 0) {
+    throw new Error('Identificação do estoque inválida.');
+  }
+  const trimmed = String(justificativa || '').trim();
+  if (!trimmed) {
+    throw new Error('Justificativa do desbloqueio obrigatória.');
+  }
+
+  try {
+    const result = await callRPC('ep_desbloquear_saldo_lote', {
+      p_estoque_produtos_id: id,
+      p_bloqueio_ids: Array.isArray(bloqueioIds) && bloqueioIds.length > 0 ? bloqueioIds : null,
+      p_justificativa: trimmed,
+      p_modulo_origem: moduloOrigem,
+    });
+    notifyLotBlockChanged(result);
+    return result;
+  } catch (err) {
+    throw new Error(normalizeLotBlockError(err, 'Falha ao desbloquear o saldo do lote.'));
+  }
+}
+
+/**
+ * Valida no servidor que nenhuma origem granular (vasilhame/tanka+lote) está bloqueada.
+ * @param {Array<object>} origens
+ */
+export async function assertOrigensNaoBloqueadas(origens) {
+  const payload = (origens || [])
+    .filter((o) => o && (o.tipo_origem === 'vasilhame' || o.tipo_origem === 'tanka'))
+    .flatMap((o) => {
+      if (o.tipo_origem === 'vasilhame') {
+        const vasId = o.vasilhame_id || o.entrada_id || null;
+        return vasId ? [{ tipo_origem: 'vasilhame', vasilhame_id: vasId }] : [];
+      }
+      const lotes = (o.lotes_retirados || []).filter((l) => (Number(l.volume_retirado) || 0) > 0);
+      if (lotes.length > 0) {
+        return lotes.map((l) => ({
+          tipo_origem: 'tanka',
+          tanka_id: o.tanka_id || o.entrada_id || null,
+          tanka_codigo: o.tanka_codigo || '',
+          lote: l.lote || o.lote || '',
+        }));
+      }
+      return [{
+        tipo_origem: 'tanka',
+        tanka_id: o.tanka_id || o.entrada_id || null,
+        tanka_codigo: o.tanka_codigo || '',
+        lote: o.lote || '',
+      }];
+    });
+
+  if (payload.length === 0) return { ok: true };
+
+  try {
+    return await callRPC('ep_assert_origens_nao_bloqueadas', {
+      p_origens: payload,
+    });
+  } catch (err) {
+    const msg = normalizeLotBlockError(err, '');
+    // Fallback gracioso caso a RPC ainda não exista no banco.
+    if (/could not find the function|does not exist/i.test(msg)) {
+      return { ok: true };
+    }
+    throw new Error(
+      msg || 'O saldo selecionado está bloqueado e não pode ser utilizado para envase.'
     );
   }
 }

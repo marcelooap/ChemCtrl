@@ -4,13 +4,22 @@ import { entities } from '@transbordo/services/entities';
 import {
   loadTransbordoWorkspaceLists,
   invalidateTransbordoWorkspaceCache,
+  patchTransbordoWorkspaceVasilhame,
 } from '@transbordo/services/transbordoWorkspace';
 import { withScreenLoadPerf } from '@shared/lib/perfMarks';
 import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
 import { ServerPaginationBar } from '@shared/components/ServerPaginationBar';
 import { DEFAULT_PAGE_SIZE } from '@shared/lib/pagination';
 import { listProdutos } from '@transbordo/lib/cadastroProdutosCentral';
-import { Search, Eye, Pencil, Truck, X, Printer, FileText } from "lucide-react";
+import { Search, Eye, Pencil, Truck, X, Printer, FileText, Lock } from "lucide-react";
+import LotBlockedIndicator from "@shared/components/estoque/LotBlockedIndicator";
+import {
+  listBloqueiosAtivos,
+  peekBloqueiosAtivos,
+  indexBloqueiosAtivos,
+  getBloqueioVasilhame,
+  BLOQUEIOS_CHANGED_EVENT,
+} from "@shared/lib/bloqueiosSaldo";
 import { Button } from "@shared/components/ui/button";
 import { SelectDot } from "@shared/components/ui/SelectDot";
 import { useInternalAuth as useAuth } from "@/lib/InternalAuthContext";
@@ -64,7 +73,10 @@ import {
   upsertFiltracaoForVasilhame,
   syncFiltracaoFromVasilhame,
 } from "@transbordo/lib/filtracao";
-import { resolveVasilhameData } from "@transbordo/lib/vasilhameData";
+import {
+  pickChangedVasilhameFields,
+  resolveVasilhameData,
+} from "@transbordo/lib/vasilhameData";
 import {
   syncEstoqueSaldos,
   resolveEstoqueIdsFromVasilhame,
@@ -111,8 +123,26 @@ import {
 } from "@transbordo/lib/vasilhamePatio";
 import { reconcileVasilhamesFromEntradas } from "@transbordo/lib/syncVasilhamesFromEntrada";
 
-/** Gravações simultâneas máximas nos heals em segundo plano. */
-const HEAL_CONCURRENCY = 8;
+/**
+ * Gravações simultâneas nos heals. Acima disso o Postgres estoura
+ * statement_timeout no UPDATE do formulário (a mesma tabela fica saturada).
+ */
+const HEAL_CONCURRENCY = 3;
+
+function isStatementTimeout(err) {
+  return /statement timeout/i.test(String(err?.message || ""));
+}
+
+/** Uma nova tentativa depois que os heals em voo soltam o lock da linha. */
+async function updateVasilhameRow(id, patch) {
+  try {
+    return await entities.vasilhames.update(id, patch);
+  } catch (err) {
+    if (!isStatementTimeout(err)) throw err;
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    return await entities.vasilhames.update(id, patch);
+  }
+}
 
 /** Executa `fn` sobre `items` em lotes concorrentes, preservando a ordem. */
 async function mapInChunks(items, size, fn) {
@@ -351,6 +381,29 @@ export default function Vasilhames() {
   const [transbordos, setTransbordos] = useState([]);
   const [estoqueById, setEstoqueById] = useState(() => new Map());
   const [saidas, setSaidas] = useState([]);
+  const [bloqueiosAtivos, setBloqueiosAtivos] = useState(() => peekBloqueiosAtivos() || []);
+  const bloqueiosIndex = useMemo(
+    () => indexBloqueiosAtivos(bloqueiosAtivos),
+    [bloqueiosAtivos]
+  );
+
+  useEffect(() => {
+    let active = true;
+    const refresh = (force = false) => {
+      listBloqueiosAtivos({ force })
+        .then((rows) => {
+          if (active) setBloqueiosAtivos(rows || []);
+        })
+        .catch(() => {});
+    };
+    refresh(false);
+    const onChanged = () => refresh(true);
+    window.addEventListener(BLOQUEIOS_CHANGED_EVENT, onChanged);
+    return () => {
+      active = false;
+      window.removeEventListener(BLOQUEIOS_CHANGED_EVENT, onChanged);
+    };
+  }, []);
   const { user } = useAuth();
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   // Itens de saída convencional por vasilhame (para exibir volume/qtd de expedidos).
@@ -472,6 +525,7 @@ export default function Vasilhames() {
    * com as gravações concorrentes em lotes de HEAL_CONCURRENCY.
    */
   const runBackgroundSync = async ({ seq, isStale, workspace, prods, cliens, ents }) => {
+    if (isStale()) return;
     setSyncing(true);
     let wroteSomething = false;
     try {
@@ -522,7 +576,12 @@ export default function Vasilhames() {
         transbordos: trans,
         vasilhames: vasilhameRows,
       });
-      void persistDeclaredVolumeDecimals(volumes);
+      // Sem sobrepor com o heal: os dois escrevem 01_vasilhames ao mesmo tempo
+      // e o UPDATE do formulário espera lock até o statement timeout.
+      if (!isStale()) {
+        await persistDeclaredVolumeDecimals(volumes);
+      }
+      if (isStale()) return;
 
       // Repara massa de OPs embalados (evita dens × kg no volume persistido).
       let transbordosAlinhados = volumes.transbordos || [];
@@ -542,7 +601,7 @@ export default function Vasilhames() {
           densUpdates.push({ id: t.id, ...patch });
           nextTrans.push({ ...t, ...patch });
         }
-        if (densUpdates.length > 0) {
+        if (densUpdates.length > 0 && !isStale()) {
           await entities.transbordos.bulkUpdate(densUpdates);
           wroteSomething = true;
         }
@@ -564,6 +623,7 @@ export default function Vasilhames() {
 
       const healVasilhame = async (raw) => {
         const source = vasById.get(raw.id) || raw;
+        if (isStale()) return normalizeVasilhameLote(source);
         const patchDestinos = repairVolumeFromDestinosPatch(
           source,
           transbordosAlinhados
@@ -617,24 +677,11 @@ export default function Vasilhames() {
             ...(updated || {}),
             ...patch,
           });
-          if (produtoFiltrado.has(row.produto_id)) {
+          if (produtoFiltrado.has(row.produto_id) && !isStale()) {
             await upsertFiltracaoForVasilhame(entities, row, {
               codigo: row.codigo,
               transbordo_id: row.transbordo_id,
             });
-          }
-          if (patchEntradaDens) {
-            try {
-              await syncSaidaVolumeDoVasilhame(row.id, row, {
-                transbordos: transbordosAlinhados,
-                previousVolume: source.volume,
-              });
-            } catch (syncErr) {
-              console.error(
-                "[Transbordo] Falha ao sincronizar saídas após heal de densidade:",
-                syncErr
-              );
-            }
           }
           return row;
         } catch (err) {
@@ -643,6 +690,7 @@ export default function Vasilhames() {
         }
       };
       const list = await mapInChunks(vas || [], HEAL_CONCURRENCY, healVasilhame);
+      if (isStale()) return;
 
       let aligned = list;
       let alignedTransbordos = transbordosAlinhados;
@@ -662,6 +710,7 @@ export default function Vasilhames() {
       }
 
       const alignFracionado = async (row) => {
+        if (isStale()) return row;
         const noPatio =
           (row.tipo || "Vasilhame") === "Vasilhame" &&
           (row.status || "No Pátio") === "No Pátio" &&
@@ -692,22 +741,24 @@ export default function Vasilhames() {
       );
 
       let saidasAlinhadas = saidasList || [];
-      try {
-        const volHealed = await healSaidaVolumesFromVasilhames({
-          saidas: saidasAlinhadas,
-          vasilhames: withFracionado,
-          transbordos: alignedTransbordos,
-          entitiesApi: entities,
-        });
-        saidasAlinhadas = volHealed.saidas || saidasAlinhadas;
-      } catch (err) {
-        console.error("[Transbordo] Falha ao alinhar volume das saídas:", err);
+      if (!isStale()) {
+        try {
+          const volHealed = await healSaidaVolumesFromVasilhames({
+            saidas: saidasAlinhadas,
+            vasilhames: withFracionado,
+            transbordos: alignedTransbordos,
+            entitiesApi: entities,
+          });
+          saidasAlinhadas = volHealed.saidas || saidasAlinhadas;
+        } catch (err) {
+          console.error("[Transbordo] Falha ao alinhar volume das saídas:", err);
+        }
       }
 
-      // Gravações do heal deixam o snapshot compartilhado desatualizado.
-      if (wroteSomething) invalidateTransbordoWorkspaceCache();
-
       if (isStale()) return;
+      // Gravações do heal deixam o snapshot compartilhado desatualizado.
+      // Não invalida se o usuário já salvou: o patch do formulário precisa ficar.
+      if (wroteSomething) invalidateTransbordoWorkspaceCache();
       setEstoqueById(
         new Map((volumes.estoque || []).filter((e) => e?.id).map((e) => [e.id, e]))
       );
@@ -994,7 +1045,12 @@ export default function Vasilhames() {
 
     let saved = editingVasilhame;
     let volumeChanged = false;
+    let densChanged = false;
     if (editingVasilhame) {
+      // Heals da listagem escrevem na mesma tabela. Sem interromper, o UPDATE
+      // do formulário fica na fila e o Postgres cancela por statement timeout.
+      loadSeqRef.current += 1;
+      setSyncing(false);
       // Fabricação/validade não são colunas do vasilhame: ficam na composição do lote.
       const {
         data_fabricacao: nextFabricacao,
@@ -1008,8 +1064,10 @@ export default function Vasilhames() {
       const lotesEditados = Array.isArray(data?.lotes) ? data.lotes : [];
       const multiLote = lotesEditados.length > 1;
       let lotesRenamed = false;
-      const densChanged =
-        String(data?.densidade ?? "") !== String(editingVasilhame.densidade ?? "");
+      densChanged =
+        Math.abs(
+          parseDensidade(data?.densidade) - parseDensidade(editingVasilhame.densidade)
+        ) > 1e-6;
 
       // Vários lotes: cada linha edita o próprio lote e volume, sem ratear um no outro.
       if (multiLote) {
@@ -1209,12 +1267,18 @@ export default function Vasilhames() {
           console.warn("[ChemFlow] Restore pátio (edit):", restoreErr);
         }
       }
+      const patch = pickChangedVasilhameFields(editingVasilhame, payload);
+      if (Object.keys(patch).length === 0) {
+        setModalOpen(false);
+        setEditingVasilhame(null);
+        return;
+      }
       let updatedRow = null;
       try {
-        updatedRow = await entities.vasilhames.update(editingVasilhame.id, payload);
+        updatedRow = await updateVasilhameRow(editingVasilhame.id, patch);
       } catch (err) {
         const msg = String(err?.message || "");
-        if (/observacao/i.test(msg)) {
+        if (/observacao/i.test(msg) && !isStatementTimeout(err)) {
           throw new Error(
             "Execute o script 045_t_vasilhames_observacao.sql no SQL Editor do Supabase para gravar a observação."
           );
@@ -1223,7 +1287,7 @@ export default function Vasilhames() {
       }
       saved = normalizeVasilhameLote({
         ...editingVasilhame,
-        ...payload,
+        ...patch,
         ...(updatedRow || {}),
       });
       setVasilhames((prev) =>
@@ -1306,9 +1370,17 @@ export default function Vasilhames() {
       const deveCriarFiltracao =
         produtoNovoFiltrado &&
         (produtoChanged || deixouDeSerFracionado);
+      // Lacre, observação e GPS não entram na filtração — não reler a tabela.
+      const espelhaFiltracao =
+        produtoChanged ||
+        identificacaoChanged ||
+        volumeChanged ||
+        densChanged ||
+        newLote !== oldLote ||
+        lotesRenamed;
       // Fracionado fica de fora da filtração. Demais edições (placa, volume, lote…)
       // espelham o tanque sem limpar SAE/partículas — mantém "Analisado".
-      if (saved.fracionado !== true) {
+      if (saved.fracionado !== true && espelhaFiltracao) {
         try {
           const existentes = await entities.filtracoes.filter({
             vasilhame_id: editingVasilhame.id,
@@ -1337,8 +1409,18 @@ export default function Vasilhames() {
       await syncEstoqueFromVasilhame(saved);
     }
 
-    invalidateTransbordoWorkspaceCache();
-    await loadData({ silent: true });
+    const structural =
+      volumeChanged ||
+      prevExpedido !== nextExpedido ||
+      densChanged ||
+      String(saved?.lote || "") !== String(editingVasilhame?.lote || "") ||
+      String(saved?.placa || "") !== String(editingVasilhame?.placa || "") ||
+      String(saved?.produto_id || "") !== String(editingVasilhame?.produto_id || "");
+    if (structural) {
+      invalidateTransbordoWorkspaceCache();
+    } else {
+      patchTransbordoWorkspaceVasilhame(saved.id, saved);
+    }
     setModalOpen(false);
     setEditingVasilhame(null);
   };
@@ -1656,6 +1738,7 @@ export default function Vasilhames() {
               ) : (
                 pagedRows.map((v, i) => {
                   const status = v.status || (v.data_saida ? "Expedido" : "No Pátio");
+                  const bloqueioVas = getBloqueioVasilhame(bloqueiosIndex, v);
                   const medida = resolveVasilhameMedida(v, transbordos, estoqueById);
                   const { volume: volumeCell, quantidade: quantidadeCell } =
                     renderVolumeQuantidadeCells(
@@ -1699,7 +1782,20 @@ export default function Vasilhames() {
                       <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
                         {formatDate(resolveVasilhameData(v, transbordos))}
                       </td>
-                      <td className="px-4 py-3 text-foreground">{v.placa || "-"}</td>
+                      <td className="px-4 py-3 text-foreground">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span>{v.placa || "-"}</span>
+                          {bloqueioVas ? (
+                            <LotBlockedIndicator
+                              title={
+                                bloqueioVas.motivoTexto
+                                  ? `Tanque bloqueado: ${bloqueioVas.motivoTexto}`
+                                  : "Tanque bloqueado – Não disponível para carregamento."
+                              }
+                            />
+                          ) : null}
+                        </span>
+                      </td>
                       <td className="px-4 py-3 text-muted-foreground">{v.barril || "—"}</td>
                       <td className="px-4 py-3 text-muted-foreground">{v.produto_codigo || "-"}</td>
                       <td className="px-4 py-3 text-foreground">{v.produto_nome || "-"}</td>
@@ -1736,13 +1832,28 @@ export default function Vasilhames() {
                         {quantidadeCell}
                       </td>
                       <td className="px-4 py-3">
-                        <span
-                          className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium ${
-                            status === "No Pátio" ? "bg-amber-100 text-amber-800" : "bg-green-100 text-green-800"
-                          }`}
-                        >
-                          {status}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span
+                            className={`inline-flex px-2.5 py-1 rounded-full text-xs font-medium ${
+                              status === "No Pátio" ? "bg-amber-100 text-amber-800" : "bg-green-100 text-green-800"
+                            }`}
+                          >
+                            {status}
+                          </span>
+                          {bloqueioVas ? (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-700 dark:bg-red-950/50 dark:text-red-300"
+                              title={
+                                bloqueioVas.motivoTexto
+                                  ? `Tanque bloqueado: ${bloqueioVas.motivoTexto}`
+                                  : "Tanque bloqueado"
+                              }
+                            >
+                              <Lock className="w-3 h-3" />
+                              Bloqueado
+                            </span>
+                          ) : null}
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">{formatDate(v.data_saida)}</td>
                       <td className="px-4 py-3">
@@ -1756,7 +1867,16 @@ export default function Vasilhames() {
                           <RowActionButton onClick={() => handleEdit(v)} title="Editar">
                             <Pencil />
                           </RowActionButton>
-                          <RowActionButton tone="success" onClick={() => handleSaida(v)} title="Lançar Saída">
+                          <RowActionButton
+                            tone="success"
+                            disabled={Boolean(bloqueioVas)}
+                            onClick={() => !bloqueioVas && handleSaida(v)}
+                            title={
+                              bloqueioVas
+                                ? "Tanque bloqueado — saída não permitida"
+                                : "Lançar Saída"
+                            }
+                          >
                             <Truck />
                           </RowActionButton>
                         </div>

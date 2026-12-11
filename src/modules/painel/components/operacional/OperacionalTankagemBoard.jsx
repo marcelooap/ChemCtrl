@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import TankSilo from '@transbordo/components/tankagem/TankSilo';
 import { formatVolume } from '@transbordo/lib/format';
+import { getBloqueioTanka } from '@shared/lib/bloqueiosSaldo';
 
 /**
  * Distribuição visual de tankas por cliente (mesmo padrão da Tankagem do Transbordo).
@@ -9,6 +10,7 @@ import { formatVolume } from '@transbordo/lib/format';
 export default function OperacionalTankagemBoard({
   groupedByClient,
   productColorMap,
+  bloqueiosIndex = null,
   onView,
 }) {
   const { t } = useTranslation();
@@ -42,17 +44,26 @@ export default function OperacionalTankagemBoard({
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-6">
-              {tanks.map((tank) => (
-                <TankSilo
-                  key={tank.id}
-                  tanka={tank.tanka || tank.tankaCodigo || tank.codigo_itku}
-                  capacidade={tank.capacidade || 0}
-                  volume={tank.volumeAtual}
-                  produto={tank.produto}
-                  fillColor={tank.produto ? productColorMap[tank.produto] : null}
-                  onView={() => onView?.(tank)}
-                />
-              ))}
+              {tanks.map((tank) => {
+                const bloqTanka = getBloqueioTanka(bloqueiosIndex, {
+                  tankaId: tank.id || tank.isotanque?.id || null,
+                  tankaCodigo: tank.tanka || tank.tankaCodigo || tank.isotanque?.nome || '',
+                  codigoItku: tank.codigo_itku || tank.isotanque?.codigo_itku || '',
+                });
+                return (
+                  <TankSilo
+                    key={tank.id}
+                    tanka={tank.tanka || tank.tankaCodigo || tank.codigo_itku}
+                    capacidade={tank.capacidade || 0}
+                    volume={tank.volumeAtual}
+                    produto={tank.produto}
+                    fillColor={tank.produto ? productColorMap[tank.produto] : null}
+                    bloqueadoVolume={bloqTanka.totalVolumeL}
+                    bloqueioMotivo={bloqTanka.motivoTexto}
+                    onView={() => onView?.(tank)}
+                  />
+                );
+              })}
             </div>
           </div>
         );
