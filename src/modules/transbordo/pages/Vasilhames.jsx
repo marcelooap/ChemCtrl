@@ -1131,6 +1131,24 @@ export default function Vasilhames() {
             .map((c) => String(c.lote || "").trim())
             .filter(Boolean)
         );
+        const editedAt = new Date().toISOString();
+        const stampSingleLoteEdit = (c) => {
+          const prevLote = String(c.lote || oldLote || "").trim() || null;
+          const prevOriginal = String(c.lote_original || prevLote || "").trim() || null;
+          const origEstId = c.origem_estoque_id || c.estoque_id || c.entrada_id || null;
+          const prevHist = Array.isArray(c.lote_historico) ? c.lote_historico : [];
+          return {
+            ...c,
+            lote: newLote,
+            lote_original: prevOriginal,
+            ...(origEstId ? { origem_estoque_id: origEstId } : {}),
+            lote_manual: true,
+            lote_historico: [
+              ...prevHist,
+              { de: prevLote, para: newLote, alterado_em: editedAt },
+            ],
+          };
+        };
         let nextComp;
         if (prevComp.length === 0) {
           const vol = Number(data.volume ?? editingVasilhame.volume) || 0;
@@ -1140,21 +1158,28 @@ export default function Vasilhames() {
             [...estoqueById.values()]
           );
           const inferredEstoqueId = origemIds.length === 1 ? origemIds[0] : null;
+          const resolvedEstId =
+            editingVasilhame.composicao?.[0]?.origem_estoque_id ||
+            editingVasilhame.composicao?.[0]?.estoque_id ||
+            inferredEstoqueId;
           nextComp = newLote
             ? [
                 {
                   lote: newLote,
+                  lote_original: oldLote || newLote || null,
                   lote_manual: true,
+                  lote_historico: [
+                    { de: oldLote || null, para: newLote, alterado_em: editedAt },
+                  ],
                   quantidade_l: vol,
                   quantidade_kg:
                     Number(data.peso_liquido ?? editingVasilhame.peso_liquido) ||
                     0,
-                  estoque_id:
-                    editingVasilhame.composicao?.[0]?.estoque_id ||
-                    inferredEstoqueId,
+                  origem_estoque_id: resolvedEstId,
+                  estoque_id: resolvedEstId,
                   entrada_id:
                     editingVasilhame.composicao?.[0]?.entrada_id ||
-                    inferredEstoqueId,
+                    resolvedEstId,
                   transbordo_codigo:
                     editingVasilhame.numero_op ||
                     editingVasilhame.codigo ||
@@ -1163,12 +1188,12 @@ export default function Vasilhames() {
               ]
             : [];
         } else if (uniqueLotes.size <= 1) {
-          nextComp = prevComp.map((c) => ({ ...c, lote: newLote, lote_manual: true }));
+          nextComp = prevComp.map(stampSingleLoteEdit);
         } else {
           nextComp = prevComp.map((c) => {
             const cl = String(c.lote || "").trim();
             if (!oldLote || cl === oldLote) {
-              return { ...c, lote: newLote, lote_manual: true };
+              return stampSingleLoteEdit(c);
             }
             return c;
           });

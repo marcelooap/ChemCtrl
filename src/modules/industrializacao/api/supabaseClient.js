@@ -188,13 +188,31 @@ const invalidateTableColumns = (tableName) => {
   tableColumnsInFlight.delete(tableName);
 };
 
+/** Colunas seguras para tabelas sensíveis (nunca trafega senha/senha_hash via SELECT). */
+const DEFAULT_SAFE_SELECT = Object.freeze({
+  ind_lista_usuarios:
+    'id,created_date,updated_date,created_by_id,nome_completo,usuario,nivel_acesso,status,cargo,tipo,cliente,criado_por,preferred_language,perfil_id',
+});
+
+/** Colunas write-only permitidas em POST/PATCH além do SELECT seguro (ex.: trigger faz hash de senha). */
+const WRITE_ONLY_COLUMNS = Object.freeze({
+  ind_lista_usuarios: ['senha'],
+});
+
+const defaultSelectFor = (tableName, explicitSelect) => {
+  if (explicitSelect && explicitSelect !== '*') return explicitSelect;
+  return DEFAULT_SAFE_SELECT[tableName] || '*';
+};
+
 const fetchTableColumns = async (tableName) => {
   try {
-    const rowResp = await rateLimitedFetch(`${restUrl}/${tableName}?select=*&limit=1`, { headers: getHeaders(), ...noCacheFetch }, { kind: 'read' });
+    const safeSel = defaultSelectFor(tableName);
+    const rowResp = await rateLimitedFetch(`${restUrl}/${tableName}?select=${encodeURIComponent(safeSel)}&limit=1`, { headers: getHeaders(), ...noCacheFetch }, { kind: 'read' });
     if (rowResp.ok) {
       const rowData = await rowResp.json();
       if (rowData && rowData.length > 0) {
-        const cols = Object.keys(rowData[0]);
+        const extra = WRITE_ONLY_COLUMNS[tableName] || [];
+        const cols = [...new Set([...Object.keys(rowData[0]), ...extra])];
         tableColumnsCache[tableName] = cols;
         return cols;
       }
@@ -262,7 +280,7 @@ const createEntity = (entityName, preferredTableName) => {
   list: async (sort, limit, options = {}) => {
     const tableName = await tableOf();
     const params = new URLSearchParams();
-    const select = options.select || '*';
+    const select = defaultSelectFor(tableName, options.select);
     params.set('select', select);
     const sortInfo = parseSort(sort);
     if (sortInfo) params.set('order', `${sortInfo.column}.${sortInfo.ascending ? 'asc' : 'desc'}`);
@@ -291,7 +309,7 @@ const createEntity = (entityName, preferredTableName) => {
     const from = (p - 1) * size;
     const to = from + size - 1;
     const params = new URLSearchParams();
-    params.set('select', select);
+    params.set('select', defaultSelectFor(tableName, select));
     applyFilters(params, filters);
     Object.entries(ilike || {}).forEach(([key, value]) => {
       if (value === undefined || value === null || value === '') return;
@@ -315,7 +333,7 @@ const createEntity = (entityName, preferredTableName) => {
   filter: async (queryObj, sort, limit, options = {}) => {
     const tableName = await tableOf();
     const params = new URLSearchParams();
-    const select = options.select || '*';
+    const select = defaultSelectFor(tableName, options.select);
     params.set('select', select);
     applyFilters(params, queryObj);
     const sortInfo = parseSort(sort);
@@ -330,7 +348,7 @@ const createEntity = (entityName, preferredTableName) => {
   get: async (id) => {
     const tableName = await tableOf();
     const params = new URLSearchParams();
-    params.set('select', '*');
+    params.set('select', defaultSelectFor(tableName));
     params.set('id', `eq.${id}`);
     const cacheKey = `${entityName}:get:${id}`;
     return withCache(cacheKey, cacheTtl, async () => {
@@ -344,7 +362,7 @@ const createEntity = (entityName, preferredTableName) => {
     const unique = [...new Set((ids || []).map((id) => String(id || '').trim()).filter(Boolean))];
     if (unique.length === 0) return [];
     const tableName = await tableOf();
-    const select = options.select || '*';
+    const select = defaultSelectFor(tableName, options.select);
     const all = [];
     const CHUNK = 150;
     for (let i = 0; i < unique.length; i += CHUNK) {
@@ -369,7 +387,11 @@ const createEntity = (entityName, preferredTableName) => {
     const tableName = await tableOf();
     const cols = await getTableColumns(tableName);
     const body = cleanData(filterKnownColumns(itemData, cols));
-    const resp = await rateLimitedFetch(`${restUrl}/${tableName}`, {
+    const safeSel = DEFAULT_SAFE_SELECT[tableName];
+    const createUrl = safeSel
+      ? `${restUrl}/${tableName}?select=${encodeURIComponent(safeSel)}`
+      : `${restUrl}/${tableName}`;
+    const resp = await rateLimitedFetch(createUrl, {
       method: 'POST',
       headers: getHeaders({ 'Prefer': 'return=representation' }),
       body: JSON.stringify(body),
@@ -382,7 +404,7 @@ const createEntity = (entityName, preferredTableName) => {
         for (const [k, v] of Object.entries(body)) {
           if (!errText.includes(`'${k}'`)) safeBody[k] = v;
         }
-        const retry = await rateLimitedFetch(`${restUrl}/${tableName}`, {
+        const retry = await rateLimitedFetch(createUrl, {
           method: 'POST',
           headers: getHeaders({ 'Prefer': 'return=representation' }),
           body: JSON.stringify(safeBody),
@@ -411,6 +433,9 @@ const createEntity = (entityName, preferredTableName) => {
     }
     const params = new URLSearchParams();
     params.set('id', `eq.${id}`);
+    if (DEFAULT_SAFE_SELECT[tableName]) {
+      params.set('select', DEFAULT_SAFE_SELECT[tableName]);
+    }
     const resp = await rateLimitedFetch(`${restUrl}/${tableName}?${params.toString()}`, {
       method: 'PATCH',
       headers: getHeaders({ 'Prefer': 'return=representation' }),

@@ -54,14 +54,33 @@ export async function allocateTbNumber(fallbackListOrCount = []) {
   );
 }
 
-export async function allocateEntradaCodigo(fallbackCount = 0) {
+export async function allocateEntradaCodigo(fallbackListOrCount = 0) {
+  try {
+    const code = await callAllocate('next_entrada_id');
+    if (typeof code === 'string' && /^E[1-9]\d*$/i.test(code.trim())) {
+      return code.trim().toUpperCase();
+    }
+  } catch {
+    // tenta RPC legado antes do fallback local
+  }
   try {
     const code = await callAllocate('allocate_entrada_codigo');
     if (typeof code === 'string' && code) return code;
   } catch {
-    // fallback
+    // fallback determinístico baseado no maior número existente
   }
-  return `E${String((Number(fallbackCount) || 0) + 1).padStart(3, '0')}`;
+  if (Array.isArray(fallbackListOrCount)) {
+    const nums = fallbackListOrCount
+      .map((e) => e?.id_entrada || e?.entrada_codigo || '')
+      .map((c) => {
+        const m = String(c).trim().toUpperCase().match(/^E(\d+)$/);
+        return m ? parseInt(m[1], 10) : NaN;
+      })
+      .filter((n) => !Number.isNaN(n));
+    const max = nums.length > 0 ? Math.max(...nums) : 0;
+    return `E${max + 1}`;
+  }
+  return `E${(Number(fallbackListOrCount) || 0) + 1}`;
 }
 
 export async function allocateSaidaCodigo(fallbackList = []) {

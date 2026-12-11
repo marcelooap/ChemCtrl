@@ -1033,17 +1033,23 @@ export function composicaoFifoNaPlaca(transbordo, placa, barril) {
       const qL = roundVolume(c.quantidade_l || 0);
       if (qL <= 0) continue;
       const o = origensFifo[c.origem_index];
-      // Origem tanka: entrada_id = isotanque — não lastrear como estoque_id.
+      const isOrigemTanka = (o?.tipo_origem || "") === "tanka";
+      // Origem tanka: entrada_id = isotanque — preservar separadamente em origem_tanka_id
+      // e nunca sobrescrever origem_estoque_id/estoque_id com UUID de tanka.
       const estoqueId =
+        o?.origem_estoque_id ||
         o?.estoque_id ||
-        ((o?.tipo_origem || "") === "tanka" ? null : o?.entrada_id) ||
+        (isOrigemTanka ? null : o?.entrada_id) ||
         null;
+      const tankaId = isOrigemTanka ? o?.tanka_id || o?.entrada_id || null : null;
       const kgFromDestino =
         destinoVol > 0 && destinoKg > 0
           ? roundMass((destinoKg * qL) / destinoVol)
           : 0;
+      const loteTrim = String(c.lote || "").trim();
       entries.push({
-        lote: c.lote || "",
+        lote: loteTrim,
+        lote_original: loteTrim || null,
         origem_index: c.origem_index,
         quantidade_l: qL,
         // Densidade cadastrada prevalece: evita kg inteiro residual no destino
@@ -1058,8 +1064,10 @@ export function composicaoFifoNaPlaca(transbordo, placa, barril) {
             : kgFromDestino > 0
               ? kgFromDestino
               : roundMass(c.quantidade_kg || 0),
+        origem_estoque_id: estoqueId,
         estoque_id: estoqueId,
         entrada_id: estoqueId,
+        ...(tankaId ? { origem_tanka_id: tankaId } : {}),
         transbordo_codigo: transbordo.codigo_transbordo || null,
         data: transbordo.data || null,
         destino_index: destinoIndex,
@@ -2267,7 +2275,19 @@ export function applyEditedLotesToComposicao(composicao = [], edits = [], densid
       if (target <= 0 && !nextLote) continue;
       base.push({
         lote: nextLote,
+        lote_original: original || nextLote || null,
         lote_manual: true,
+        ...(original && nextLote && original !== nextLote
+          ? {
+              lote_historico: [
+                {
+                  de: original,
+                  para: nextLote,
+                  alterado_em: new Date().toISOString(),
+                },
+              ],
+            }
+          : {}),
         quantidade_l: target,
         quantidade_kg: dens > 0 ? roundMass(target * dens) : 0,
         data: null,
@@ -2294,6 +2314,7 @@ export function applyEditedLotesToComposicao(composicao = [], edits = [], densid
       scaled[idx] = Math.max(0, roundVolume(scaled[idx] + residual));
     }
 
+    const editedAt = new Date().toISOString();
     indices.forEach((entryIndex, j) => {
       const prev = base[entryIndex];
       const qL = scaled[j];
@@ -2303,13 +2324,26 @@ export function applyEditedLotesToComposicao(composicao = [], edits = [], densid
           : sum > 0
             ? roundMass(((prev.quantidade_kg || 0) * qL) / (prev.quantidade_l || 1))
             : roundMass(prev.quantidade_kg || 0);
+      const prevOrigLote =
+        String(prev.lote_original || prev.lote || original || "").trim() || null;
+      const prevOrigEstoqueId =
+        prev.origem_estoque_id || prev.estoque_id || prev.entrada_id || null;
       const next = {
         ...prev,
         lote: nextLote,
+        lote_original: prevOrigLote,
+        ...(prevOrigEstoqueId ? { origem_estoque_id: prevOrigEstoqueId } : {}),
         quantidade_l: qL,
         quantidade_kg: kg,
       };
-      if (nextLote !== original) next.lote_manual = true;
+      if (nextLote !== original) {
+        next.lote_manual = true;
+        const prevHist = Array.isArray(prev.lote_historico) ? prev.lote_historico : [];
+        next.lote_historico = [
+          ...prevHist,
+          { de: original || prev.lote || null, para: nextLote, alterado_em: editedAt },
+        ];
+      }
       base[entryIndex] = next;
     });
   }

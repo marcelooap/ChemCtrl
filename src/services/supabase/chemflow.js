@@ -2,6 +2,7 @@ import {
   supabase as sharedSupabase,
   supabaseUrl as sharedUrl,
   supabaseAnonKey as sharedKey,
+  sessionAwareFetch,
 } from '@/lib/supabaseShared';
 import { createClient } from '@supabase/supabase-js';
 
@@ -50,6 +51,9 @@ export const chemflowSupabase = !isChemFlowConfigured
           autoRefreshToken: false,
           detectSessionInUrl: false,
           storageKey: 'chemflow-auth',
+        },
+        global: {
+          fetch: sessionAwareFetch,
         },
         realtime: {
           params: { eventsPerSecond: 0 },

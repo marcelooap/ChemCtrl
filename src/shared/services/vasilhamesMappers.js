@@ -155,13 +155,17 @@ export function toDbComposicaoItem(item, existing = null) {
 
   for (const fifoKey of [
     'origem_index',
+    'origem_estoque_id',
+    'origem_tanka_id',
     'quantidade_l',
     'quantidade_kg',
     'data',
     'entrada_id',
     'estoque_id',
     'transbordo_codigo',
+    'lote_original',
     'lote_manual',
+    'lote_historico',
     'data_validade',
     'data_fabricacao',
     'destino_index',
@@ -211,6 +215,16 @@ export function toDbTransbordoPayload(payload, { isCreate = false } = {}) {
       continue;
     }
     if (!DB_COLUMN_SET.has(k)) continue;
+    if (k === 'tipo' && typeof v === 'string') {
+      const normalizedTipo = v.trim() === 'IBC - 1.000 L' ? 'IBC – 1.000 L' : v.trim();
+      out[k] = normalizedTipo === '' ? null : normalizedTipo;
+      continue;
+    }
+    if (k === 'lote' && typeof v === 'string') {
+      const cleanLote = v.replace(/[\t\r\n]+/g, ' ').trim();
+      out[k] = cleanLote === '' ? null : cleanLote;
+      continue;
+    }
     out[k] = v === '' ? null : v;
   }
 
@@ -395,6 +409,16 @@ export function toDbIndContainerPayload(payload, { isCreate = false } = {}) {
     if (dbCol === 'original_package_qty') {
       const n = toNumberOrNull(v);
       out[dbCol] = n != null ? Math.trunc(n) : null;
+      continue;
+    }
+    if (dbCol === 'tipo' && typeof v === 'string') {
+      const normalizedTipo = v.trim() === 'IBC - 1.000 L' ? 'IBC – 1.000 L' : v.trim();
+      out[dbCol] = normalizedTipo === '' ? null : normalizedTipo;
+      continue;
+    }
+    if (dbCol === 'lote' && typeof v === 'string') {
+      const cleanLote = v.replace(/[\t\r\n]+/g, ' ').trim();
+      out[dbCol] = cleanLote === '' ? null : cleanLote;
       continue;
     }
     out[dbCol] = v === '' ? null : v;

@@ -417,8 +417,13 @@ function createEntity(preferredTable) {
         .update(payload)
         .eq('id', id)
         .select()
-        .single();
+        .maybeSingle();
       throwIfError(error, `${table}.update`);
+      if (!data) {
+        throw new Error(
+          `[ChemFlow:${table}.update] Registro não encontrado ou sem permissão para atualizar. Atualize a página ou faça login novamente.`
+        );
+      }
       invalidateSelf();
       return presentRow(preferredTable, data);
     },

@@ -303,15 +303,33 @@ async function purgeDuplicateMpEntradas(rows) {
   return (rows || []).filter((row) => !removed.has(row.id));
 }
 
+async function isIdEntradaEmUsoPorOutraEntrada(code, legacyEntradaId = null) {
+  const normalized = String(code || '').trim().toUpperCase();
+  if (!isSharedEntradaId(normalized)) return false;
+  const existing = await fetchAll(
+    (q) => q.eq('id_entrada', normalized),
+    { limit: 5, includePending: true }
+  );
+  if (existing.length === 0) return false;
+  if (!legacyEntradaId) return true;
+  return existing.some(
+    (row) => row.legacy_entrada_id && String(row.legacy_entrada_id) !== String(legacyEntradaId)
+  );
+}
+
 async function nextEntradaId() {
   assertConfigured('next_entrada_id');
-  const { data, error } = await chemflowSupabase.rpc('next_entrada_id');
-  throwIfError(error, 'next_entrada_id');
-  const id = String(data || '').trim().toUpperCase();
-  if (!isSharedEntradaId(id)) {
-    throw new Error('Não foi possível gerar o id_entrada.');
+  for (let attempt = 0; attempt < 15; attempt += 1) {
+    const { data, error } = await chemflowSupabase.rpc('next_entrada_id');
+    throwIfError(error, 'next_entrada_id');
+    const id = String(data || '').trim().toUpperCase();
+    if (!isSharedEntradaId(id)) {
+      throw new Error('Não foi possível gerar o id_entrada.');
+    }
+    const inUse = await isIdEntradaEmUsoPorOutraEntrada(id, null);
+    if (!inUse) return id;
   }
-  return id;
+  throw new Error('Não foi possível gerar um id_entrada único.');
 }
 
 function orderOf(sort, columnMap = {}) {
@@ -841,12 +859,15 @@ async function resolveCodigo(legacyEntradaId, hinted) {
   if (legacyEntradaId) {
     const rows = await fetchAll(
       (q) => q.eq('legacy_entrada_id', legacyEntradaId).order('id', { ascending: true }),
-      { limit: 1 }
+      { limit: 1, includePending: true }
     );
     if (rows[0]?.id_entrada) return rows[0].id_entrada;
   }
   const code = String(hinted || '').trim().toUpperCase();
-  if (isSharedEntradaId(code)) return code;
+  if (isSharedEntradaId(code)) {
+    const inUseByOther = await isIdEntradaEmUsoPorOutraEntrada(code, legacyEntradaId);
+    if (!inUseByOther) return code;
+  }
   return nextEntradaId();
 }
 
@@ -1362,6 +1383,41 @@ export function normalizeMateriaPrimaRealtimePayload(payload) {
   return payload;
 }
 
+function sanitizeLoteText(value) {
+  if (value == null) return null;
+  const cleaned = String(value).replace(/[\t\r\n]+/g, ' ').trim();
+  return cleaned || null;
+}
+
+async function resolveProdutoIdForMp(payload) {
+  const direct = nullIfEmpty(payload?.produto_id ?? payload?.product_id);
+  if (direct) return direct;
+  const code = String(payload?.mp_code || payload?.produto_codigo || '').trim();
+  const name = String(payload?.mp_name || payload?.produto_nome || '').trim();
+  if (!code && !name) return null;
+  try {
+    if (code) {
+      const { data } = await chemflowSupabase
+        .from('01_cadastro_produtos')
+        .select('id')
+        .ilike('codigo', code)
+        .limit(1);
+      if (data?.[0]?.id) return data[0].id;
+    }
+    if (name) {
+      const { data } = await chemflowSupabase
+        .from('01_cadastro_produtos')
+        .select('id')
+        .ilike('produto', name)
+        .limit(1);
+      if (data?.[0]?.id) return data[0].id;
+    }
+  } catch {
+    /* fallback sem bloquear cadastro */
+  }
+  return null;
+}
+
 function rowFromMp(payload, ids) {
   const nome = payload.mp_name || payload.produto_nome || 'Matéria-prima sem nome';
   const saldoInicial = Number(payload.initial_stock ?? payload.current_stock) || 0;
@@ -1376,13 +1432,14 @@ function rowFromMp(payload, ids) {
   return {
     id_entrada: ids.idEntrada,
     origem: 'MATERIA_PRIMA',
+    produto_id: saldoFinal > 0 ? nullIfEmpty(ids.produtoId ?? payload.produto_id ?? payload.product_id) : null,
     produto_nome: nome,
     produto_codigo: nullIfEmpty(payload.mp_code),
     cliente_nome: nullIfEmpty(payload.client),
     data: payload.entry_date || todayISO(),
     nota_fiscal: nullIfEmpty(payload.nota_fiscal),
     qtd_nota: Number(payload.qtd_nota ?? saldoInicial) || 0,
-    lote: nullIfEmpty(payload.lot),
+    lote: sanitizeLoteText(payload.lot),
     densidade: densityText(payload.density),
     data_fabricacao: nullIfEmpty(payload.manufacture_date),
     data_validade: nullIfEmpty(payload.expiry_date),
@@ -1534,11 +1591,13 @@ export function createMateriaPrimaEntity() {
         produto_nome: payload.mp_name || payload.produto_nome,
       });
       assertConfigured('mp.create');
+      const resolvedProdutoId = await resolveProdutoIdForMp(payload);
       const body = rowFromMp(payload, {
         idEntrada,
         legacyEntradaId,
         mpId: reusable?.legacy_mp_id_text || mpId,
         legacyEstoqueId: reusable?.legacy_estoque_id || legacyEstoqueId,
+        produtoId: resolvedProdutoId,
       });
       if (reusable) {
         const { data, error } = await chemflowSupabase

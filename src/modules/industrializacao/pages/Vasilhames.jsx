@@ -299,6 +299,63 @@ export default function Vasilhames() {
         await restoreContainerToYard(original);
       } else {
         const updates = { ...editing };
+        const cleanNextLot = String(updates.lot ?? '').replace(/[\t\r\n]+/g, ' ').trim();
+        const cleanPrevLot = String(original.lot ?? '').trim();
+        const prevVolNum = parseFloat(original.volume) || 0;
+        const nextVolNum = parseFloat(updates.volume) || 0;
+        const lotChanged = cleanNextLot !== cleanPrevLot;
+        const volChanged = Math.abs(nextVolNum - prevVolNum) > 0.001;
+        updates.lot = cleanNextLot;
+
+        if (Array.isArray(original.composicao) && original.composicao.length > 0 && (lotChanged || volChanged)) {
+          const editedAt = new Date().toISOString();
+          let nextComp = original.composicao.map((entry) => ({ ...entry }));
+          if (lotChanged && cleanNextLot) {
+            const uniqueLots = new Set(
+              nextComp.map((c) => String(c.lote ?? c.lot ?? '').trim()).filter(Boolean)
+            );
+            nextComp = nextComp.map((c) => {
+              const currLot = String(c.lote ?? c.lot ?? '').trim();
+              if (uniqueLots.size <= 1 || !cleanPrevLot || currLot === cleanPrevLot) {
+                const origLote = String(c.lote_original || currLot || cleanPrevLot || '').trim() || null;
+                const prevHist = Array.isArray(c.lote_historico) ? c.lote_historico : [];
+                return {
+                  ...c,
+                  lote: cleanNextLot,
+                  lot: cleanNextLot,
+                  lote_original: origLote,
+                  lote_manual: true,
+                  lote_historico: [
+                    ...prevHist,
+                    { de: currLot || cleanPrevLot || null, para: cleanNextLot, alterado_em: editedAt },
+                  ],
+                };
+              }
+              return c;
+            });
+          }
+          if (volChanged) {
+            const totalCurr = nextComp.reduce((s, c) => s + (Number(c.volume_atual ?? c.volume ?? c.quantidade_l) || 0), 0);
+            if (nextVolNum <= 0) {
+              nextComp = nextComp.map((c) => ({ ...c, volume_atual: 0, quantidade_l: 0 }));
+            } else if (totalCurr > 0) {
+              let allocated = 0;
+              nextComp = nextComp.map((c, idx) => {
+                const currV = Number(c.volume_atual ?? c.volume ?? c.quantidade_l) || 0;
+                const scaled =
+                  idx === nextComp.length - 1
+                    ? Math.max(0, Math.round((nextVolNum - allocated) * 1000) / 1000)
+                    : Math.round(((currV * nextVolNum) / totalCurr) * 1000) / 1000;
+                allocated += scaled;
+                return { ...c, volume_atual: scaled, quantidade_l: scaled };
+              });
+            } else if (nextComp.length === 1) {
+              nextComp[0] = { ...nextComp[0], volume_atual: nextVolNum, quantidade_l: nextVolNum };
+            }
+          }
+          updates.composicao = nextComp;
+        }
+
         if (wantYard) {
           updates.status = 'No Pátio';
           updates.departure_date = null;
@@ -309,8 +366,8 @@ export default function Vasilhames() {
             editing.departure_date || todayDateInputValue();
         }
         await base44.entities.Container.update(editing.id, updates);
-        const prevVol = parseFloat(original.volume) || 0;
-        const nextVol = parseFloat(updates.volume) || 0;
+        const prevVol = prevVolNum;
+        const nextVol = nextVolNum;
         if (Math.abs(nextVol - prevVol) > 0.001) {
           try {
             await syncSaidaVolumeDoContainer(editing.id, updates, {

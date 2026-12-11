@@ -1,0 +1,34 @@
+# FUNCIONALIDADES NÃO TESTADAS EM PRODUÇÃO E ROTEIRO DE TESTE EM STAGING
+
+**Data:** 11/12/2026
+
+> Em estrita conformidade com as **Regras de Segurança Inegociáveis** desta auditoria (modo **100% SOMENTE LEITURA** no banco de produção, proibição de `INSERT`/`UPDATE`/`DELETE`/RPCs mutáveis/alteração de sessões), as funcionalidades abaixo **não foram executadas com persistência em produção**. Todas tiveram seu código-fonte e registros históricos reais inspecionados, e abaixo documentamos exatamente como validá-las em ambiente isolado (staging/clone do Supabase).
+
+---
+
+## 1. FUNCIONALIDADES QUE EXIGEM PERSISTÊNCIA (NÃO EXECUTADAS EM PRODUÇÃO)
+
+| # | Módulo | Funcionalidade | Motivo da Limitação | Como Testar em Ambiente Isolado (Staging) |
+|---|---|---|---|---|
+| 1 | **Transbordo** | Cadastro de nova Entrada (Granel, Vasilhame, Embalado) | Executa `INSERT` em `01_estoque_produtos` e `01_vasilhames` | Clonar schema/dados em projeto Supabase staging; criar 1 entrada de cada modalidade e verificar criação atômica de `01_estoque_produtos` + `01_vasilhames` + `produto_id` preenchido. |
+| 2 | **Transbordo** | Execução de Transbordo (Entrada → Tanka, Tanka → Vasilhame, Vasilhame → Vasilhame) | Executa RPC `persist_transbordo_create` e muta `01_vasilhames` | Executar transferência de Tanka abastecida por 2 lotes (`E_A` 6.000 L + `E_B` 4.000 L) para tanque 5.000 L e conferir se `composicao` no destino recebe os `origem_estoque_id` reais (`E_A` e `E_B`), não o UUID da Tanka. |
+| 3 | **Transbordo** | Alteração manual do número de lote em `Vasilhames.jsx` | Executa `UPDATE` em `01_vasilhames.composicao` | Renomear lote de 1 fatia em tanque multi-lote; conferir preservação de `origem_estoque_id`, `lote_original`, registro de histórico e impacto na baixa posterior. |
+| 4 | **Transbordo** | Criação, edição, envio fiscal e cancelamento de Saída (`SaidaForm` / `saidaFiscal.js`) | Executa `INSERT`/`UPDATE` em `t_saidas`, `01_vasilhames` e `01_estoque_produtos` | Simular saída parcial, saída total de tanque com 2 e 3 lotes (com e sem lote manual e via Tanka), e cancelamento de saída fiscal; validar que `saldo_final` e splits no banco batem 100% com o físico e que cancelamento restaura vasilhames para `No Pátio`. |
+| 5 | **Transbordo** | Ajuste manual de estoque (`01_estoque_ajuste`) | Executa `INSERT` em `01_estoque_ajuste` | Criar ajuste `-100 kg`, rodar `syncEstoqueSaldos()` e validar que o saldo permanece ajustado no banco, em `Transbordo → Estoque`, em `Painel → Operacional → Estoque` e em `SaidaForm`. |
+| 6 | **Transbordo / Ind.** | Bloqueio e desbloqueio granular de lote (`ep_bloquear_saldo_lote` / `ep_desbloquear_saldo_lote`) | Executa RPC mutável em `t_estoque_bloqueios` e `01_estoque_produtos` | Testar bloqueio parcial/total por local (`embalado`, `tanque`, `tanka`), tentar consumir lote bloqueado em OP e Transbordo (deve rejeitar via `ep_assert_*`), e testar desbloqueio parcial/total. |
+| 7 | **Transbordo / Ind.** | Aprovação de registros na tela de Validação (`aprovar_registro_validacao`) | Executa `UPDATE` em status de validação e `t_validacao_leituras` | Aprovar entrada, transbordo e saída pendentes em staging e verificar unicidade da contabilização. |
+| 8 | **Industrialização** | Criação e finalização de OP (`NovaProducao` / `OrdensProducao`) e baixa de MP (`adjust_raw_material_stock`) | Executa `INSERT`/`UPDATE` em `01_lista_producoes`, `01_estoque_produtos`, `01_vasilhames` | Finalizar OP com múltiplos lotes de MP e múltiplos vasilhames de PA; validar baixa exata de MP, criação de PA com `produto_id` preenchido e reconciliação de retornos/perdas. |
+| 9 | **Industrialização** | Edição de vasilhame (`Industrializacao/Vasilhames.jsx`) e Transbordo Industrial (`vasilhame_mutate_composicao`) | Executa `UPDATE` em `01_vasilhames` e `INSERT` em `01_transbordos` | Testar edição de lote/volume e transbordo parcial de tanque multi-lote; verificar se cabeçalho e `composicao` permanecem 100% sincronizados. |
+| 10 | **Industrialização** | Expedição (`01_expedicao`) saindo de Tanka compartilhada (ex.: Tanka 36) | Executa `INSERT` em `01_expedicao` e `UPDATE` em `01_vasilhames` | Expedir produto de Tanka compartilhada e verificar abatimento coerente no saldo da Tanka em ambos os módulos. |
+| 11 | **Industrialização** | Registro de Ensaios CQ / emissão de COA e conferência de Inventário | Executa `INSERT`/`UPDATE` em `01_resultados_cq` e `inventario` | Testar gravação de resultados de análise e verificação de consulta pública (`/consulta-publica/:token`). |
+| 12 | **Painel** | Criação/remoção de Reserva de Material (`t_material_reservas`) e Solicitação de Saída / Agendamento de Carregamento | Executa `INSERT`/`UPDATE` em `t_material_reservas`, `t_saidas`, `t_agendamentos_carregamento` | Criar reserva respeitando saldo disponível (descontando bloqueios e ajustes), converter em solicitação/agendamento e concluir carregamento. |
+| 13 | **Painel** | Quitação de OT e Faturamento / Gestão de Tarifas | Executa escrita em quitação/tarifas | Após corrigir `cadastro_produtos → 01_cadastro_produtos` em `quitacaoOt.js` e cadastrar vigência válida em `t_faturamento_tarifas_vasilhames`, validar classificação de filtração e cálculo financeiro. |
+| 14 | **Segurança / Auth** | Gestão de Usuários, Perfis e Permissões (`Usuarios.jsx`, `Perfis.jsx`, `Permissoes.jsx`) | Proibido alterar usuários, senhas, perfis ou sessões | Testar em staging a matriz completa de 4 perfis (`Administrador`, `Supervisor`, `Operacional`, `Visualização`) + `Cliente` via UI **e** via chamadas REST diretas com `anon` key para provar eficácia do RLS no backend. |
+
+---
+
+## 2. VERIFICAÇÕES INTERATIVAS DE INTERFACE NÃO EXECUTADAS AO VIVO
+
+- **Navegação autenticada em navegador (`cursor-ide-browser`):** Durante a tentativa de acesso a `http://localhost:5173`, o servidor Vite local havia sido encerrado (`ERR_CONNECTION_REFUSED`) e não havia sessão autenticada pré-existente no browser. Por proibição expressa de alterar sessões ou utilizar credenciais de terceiros, **não foi executada navegação interativa logada** para testar responsividade visual (Desktop/Notebook/Tablet/Smartphone), paginação em tela, ordenação visual de colunas e renderização de modais ao vivo.
+- **Compensação realizada:** Todas as 78 telas foram auditadas via inspeção estática completa das queries, hooks, motores de cálculo (`estoqueSaldo.js`, `vasilhameComposicao.js`, `saidaFiscal.js`, `quitacaoOt.js`) e reconciliação integral contra 100% dos registros reais do banco de produção.
+- **Como completar em ambiente controlado:** Subir a aplicação apontada para o banco **staging** com 4 contas de teste dedicadas (`test_admin`, `test_supervisor`, `test_operacional`, `test_visualizacao`) e executar o checklist visual (filtros, busca, ordenação, paginação, console limpo sem HTTP 400/404/500 e viewports `1920×1080`, `1366×768`, `768×1024`, `390×844`).

@@ -46,6 +46,7 @@ import {
   peekTransbordoWorkspaceLists,
 } from "@transbordo/services/transbordoWorkspace";
 import { emitSaidaChanged } from "@transbordo/lib/saidaSync";
+import { listAllAjustesManuais } from "@transbordo/lib/estoqueAjusteManual";
 import { promoverProdutosPorIds } from "@transbordo/lib/cadastroProdutosCentral";
 import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
 import {
@@ -328,12 +329,12 @@ export default function SaidaForm({
       });
     };
 
-    const hydrateEstoqueRows = (ents, transList, saics, vascs) => {
+    const hydrateEstoqueRows = (ents, transList, saics, vascs, ajustesList = []) => {
       const saldoCtx = createEstoqueSaldoContext(
         transList || [],
         saics || [],
         vascs || [],
-        [],
+        ajustesList || [],
         ents || []
       );
       return (ents || []).map((e) => {
@@ -401,7 +402,7 @@ export default function SaidaForm({
           );
         }
 
-        const [workspace, cliens, reservasList, historicoList] =
+        const [workspace, cliens, reservasList, historicoList, ajustesList] =
           await Promise.all([
             loadTransbordoWorkspaceLists(),
             entities.clientes.list().catch(() => []),
@@ -409,6 +410,7 @@ export default function SaidaForm({
               .filter({ status: "ativa" })
               .catch(() => []),
             listHistoricoTanquePendentes().catch(() => []),
+            listAllAjustesManuais().catch(() => []),
             saidaPromise,
           ]);
         if (cancelled) return;
@@ -418,9 +420,9 @@ export default function SaidaForm({
         const saics = workspace.saidas || [];
         const transList = workspace.transbordos || [];
 
-        // Se o workspace devolveu a mesma referência já hidratada do cache, evita recomputar O(N).
-        if (!cached || workspace !== cached) {
-          setEntradas(hydrateEstoqueRows(ents, transList, saics, vascs));
+        // Reidrata sempre que houver ajustes manuais (cache inicial não os tinha) ou novo snapshot.
+        if (!cached || workspace !== cached || (ajustesList && ajustesList.length > 0)) {
+          setEntradas(hydrateEstoqueRows(ents, transList, saics, vascs, ajustesList || []));
           setVasilhames(vascs);
           setSaidas(saics);
         }

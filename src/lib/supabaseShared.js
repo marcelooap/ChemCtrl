@@ -3,6 +3,7 @@
  * Evita o warning "Multiple GoTrueClient instances" e 401 intermitentes.
  */
 import { createClient } from '@supabase/supabase-js';
+import { safeLocalStorage } from '@/lib/safeStorage';
 
 const supabaseUrl = (
   import.meta.env.VITE_SUPABASE_URL ||
@@ -18,6 +19,17 @@ const supabaseAnonKey = (
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
+/** Injeta dinamicamente x-session-id em todas as chamadas REST do Supabase. */
+export function sessionAwareFetch(input, init = {}) {
+  const sessionId = safeLocalStorage.getItem('chemctrl_session_id') || '';
+  if (!sessionId) return fetch(input, init);
+  const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
+  if (!headers.has('x-session-id')) {
+    headers.set('x-session-id', sessionId);
+  }
+  return fetch(input, { ...init, headers });
+}
+
 /** Cliente único da plataforma — persistSession false (auth própria via x-session-id). */
 export const supabase = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey, {
@@ -26,6 +38,9 @@ export const supabase = isSupabaseConfigured
         autoRefreshToken: false,
         detectSessionInUrl: false,
         storageKey: 'chemctrl-shared-auth',
+      },
+      global: {
+        fetch: sessionAwareFetch,
       },
       realtime: {
         params: { eventsPerSecond: 10 },

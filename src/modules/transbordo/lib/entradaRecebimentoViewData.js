@@ -179,6 +179,77 @@ function buildTanquesRecebimento(
   };
 }
 
+function buildEmbaladosRecebimento(lotes, { entrada = null } = {}) {
+  const embaladoLotes = (lotes || []).filter(
+    (l) => resolveTipoRecebimento(l) === "embalado"
+  );
+  if (embaladoLotes.length === 0) return null;
+
+  let totalEmbalagens = 0;
+  let hasTotalEmbalagens = false;
+  let totalPaletes = 0;
+  let hasTotalPaletes = false;
+
+  const rows = embaladoLotes.map((l) => {
+    const tipoEmbalagem =
+      String(l.tipo_embalagem || entrada?.tipo_embalagem || "").trim() || "-";
+    const qtdEmbRaw =
+      l.quantidade_embalagens ?? entrada?.quantidade_embalagens ?? null;
+    const qtdEmbNum =
+      qtdEmbRaw != null && qtdEmbRaw !== "" ? Number(qtdEmbRaw) : NaN;
+    if (Number.isFinite(qtdEmbNum) && qtdEmbNum > 0) {
+      totalEmbalagens += qtdEmbNum;
+      hasTotalEmbalagens = true;
+    }
+
+    const pesoLiqRaw =
+      l.peso_liquido ??
+      l.capacidade_embalagem ??
+      entrada?.peso_liquido ??
+      entrada?.capacidade_embalagem ??
+      null;
+    const pesoLiqNum =
+      pesoLiqRaw != null && pesoLiqRaw !== "" ? Number(pesoLiqRaw) : NaN;
+    const unidade = String(
+      l.unidade_medida || entrada?.unidade_medida || ""
+    ).trim();
+    const pesoLiquidoFmt = Number.isFinite(pesoLiqNum)
+      ? `${formatQuantidade(pesoLiqNum, { empty: "-" })}${unidade ? ` ${unidade}` : ""}`
+      : "-";
+
+    const localArmazenagem =
+      String(l.local_armazenagem || entrada?.local_armazenagem || "").trim() ||
+      "-";
+
+    const paletesRaw = l.qtd_paletes ?? entrada?.qtd_paletes ?? null;
+    const paletesNum =
+      paletesRaw != null && paletesRaw !== "" ? Number(paletesRaw) : NaN;
+    if (Number.isFinite(paletesNum) && paletesNum >= 0) {
+      totalPaletes += paletesNum;
+      hasTotalPaletes = true;
+    }
+
+    return {
+      lote: l.lote || "-",
+      tipoEmbalagem,
+      quantidadeEmbalagens: Number.isFinite(qtdEmbNum)
+        ? formatQuantidade(qtdEmbNum, { empty: "-" })
+        : "-",
+      pesoLiquido: pesoLiquidoFmt,
+      localArmazenagem,
+      qtdPaletes: Number.isFinite(paletesNum) ? formatNum(paletesNum, 0) : "-",
+    };
+  });
+
+  return {
+    rows,
+    totalEmbalagens: hasTotalEmbalagens
+      ? formatQuantidade(totalEmbalagens, { empty: "-" })
+      : "-",
+    totalPaletes: hasTotalPaletes ? formatNum(totalPaletes, 0) : "-",
+  };
+}
+
 export function formatDateEntrada(dateStr) {
   if (!dateStr) return "-";
   const raw = String(dateStr);
@@ -315,6 +386,11 @@ function buildLotes(entrada) {
       densidade: entrada.densidade,
       tipo_recebimento: entrada.tipo_recebimento,
       embalado: entrada.embalado,
+      tipo_embalagem: entrada.tipo_embalagem,
+      quantidade_embalagens: entrada.quantidade_embalagens,
+      capacidade_embalagem: entrada.capacidade_embalagem,
+      local_armazenagem: entrada.local_armazenagem,
+      qtd_paletes: entrada.qtd_paletes,
       vasilhame_id: entrada.vasilhame_id,
       placa: entrada.placa,
       barril: entrada.barril,
@@ -608,6 +684,7 @@ export function buildEntradaRecebimentoViewModel({
       entradaId: refId,
       vasilhames,
     }),
+    embalados: buildEmbaladosRecebimento(lotes, { entrada }),
     pesagem: hasPesagem
       ? {
           ticket: entrada.granel_ticket

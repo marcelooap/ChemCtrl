@@ -210,6 +210,63 @@ export default function ComunicacaoRecebimentoDialog({
             </table>
           </CompactSection>
 
+          {view.embalados && (
+            <CompactSection title="Embalagens Recebidas">
+              <table className="w-full border border-border rounded overflow-hidden">
+                <thead>
+                  <tr>
+                    <th className={thClass}>Lote</th>
+                    <th className={thClass}>Tipo de Embalagem</th>
+                    <th className={`${thClass} text-right`}>Qtd. Embalagens</th>
+                    <th className={`${thClass} text-right`}>Peso Líq. / Emb.</th>
+                    <th className={thClass}>Local Armazenagem</th>
+                    <th className={`${thClass} text-right`}>Qtd. Paletes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {view.embalados.rows.map((r, i) => (
+                    <tr key={i}>
+                      <td className={tdClass}>{r.lote}</td>
+                      <td className={tdClass}>{r.tipoEmbalagem}</td>
+                      <td className={`${tdClass} text-right tabular-nums`}>
+                        {r.quantidadeEmbalagens}
+                      </td>
+                      <td className={`${tdClass} text-right tabular-nums`}>
+                        {r.pesoLiquido}
+                      </td>
+                      <td className={tdClass}>{r.localArmazenagem}</td>
+                      <td className={`${tdClass} text-right tabular-nums`}>
+                        {r.qtdPaletes}
+                      </td>
+                    </tr>
+                  ))}
+                  {view.embalados.rows.length > 1 ? (
+                    <tr className="bg-muted/40">
+                      <td
+                        colSpan={2}
+                        className={`${tdClass} font-semibold border-b-0`}
+                      >
+                        Total
+                      </td>
+                      <td
+                        className={`${tdClass} text-right tabular-nums font-semibold border-b-0`}
+                      >
+                        {view.embalados.totalEmbalagens}
+                      </td>
+                      <td className={`${tdClass} border-b-0`} />
+                      <td className={`${tdClass} border-b-0`} />
+                      <td
+                        className={`${tdClass} text-right tabular-nums font-semibold border-b-0`}
+                      >
+                        {view.embalados.totalPaletes}
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </CompactSection>
+          )}
+
           {view.tanques && (
             <CompactSection title="Tanques Recebidos">
               <table className="w-full border border-border rounded overflow-hidden">

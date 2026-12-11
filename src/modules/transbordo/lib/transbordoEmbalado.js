@@ -46,20 +46,28 @@ export function estoqueGrupoDoTransbordo(transbordoId) {
   return `TB:${transbordoId}`;
 }
 
-/** Identifica estoque gerado por destino unitário (bombona/tambor/IBC). */
+/**
+ * Identifica estoque legado gerado por destino unitário de OP de transbordo (TB:uuid).
+ * Entradas normais de recebimento embalado (ex.: One Way IBC, Tambor, Bombona) NÃO possuem
+ * transbordo_id nem grupo_entrada "TB:" e NUNCA devem ser tratadas como estoque de transbordo.
+ */
 export function isEstoqueEmbalagemUnitaria(estoqueItem) {
   if (!estoqueItem?.embalado) return false;
   const lote = estoqueItem.lotes?.[0] || {};
+  const grupo = String(estoqueItem.grupo_entrada || "");
+  const isFromTransbordo =
+    Boolean(estoqueItem.transbordo_id || lote.transbordo_id) ||
+    grupo.startsWith("TB:");
+  if (!isFromTransbordo) return false;
+
   const tipo = lote.tipo_embalagem || estoqueItem.tipo_embalagem || "";
   if (isDestinoEstoqueEmbalado(tipo) || isVasilhameLegadoEmbalado(tipo)) {
     return true;
   }
-  const grupo = String(estoqueItem.grupo_entrada || "");
   // Estoque criado por OP de transbordo (TB:uuid) com qtd de embalagens
   if (
-    grupo.startsWith("TB:") &&
-    (Number(estoqueItem.quantidade_embalagens) > 0 ||
-      Number(lote.quantidade_embalagens) > 0)
+    Number(estoqueItem.quantidade_embalagens) > 0 ||
+    Number(lote.quantidade_embalagens) > 0
   ) {
     return true;
   }
@@ -332,6 +340,15 @@ export async function migrateEstoqueEmbaladoParaVasilhames() {
 
   for (const e of candidatos) {
     const lote = e.lotes?.[0] || {};
+    // Defesa em profundidade: jamais migrar/excluir entrada normal de recebimento.
+    const transbordoIdGuard =
+      e.transbordo_id ||
+      lote.transbordo_id ||
+      (String(e.grupo_entrada || "").startsWith("TB:")
+        ? e.grupo_entrada.slice(3)
+        : null);
+    if (!transbordoIdGuard) continue;
+
     const tipo =
       lote.tipo_embalagem ||
       e.tipo_embalagem ||

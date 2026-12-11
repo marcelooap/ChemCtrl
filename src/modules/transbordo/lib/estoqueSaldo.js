@@ -4207,28 +4207,41 @@ export function listTankaIdsLinkedToEstoque(
  * Se `estoqueIds` for omitido/vazio, recalcula todos.
  */
 export async function syncEstoqueSaldos(estoqueIds, options = {}) {
-  const [{ entities }, { hydrateEstoqueTankFields }] = await Promise.all([
-    import("@transbordo/services/entities"),
-    import("@transbordo/services/estoqueProdutos"),
-  ]);
+  const [{ entities }, { hydrateEstoqueTankFields }, { listAllAjustesManuais }] =
+    await Promise.all([
+      import("@transbordo/services/entities"),
+      import("@transbordo/services/estoqueProdutos"),
+      import("@transbordo/lib/estoqueAjusteManual"),
+    ]);
 
   let allEstoque = options.allEstoque;
   let allTransbordos = options.allTransbordos;
   let allSaidas = options.allSaidas;
   let allVasilhames = options.allVasilhames;
+  let ajustesManuais = options.ajustesManuais;
 
-  if (!allEstoque || !allTransbordos || !allSaidas || !allVasilhames) {
-    const [estRaw, trans, saics, vascs] = await Promise.all([
+  if (
+    !allEstoque ||
+    !allTransbordos ||
+    !allSaidas ||
+    !allVasilhames ||
+    ajustesManuais == null
+  ) {
+    const [estRaw, trans, saics, vascs, ajRows] = await Promise.all([
       allEstoque
         ? Promise.resolve(allEstoque)
         : entities.estoque.list(null, { skipTankHydration: true }),
       allTransbordos ? Promise.resolve(allTransbordos) : entities.transbordos.list(),
       allSaidas ? Promise.resolve(allSaidas) : entities.saidas.list(),
       allVasilhames ? Promise.resolve(allVasilhames) : entities.vasilhames.list(),
+      ajustesManuais != null
+        ? Promise.resolve(ajustesManuais)
+        : listAllAjustesManuais().catch(() => []),
     ]);
     allVasilhames = vascs || [];
     allTransbordos = trans || [];
     allSaidas = saics || [];
+    ajustesManuais = ajRows || [];
     if (!allEstoque) {
       const tanksById = new Map(
         allVasilhames.filter((v) => v?.id).map((v) => [v.id, v])
@@ -4251,7 +4264,7 @@ export async function syncEstoqueSaldos(estoqueIds, options = {}) {
     allTransbordos,
     allSaidas,
     allVasilhames,
-    options.ajustesManuais || [],
+    ajustesManuais || [],
     allEstoque
   );
 
@@ -4266,15 +4279,67 @@ export async function syncEstoqueSaldos(estoqueIds, options = {}) {
       allVasilhames,
       saldoCtx
     );
+
+    // Calcula distribuição física por local garantindo soma exata === saldo_final.
+    let saldo_embalado = 0;
+    let saldo_tanque = 0;
+    let saldo_tanka = 0;
+    let hasLocais = false;
+    if (saldo_final <= 0) {
+      hasLocais = true;
+    } else {
+      const locais = computeEstoqueQuantidadesPorLocal(item, {
+        transbordos: allTransbordos,
+        vasilhames: allVasilhames,
+        saidas: allSaidas,
+        saldo: saldo_final,
+        saldoCtx,
+      });
+      const emb = Math.max(0, Number(locais?.patio) || 0);
+      const tq = Math.max(0, Number(locais?.vasilhames) || 0);
+      const tk = Math.max(0, Number(locais?.tankas) || 0);
+      const sumLoc = emb + tq + tk;
+      if (sumLoc > 0) {
+        const scale = Math.abs(sumLoc - saldo_final) > 0.001 ? saldo_final / sumLoc : 1;
+        saldo_embalado = roundQuantidade(emb * scale);
+        saldo_tanque = roundQuantidade(tq * scale);
+        saldo_tanka = roundQuantidade(tk * scale);
+        const residual = roundQuantidade(
+          saldo_final - (saldo_embalado + saldo_tanque + saldo_tanka)
+        );
+        if (residual !== 0) {
+          if (saldo_tanka >= saldo_tanque && saldo_tanka >= saldo_embalado) {
+            saldo_tanka = Math.max(0, roundQuantidade(saldo_tanka + residual));
+          } else if (saldo_tanque >= saldo_embalado) {
+            saldo_tanque = Math.max(0, roundQuantidade(saldo_tanque + residual));
+          } else {
+            saldo_embalado = Math.max(0, roundQuantidade(saldo_embalado + residual));
+          }
+        }
+        hasLocais = true;
+      }
+    }
+
     const patch = { id: item.id, saldo_final };
+    if (hasLocais) {
+      patch.saldo_embalado = saldo_embalado;
+      patch.saldo_tanque = saldo_tanque;
+      patch.saldo_tanka = saldo_tanka;
+    }
     if ((Number(item.saldo_inicial ?? item.quantidade) || 0) <= 0 && saldo_inicial > 0) {
       patch.saldo_inicial = saldo_inicial;
     }
     if (item.unidade_medida !== unidade_medida) {
       patch.unidade_medida = unidade_medida;
     }
+    const splitChanged =
+      hasLocais &&
+      (Math.abs((Number(item.saldo_embalado) || 0) - saldo_embalado) > 0.001 ||
+        Math.abs((Number(item.saldo_tanque) || 0) - saldo_tanque) > 0.001 ||
+        Math.abs((Number(item.saldo_tanka) || 0) - saldo_tanka) > 0.001);
     if (
       Math.abs((Number(item.saldo_final ?? item.saldo_atual) || 0) - saldo_final) > 0.001 ||
+      splitChanged ||
       patch.saldo_inicial != null ||
       patch.unidade_medida != null
     ) {
@@ -4287,6 +4352,7 @@ export async function syncEstoqueSaldos(estoqueIds, options = {}) {
       unidade_medida,
       saldo_final,
       saldo_atual: saldo_final,
+      ...(hasLocais ? { saldo_embalado, saldo_tanque, saldo_tanka } : {}),
       expedido: Math.max(0, saldo_inicial - saldo_final),
     };
   });

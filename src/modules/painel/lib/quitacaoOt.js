@@ -621,18 +621,18 @@ async function listQuitacaoOtFallback({
     const produtos = await fetchAllPages(
       () =>
         chemflowSupabase
-          .from('cadastro_produtos')
+          .from('01_cadastro_produtos')
           .select('id,codigo,filtrado')
           .order('codigo', { ascending: true }),
-      'cadastro_produtos'
+      '01_cadastro_produtos'
     );
     for (const p of produtos || []) {
       if (p?.id != null) filtradoById.set(String(p.id), Boolean(p.filtrado));
       const cod = asText(p?.codigo).toLowerCase();
       if (cod) filtradoByCodigo.set(cod, Boolean(p.filtrado));
     }
-  } catch {
-    /* ignore */
+  } catch (err) {
+    console.warn('[QuitacaoOT] Falha ao carregar 01_cadastro_produtos:', err);
   }
 
   const merged = [];
@@ -813,7 +813,7 @@ async function enrichFiltradoOperacao(rows) {
   if (codes.length > 0) {
     try {
       const { data, error } = await chemflowSupabase
-        .from('cadastro_produtos')
+        .from('01_cadastro_produtos')
         .select('codigo,filtrado')
         .in('codigo', codes);
       if (!error) {
@@ -821,9 +821,11 @@ async function enrichFiltradoOperacao(rows) {
           const cod = asText(p?.codigo).toLowerCase();
           if (cod) filtradoByCodigo.set(cod, Boolean(p.filtrado));
         }
+      } else {
+        console.warn('[QuitacaoOT] Erro ao consultar 01_cadastro_produtos:', error);
       }
-    } catch {
-      /* ignore */
+    } catch (err) {
+      console.warn('[QuitacaoOT] Falha ao consultar 01_cadastro_produtos:', err);
     }
   }
 

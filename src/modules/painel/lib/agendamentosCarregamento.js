@@ -857,18 +857,60 @@ export function hasTransporte(booking) {
   );
 }
 
+function isUuid(value) {
+  return UUID_RE.test(String(value || '').trim());
+}
+
+function uniqueIds(values) {
+  return [
+    ...new Set(
+      (values || []).map((value) => String(value || '').trim()).filter(isUuid)
+    ),
+  ];
+}
+
+function throwTransporteError(error) {
+  const detail = [error?.details, error?.hint].filter(Boolean).join(' — ');
+  const message = error?.message || 'Erro desconhecido';
+  throw new Error(
+    `[ChemFlow:t_agendamentos_carregamento.update] ${message}${detail ? ` (${detail})` : ''}`
+  );
+}
+
+/**
+ * Atualiza transporte sem `.single()`.
+ * O PostgREST responde "Cannot coerce the result to a single JSON object"
+ * quando o PATCH não devolve exatamente uma linha (0 ou várias). Pedir só
+ * `id` e aceitar a lista evita o erro e ainda confirma quantas linhas mudaram.
+ */
+async function patchTransporte(applyFilters, patch) {
+  let query = chemflowSupabase.from('t_agendamentos_carregamento').update(patch);
+  query = applyFilters(query);
+  const { data, error } = await query.select('id');
+  if (error) throwTransporteError(error);
+  return Array.isArray(data) ? data : [];
+}
+
 export async function updateTransporte({
   bookings,
   agendamentoId,
   transportadora,
   motorista,
   placa,
-  t,
 }) {
   const list = normalizeBookings(bookings);
-  const ids = list.map((row) => row.id).filter(Boolean);
-  if (agendamentoId && !ids.includes(agendamentoId)) ids.push(agendamentoId);
-  if (ids.length === 0) throw new Error('Agendamento inválido.');
+  const ids = uniqueIds([...list.map((row) => row.id), agendamentoId]);
+  const saidaIds = uniqueIds(list.map((row) => row.saida_id));
+  const codigos = [
+    ...new Set(list.map((row) => String(row.saida_codigo || '').trim()).filter(Boolean)),
+  ];
+  const slot = list.find((row) => row?.data && row?.horario) || list[0] || {};
+  const dataIso = String(slot.data || '').slice(0, 10);
+  const horario = String(slot.horario || '').trim();
+
+  if (ids.length === 0 && saidaIds.length === 0 && codigos.length === 0) {
+    throw new Error('Agendamento inválido.');
+  }
 
   const transportadoraNorm = normalizeNomeTransporte(transportadora);
   const motoristaNorm = normalizeNomeTransporte(motorista);
@@ -880,7 +922,38 @@ export async function updateTransporte({
     motorista: motoristaNorm || null,
     placa: placaNorm || null,
   };
-  await Promise.all(ids.map((id) => entities.agendamentosCarregamento.update(id, patch)));
+
+  const ativos = ['agendado', 'concluido'];
+  let updated = [];
+  if (ids.length > 0) {
+    updated = await patchTransporte((query) => query.in('id', ids), patch);
+  }
+  // O card pode estar com um id que não é o da linha (ou a linha mudou).
+  // O slot da saída continua identificando o agendamento visível.
+  if (updated.length === 0 && saidaIds.length > 0) {
+    updated = await patchTransporte((query) => {
+      let next = query.in('saida_id', saidaIds).in('status', ativos);
+      if (dataIso) next = next.eq('data', dataIso);
+      if (horario) next = next.eq('horario', horario);
+      return next;
+    }, patch);
+  }
+  if (updated.length === 0 && codigos.length > 0 && dataIso && horario) {
+    updated = await patchTransporte(
+      (query) =>
+        query
+          .in('saida_codigo', codigos)
+          .eq('data', dataIso)
+          .eq('horario', horario)
+          .in('status', ativos),
+      patch
+    );
+  }
+  if (updated.length === 0) {
+    throw new Error(
+      'Não foi possível salvar o transporte deste agendamento. Atualize a grade e tente novamente.'
+    );
+  }
 }
 
 /** Horário atual em America/Sao_Paulo no formato HH:MM. */
