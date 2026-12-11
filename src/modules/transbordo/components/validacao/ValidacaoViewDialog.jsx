@@ -27,6 +27,11 @@ import PrintContainerLabelDialog from "@industrializacao/components/vasilhames/P
 import NumberInputBr from "@transbordo/components/NumberInputBr";
 import DateInputBr from "@transbordo/components/cadastro/DateInputBr";
 import {
+  computeOperationDuration,
+  formatTimeHHMMInput,
+  isValidTimeHHMM,
+} from "@shared/lib/operationHours";
+import {
   formatMass,
   formatNum,
   formatVolume,
@@ -570,6 +575,8 @@ function buildResumoDraft(view, granel, transbordo) {
       granel?.lotes?.[0]?.densidade ||
       transbordo?.densidade ||
       "",
+    hr_inicia: String(transbordo?.hr_inicia || "").slice(0, 5),
+    hr_final: String(transbordo?.hr_final || "").slice(0, 5),
     observacoes: String(transbordo?.observacoes || "").trim(),
   };
 }
@@ -984,6 +991,16 @@ export default function ValidacaoViewDialog({
               : granel.lotes,
           }
         : null;
+      const hrInicia = String(resumoDraft.hr_inicia || "").trim();
+      const hrFinal = String(resumoDraft.hr_final || "").trim();
+      if ((hrInicia && !isValidTimeHHMM(hrInicia)) || (hrFinal && !isValidTimeHHMM(hrFinal))) {
+        setSaveError(
+          t("painel.operacional.ordemTransbordo.envaseModal.invalidTimeRange", {
+            defaultValue: "Informe os horários inicial e final válidos no formato HH:MM.",
+          })
+        );
+        return;
+      }
       const observacoes = String(resumoDraft.observacoes || "").trim();
       const nextTransbordo = transbordo
         ? {
@@ -991,6 +1008,8 @@ export default function ValidacaoViewDialog({
             data: resumoDraft.data || transbordo.data,
             cliente_nome: resumoDraft.cliente_nome || transbordo.cliente_nome,
             densidade: dens || transbordo.densidade,
+            hr_inicia: hrInicia || null,
+            hr_final: hrFinal || null,
             observacoes,
           }
         : null;
@@ -1277,15 +1296,58 @@ export default function ValidacaoViewDialog({
                     }
                   />
                   {transbordo ? (
-                    <div className="col-span-2 sm:col-span-3 lg:col-span-4">
+                    <>
                       <EditTextField
-                        label={t("transbordo.validacao.fields.observacoes")}
-                        value={resumoDraft.observacoes}
+                        label={t(
+                          "painel.operacional.ordemTransbordo.envaseModal.startTime",
+                          { defaultValue: "Horário inicial" }
+                        )}
+                        value={resumoDraft.hr_inicia}
                         onChange={(v) =>
-                          setResumoDraft((p) => ({ ...p, observacoes: v }))
+                          setResumoDraft((p) => ({
+                            ...p,
+                            hr_inicia: formatTimeHHMMInput(v),
+                          }))
                         }
+                        placeholder="HH:MM"
                       />
-                    </div>
+                      <EditTextField
+                        label={t(
+                          "painel.operacional.ordemTransbordo.envaseModal.endTime",
+                          { defaultValue: "Horário final" }
+                        )}
+                        value={resumoDraft.hr_final}
+                        onChange={(v) =>
+                          setResumoDraft((p) => ({
+                            ...p,
+                            hr_final: formatTimeHHMMInput(v),
+                          }))
+                        }
+                        placeholder="HH:MM"
+                      />
+                      <InfoField
+                        label={t(
+                          "painel.operacional.ordemTransbordo.envaseModal.operationTime",
+                          { defaultValue: "Tempo da operação" }
+                        )}
+                        value={
+                          computeOperationDuration(
+                            resumoDraft.hr_inicia,
+                            resumoDraft.hr_final
+                          ).label || "—"
+                        }
+                        mono
+                      />
+                      <div className="col-span-2 sm:col-span-3 lg:col-span-4">
+                        <EditTextField
+                          label={t("transbordo.validacao.fields.observacoes")}
+                          value={resumoDraft.observacoes}
+                          onChange={(v) =>
+                            setResumoDraft((p) => ({ ...p, observacoes: v }))
+                          }
+                        />
+                      </div>
+                    </>
                   ) : null}
                 </div>
               ) : (
@@ -1327,18 +1389,49 @@ export default function ValidacaoViewDialog({
                     }
                   />
                   {transbordo ? (
-                    <div className="col-span-2 sm:col-span-3 lg:col-span-4">
+                    <>
                       <InfoField
-                        label={t("transbordo.validacao.fields.observacoes")}
-                        value={
-                          String(
-                            transbordo?.observacoes ||
-                              transbordo?.observations ||
-                              ""
-                          ).trim() || "—"
-                        }
+                        label={t(
+                          "painel.operacional.ordemTransbordo.envaseModal.startTime",
+                          { defaultValue: "Horário inicial" }
+                        )}
+                        value={String(transbordo?.hr_inicia || "").trim() || "—"}
+                        mono
                       />
-                    </div>
+                      <InfoField
+                        label={t(
+                          "painel.operacional.ordemTransbordo.envaseModal.endTime",
+                          { defaultValue: "Horário final" }
+                        )}
+                        value={String(transbordo?.hr_final || "").trim() || "—"}
+                        mono
+                      />
+                      <InfoField
+                        label={t(
+                          "painel.operacional.ordemTransbordo.envaseModal.operationTime",
+                          { defaultValue: "Tempo da operação" }
+                        )}
+                        value={
+                          computeOperationDuration(
+                            transbordo?.hr_inicia,
+                            transbordo?.hr_final
+                          ).label || "—"
+                        }
+                        mono
+                      />
+                      <div className="col-span-2 sm:col-span-3 lg:col-span-4">
+                        <InfoField
+                          label={t("transbordo.validacao.fields.observacoes")}
+                          value={
+                            String(
+                              transbordo?.observacoes ||
+                                transbordo?.observations ||
+                                ""
+                            ).trim() || "—"
+                          }
+                        />
+                      </div>
+                    </>
                   ) : null}
                 </div>
               )}

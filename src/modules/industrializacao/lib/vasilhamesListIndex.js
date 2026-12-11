@@ -38,9 +38,23 @@ export function buildContainerRowIndex({
     if (!c?.id) continue;
     const prod = productionOf(c) || productionOfContainer(c, productions);
     const origins = effectiveOriginsOfContainer(containerOrigins, c);
+    const originOpNumbers = origins
+      .map((o) => String(o?.op_number || o?.numero_op || '').trim())
+      .filter(Boolean);
+    const primaryOpNumber =
+      String(c.op_number || '').trim() || originOpNumbers[0] || '';
+    const hasOpOrigin = Boolean(
+      primaryOpNumber ||
+        c.production_id ||
+        origins.some((o) => Boolean(o?.production_id)),
+    );
     meta.set(c.id, {
       production: prod,
       transferRel: transferLookup(c),
+      origins,
+      originOpNumbers,
+      primaryOpNumber,
+      hasOpOrigin,
       extraOriginCount: Math.max(0, origins.length - 1),
       displayVolume: containerDisplayVolume(c, productions),
       showFractionalBadge: isContainerFractional(c, prod, transfers),

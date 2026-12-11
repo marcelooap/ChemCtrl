@@ -460,8 +460,12 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       || '';
 
     const previousVolume = baseVol;
+    const resolvedOpNumber = complementTarget.op_number || production.op_number || null;
+    const resolvedProductionId = complementTarget.production_id || production.id || null;
     const updatedContainer = {
       ...complementTarget,
+      op_number: resolvedOpNumber,
+      production_id: resolvedProductionId,
       volume: newVolume,
       net_weight: net,
       gross_weight: gross,
@@ -470,6 +474,8 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       lot: dominantLot,
     };
     await supabase.Container.update(complementTarget.id, {
+      op_number: resolvedOpNumber,
+      production_id: resolvedProductionId,
       volume: newVolume,
       net_weight: net,
       gross_weight: gross,
@@ -526,7 +532,9 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       operator: operatorName,
       criado_por_nome: operatorName || null,
       status: 'No Pátio',
-      validacao: 'PENDENTE',
+      validacao: 'VALIDADO',
+      validado_por_nome: operatorName || null,
+      validado_em: new Date().toISOString(),
       original_package_qty: isUnitPackagingType(payload.type)
         ? parsePackageQty(payload.package_qty) || suggestPackageQty(payload.type, volume)
         : null,

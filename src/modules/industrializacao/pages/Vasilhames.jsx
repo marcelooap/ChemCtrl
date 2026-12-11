@@ -161,9 +161,15 @@ export default function Vasilhames() {
 
     return containers.filter((c) => {
       // Tankagem sem OP (ex.: glacial via sync/estoque) fica só na Tankagem.
-      // Envase de PA com OP (ex.: ACE 75) continua listado em Vasilhames.
+      // Envase de PA com OP (ex.: ACE 75) ou complementação de OP continua listado em Vasilhames.
       const isTank = String(c.type || '').toLowerCase().includes('tank');
-      if (isTank && !String(c.op_number || '').trim()) return false;
+      const rowMeta = rowIndex.get(c.id);
+      const hasOp = Boolean(
+        String(c.op_number || '').trim() ||
+          c.production_id ||
+          rowMeta?.hasOpOrigin
+      );
+      if (isTank && !hasOp) return false;
 
       let matchSearch;
       if (!q) {
@@ -177,8 +183,21 @@ export default function Vasilhames() {
           fractionalTransferIds
         );
       } else {
-        matchSearch = [c.product, c.client, c.container_number, c.barril_number, c.lot]
-          .some((v) => matchesSearchText(v, q));
+        const originSearchFields = (rowMeta?.origins || []).flatMap((o) => [
+          o?.op_number,
+          o?.numero_op,
+          o?.lot,
+          o?.lote,
+        ]);
+        matchSearch = [
+          c.product,
+          c.client,
+          c.container_number,
+          c.barril_number,
+          c.lot,
+          c.op_number,
+          ...originSearchFields,
+        ].some((v) => matchesSearchText(v, q));
       }
       const matchStatus = statusFilter === 'all' || c.status === statusFilter;
       const matchClient =
@@ -190,6 +209,7 @@ export default function Vasilhames() {
     deferredSearch,
     deferredClientFilter,
     productionMaps,
+    rowIndex,
     transfers,
     fractionalTransferIds,
     t,
@@ -710,9 +730,9 @@ export default function Vasilhames() {
                     <td className="px-4 py-2.5 text-sm font-bold text-muted-foreground">{fmtRegId(c.registration_id)}</td>
                     <td className="px-4 py-2.5 text-sm whitespace-nowrap">{c.created_date ? fmtDate(c.created_date, undefined, i18n.language) : na}</td>
                     <td className="px-4 py-2.5 font-semibold text-sm" style={{ color: '#2575D1' }}>
-                      {c.op_number ? (
+                      {(c.op_number || rowMeta?.primaryOpNumber) ? (
                         <span className="inline-flex items-center gap-1">
-                          {c.op_number}
+                          {c.op_number || rowMeta?.primaryOpNumber}
                           {(rowMeta?.extraOriginCount ?? 0) > 0 && (
                             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700">
                               +{rowMeta.extraOriginCount}
