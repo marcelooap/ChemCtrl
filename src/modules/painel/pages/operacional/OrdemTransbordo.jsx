@@ -29,6 +29,7 @@ import {
   VALIDACAO_MODULO,
   listValidacoesUnificadas,
 } from "@shared/services/validacaoUnificada";
+import { formatLoteColuna } from "@shared/lib/loteColuna";
 import { isProdutoAcabadoDaOrdem } from "@industrializacao/lib/paValidacaoOrdem";
 import {
   emptyDest,
@@ -3458,6 +3459,7 @@ function PendentesCard({ validacoes, t, onView, onPrint }) {
             <tbody>
               {validacoes.map((v) => {
                 const qtd = formatQty(v);
+                const loteCol = formatLoteColuna(v);
                 const origemBadges = resolveOrigemBadge(v);
                 return (
                 <tr
@@ -3506,8 +3508,8 @@ function PendentesCard({ validacoes, t, onView, onPrint }) {
                   <td className="px-4 py-2 text-foreground/80">
                     {[v.produto_codigo, v.produto_nome].filter(Boolean).join(" - ") || "-"}
                   </td>
-                  <td className="px-4 py-2 text-foreground/80">
-                    {v.lote || "-"}
+                  <td className="px-4 py-2 text-foreground/80" title={loteCol.title}>
+                    {loteCol.label}
                   </td>
                   <td className="px-4 py-2 text-right tabular-nums text-foreground/80">
                     {qtd.quantidade}

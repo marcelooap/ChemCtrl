@@ -305,6 +305,11 @@ export default function DestinoCard({
   })();
 
   const volumeEnvasado = roundVolume(destino.volume_total || destino.volume || 0);
+  const qtdEmbalagensExibida =
+    qtdEmbalagensFromVolume(
+      destino.volume_total ?? destino.volume,
+      destino.volume_por_embalagem
+    ) || destino.quantidade_embalagens || "";
   const unidadeLabel =
     String(unidadeEntrada || "L").trim().toLowerCase() === "kg"
       ? "kg"
@@ -900,16 +905,22 @@ export default function DestinoCard({
           />
           <IntegerField
             label="Qtd. Embalagens *"
-            value={destino.quantidade_embalagens || ""}
+            value={qtdEmbalagensExibida}
             onChange={(v) => {
               const qtd = Math.max(0, Math.round(Number(v) || 0));
               const volPor = roundVolume(destino.volume_por_embalagem || 0);
-              if (volPor > 0 && qtd > 0) {
+              const volAtual = roundVolume(
+                destino.volume_total ?? destino.volume ?? 0
+              );
+              const qtdAtual = qtdEmbalagensFromVolume(volAtual, volPor);
+              // Só expande o volume quando a contagem muda.
+              // IBC parcial (411 L / 1.000 L) já é 1 — blur não pode virar 1.000 L.
+              if (volPor > 0 && qtd > 0 && qtd !== qtdAtual) {
                 updateField("volume_total", roundVolume(qtd * volPor));
               } else {
                 const updated = {
                   ...destino,
-                  quantidade_embalagens: qtd,
+                  quantidade_embalagens: qtd > 0 ? qtd : qtdAtual,
                 };
                 recalc(updated);
                 onChange(updated);

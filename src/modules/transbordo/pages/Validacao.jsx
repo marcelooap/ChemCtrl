@@ -46,6 +46,7 @@ import {
 } from "@shared/services/validacaoUnificada";
 import { healValidacoesLotes } from "@transbordo/lib/cascadeEntradaUpdate";
 import { formatNum } from "@transbordo/lib/format";
+import { formatLoteColuna } from "@shared/lib/loteColuna";
 import { useValidacaoNovas } from "@transbordo/context/ValidacaoNovasContext";
 
 import {
@@ -315,6 +316,7 @@ export default function Validacao() {
         v.produto_nome,
         v.cliente_nome,
         v.lote,
+        ...formatLoteColuna(v).names,
       ]
         .filter(Boolean)
         .map((s) => String(s).toLowerCase());
@@ -642,6 +644,7 @@ export default function Validacao() {
                     : v.produto_nome || "-";
                   const isPendente = v.status === "pendente";
                   const qtd = resumoQuantidadeValidacao(v);
+                  const loteCol = formatLoteColuna(v);
                   const origemBadges = resolveOrigemBadge(v, t);
                   const qtdLabel = qtd.quantidade
                     ? `${formatNum(Number(qtd.quantidade), 2)}${
@@ -702,8 +705,8 @@ export default function Validacao() {
                         </span>
                       </td>
                       <td className="px-3 py-3 align-middle text-foreground">
-                        <span className="block truncate" title={v.lote || ""}>
-                          {v.lote || "-"}
+                        <span className="block truncate" title={loteCol.title}>
+                          {loteCol.label}
                         </span>
                       </td>
                       <td

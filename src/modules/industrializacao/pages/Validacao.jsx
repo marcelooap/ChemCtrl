@@ -49,6 +49,7 @@ import {
   syncIndValidacaoExpedicaoFromTransfer,
 } from "@industrializacao/lib/persistIndExpedicaoFromValidacao";
 import { formatNum } from "@transbordo/lib/format";
+import { formatLoteColuna } from "@shared/lib/loteColuna";
 import { useValidacaoNovas } from "@transbordo/context/ValidacaoNovasContext";
 import {
   RELATORIO_FROM,
@@ -290,6 +291,7 @@ export default function ValidacaoIndustrializacao() {
         v.produto_nome,
         v.cliente_nome,
         v.lote,
+        ...formatLoteColuna(v).names,
       ]
         .filter(Boolean)
         .map((s) => String(s).toLowerCase());
@@ -604,6 +606,7 @@ export default function ValidacaoIndustrializacao() {
                     : v.produto_nome || "-";
                   const isPendente = v.status === "pendente";
                   const qtd = resumoQuantidadeValidacaoInd(v);
+                  const loteCol = formatLoteColuna(v);
                   const qtdLabel = qtd.quantidade
                     ? `${formatNum(Number(qtd.quantidade), 2)}${
                         qtd.unidade_medida ? ` ${qtd.unidade_medida}` : ""
@@ -647,8 +650,8 @@ export default function ValidacaoIndustrializacao() {
                         </span>
                       </td>
                       <td className="px-3 py-3 align-middle text-foreground">
-                        <span className="block truncate" title={v.lote || ""}>
-                          {v.lote || "-"}
+                        <span className="block truncate" title={loteCol.title}>
+                          {loteCol.label}
                         </span>
                       </td>
                       <td

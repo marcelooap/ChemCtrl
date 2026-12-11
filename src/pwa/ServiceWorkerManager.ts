@@ -1,6 +1,7 @@
 import type { UpdateAvailableCallback } from './types';
+import { fetchVersionInfo, getInstalledVersion } from './version';
 
-const POLL_INTERVAL_MS = 5 * 60 * 1000;
+const POLL_INTERVAL_MS = 60 * 1000;
 const RELOAD_FALLBACK_MS = 1500;
 const CACHE_CLEAR_TIMEOUT_MS = 1500;
 
@@ -8,6 +9,7 @@ let registration: ServiceWorkerRegistration | null = null;
 let updateNotified = false;
 let isFirstActivation = !navigator.serviceWorker?.controller;
 let reloadScheduled = false;
+let initialBuildId: string | null = null;
 const listeners = new Set<UpdateAvailableCallback>();
 
 function notifyUpdate() {
@@ -34,8 +36,27 @@ function watchInstalling(worker: ServiceWorker) {
   });
 }
 
+async function checkVersionJson() {
+  if (updateNotified) return;
+  const info = await fetchVersionInfo();
+  if (!info) return;
+
+  if (!initialBuildId) {
+    initialBuildId = info.buildId || null;
+  }
+
+  const installedVersion = getInstalledVersion();
+  const versionChanged = Boolean(info.version && installedVersion && info.version !== installedVersion);
+  const buildChanged = Boolean(initialBuildId && info.buildId && info.buildId !== initialBuildId);
+
+  if (versionChanged || buildChanged) {
+    notifyUpdate();
+  }
+}
+
 function checkForUpdate() {
   registration?.update().catch(() => {});
+  void checkVersionJson();
 }
 
 function forceReload() {
@@ -126,10 +147,18 @@ export function initServiceWorkerManager(): () => void {
     checkForUpdate();
   };
 
+  const onFocus = () => {
+    checkForUpdate();
+  };
+
   navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
   navigator.serviceWorker.addEventListener('message', onMessage);
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('online', onOnline);
+  window.addEventListener('focus', onFocus);
+
+  // Captura buildId inicial da aba carregada
+  void checkVersionJson();
 
   navigator.serviceWorker
     .register('/sw.js', { updateViaCache: 'none' })
@@ -158,6 +187,7 @@ export function initServiceWorkerManager(): () => void {
     navigator.serviceWorker.removeEventListener('message', onMessage);
     document.removeEventListener('visibilitychange', onVisibilityChange);
     window.removeEventListener('online', onOnline);
+    window.removeEventListener('focus', onFocus);
     listeners.clear();
   };
 }

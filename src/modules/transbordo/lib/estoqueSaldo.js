@@ -532,6 +532,14 @@ function vasilhameMatchesEstoqueLote(vasilhame, loteEstoque) {
   return composicao.some((c) => normLoteKey(c?.lote) === loteEstoque);
 }
 
+/** True quando o lote foi editado manualmente na tela de Vasilhames (ex.: divergência de etiqueta). */
+function vasilhameHasManualLote(vasilhame) {
+  const composicao = Array.isArray(vasilhame?.composicao)
+    ? vasilhame.composicao
+    : [];
+  return composicao.some((c) => c?.lote_manual === true);
+}
+
 /**
  * Tanque misto: há stamp de estoque real além de stamp de tanka/vazio.
  * Só nesse caso o fallback por lote é seguro sem claim (ex.: BACTIREP).
@@ -1394,18 +1402,23 @@ export function getEstoqueWeightsForVasilhame(vasilhame, transbordos = [], estoq
         const idx = Number(c.origem_index);
         if (Number.isInteger(idx) && idx >= 0 && origens[idx]) {
           o = origens[idx];
-        } else if ((c.lote || "").trim()) {
-          const loteKey = String(c.lote).trim();
-          o = origens.find((x) => String(x.lote || "").trim() === loteKey);
         }
-        // Troca de lote (REP OF→OS / lote_manual): o lote exibido no tanque
-        // deixa de bater com origem.lote — vincula pelo id do estoque.
+        // Prioriza vínculo por id do estoque antes do lote — edição manual de lote
+        // na tela de Vasilhames não pode redirecionar a baixa para outra origem do OP.
         if (!o && (c.estoque_id || c.entrada_id)) {
           o = origens.find(
             (x) =>
-              idsEqual(x.entrada_id, c.estoque_id) ||
-              idsEqual(x.entrada_id, c.entrada_id)
+              (x.estoque_id &&
+                (idsEqual(x.estoque_id, c.estoque_id) ||
+                  idsEqual(x.estoque_id, c.entrada_id))) ||
+              ((x.tipo_origem || "") !== "tanka" &&
+                (idsEqual(x.entrada_id, c.estoque_id) ||
+                  idsEqual(x.entrada_id, c.entrada_id)))
           );
+        }
+        if (!o && (c.lote || "").trim()) {
+          const loteKey = String(c.lote).trim();
+          o = origens.find((x) => String(x.lote || "").trim() === loteKey);
         }
         if (!o?.entrada_id) continue;
         const qtd =
@@ -2304,8 +2317,15 @@ export function calcVasilhamesExpedidosPatio(
                 );
               }, 0)
             : 0;
-          if (!(fromLote > 0)) return;
-          qtd = fromLote;
+          if (fromLote > 0) {
+            qtd = fromLote;
+          } else if (vasilhameHasManualLote(v)) {
+            // Lote renomeado manualmente na tela de Vasilhames: mantém a fatia
+            // vinculada por id via FIFO/cadeia em vez de pular a baixa.
+            qtd = volBruto;
+          } else {
+            return;
+          }
         } else if (compositionStampsAreOnlyTankaIds(v, transbordos)) {
           // Stamp só de tanka: mantém a fatia FIFO/cadeia (volBruto).
           // Não redistribuir por lote entre entradas irmãs.
@@ -2423,22 +2443,74 @@ export function calcVasilhamesExpedidosPatio(
   }, 0);
 }
 
-/** Estoque IDs de origem afetados por um vasilhame (OP ou entrada direta). */
+/**
+ * Coleta os IDs reais de estoque de origem de um vasilhame (por id, nunca só por lote):
+ * 1) composição lastreada (`estoque_id`/`entrada_id`), descartando ids de tanka
+ * 2) origens diretas do OP (`getEstoqueWeightsForVasilhame`), descartando ids de tanka
+ * 3) cadeia FIFO tanka → vasilhame (`tankaFifoByVasId`)
+ * 4) entrada direta (`isVasilhameFromEntradaDireta`)
+ */
+function collectEstoqueIdsForVasilhame(
+  vasilhame,
+  transbordos = [],
+  estoqueList = [],
+  tankaFifoByVasId = null
+) {
+  const ids = new Set();
+  if (!vasilhame) return ids;
+
+  const tankaIds = collectTankaIdsForVasilhame(vasilhame, transbordos);
+  const addIfEstoqueId = (rawId) => {
+    if (rawId == null || String(rawId).trim() === "") return;
+    if (tankaIds.has(String(rawId))) return;
+    ids.add(rawId);
+  };
+
+  for (const c of Array.isArray(vasilhame.composicao) ? vasilhame.composicao : []) {
+    if (c?.estoque_id) addIfEstoqueId(c.estoque_id);
+    if (c?.entrada_id) addIfEstoqueId(c.entrada_id);
+  }
+
+  const weights = getEstoqueWeightsForVasilhame(vasilhame, transbordos);
+  weights.forEach((w, estoqueId) => {
+    if (w > 0) addIfEstoqueId(estoqueId);
+  });
+
+  if (vasilhame.id && tankaFifoByVasId) {
+    const byEst = tankaFifoByVasId.get(vasilhame.id);
+    if (byEst) {
+      for (const [estoqueId, vol] of byEst) {
+        if (Number(vol) > 0) addIfEstoqueId(estoqueId);
+      }
+    }
+  }
+
+  (estoqueList || []).forEach((e) => {
+    if (isVasilhameFromEntradaDireta(vasilhame, e)) ids.add(e.id);
+  });
+
+  return ids;
+}
+
+/** Estoque IDs de origem afetados por um vasilhame (OP, cadeia tanka ou entrada direta). */
 export function resolveEstoqueIdsFromVasilhame(
   vasilhame,
   transbordos = [],
   estoqueList = []
 ) {
   if (!vasilhame) return [];
-  const ids = new Set();
-  const weights = getEstoqueWeightsForVasilhame(vasilhame, transbordos);
-  weights.forEach((w, estoqueId) => {
-    if (w > 0) ids.add(estoqueId);
-  });
-  (estoqueList || []).forEach((e) => {
-    if (isVasilhameFromEntradaDireta(vasilhame, e)) ids.add(e.id);
-  });
-  return [...ids];
+  const tankaFifoByVasId =
+    transbordos && transbordos.length > 0
+      ? indexTankaFifoVasilhameShares(transbordos, [vasilhame]).byVasilhameId
+      : null;
+  return [
+    ...collectEstoqueIdsForVasilhame(
+      vasilhame,
+      transbordos,
+      estoqueList,
+      tankaFifoByVasId
+    ),
+  ];
 }
 
 function isTipoSaidaEmbalado(tipo) {
@@ -2495,6 +2567,16 @@ export function listSaidasHistoricoForEstoque(
   if (!id) return [];
 
   const vasilhameById = new Map((vasilhames || []).map((v) => [v.id, v]));
+  let tankaFifoByVasId = null;
+  const getTankaFifoByVasId = () => {
+    if (!tankaFifoByVasId) {
+      tankaFifoByVasId = indexTankaFifoVasilhameShares(
+        transbordos,
+        vasilhames
+      ).byVasilhameId;
+    }
+    return tankaFifoByVasId;
+  };
   const estoqueEmbalado =
     Boolean(estoqueItem?.embalado || estoqueItem?.lotes?.[0]?.embalado) ||
     resolveTipoRecebimentoEstoque(estoqueItem) === "embalado";
@@ -2539,12 +2621,24 @@ export function listSaidasHistoricoForEstoque(
         if (v) {
           // Item já baixado conta mesmo com a saída ainda Pendente na lista
           // (outros itens aguardando validação).
-          const weights = getEstoqueWeightsForVasilhame(
-            v,
-            transbordos,
-            estoqueItem
-          );
-          const w = weights.get(id) || 0;
+          let w = weightForEstoqueInVasilhame(v, transbordos, estoqueItem);
+          // Origem via tanka: resolve participação pela cadeia FIFO por id do estoque.
+          if (w <= 0) {
+            const byEst = getTankaFifoByVasId().get(v.id);
+            if (byEst && byEst.size > 0) {
+              let mine = 0;
+              let totalShare = 0;
+              for (const [estId, vol] of byEst) {
+                const n = Number(vol) || 0;
+                if (!(n > 0)) continue;
+                totalShare += n;
+                if (idsEqual(estId, id)) mine += n;
+              }
+              if (mine > 0 && totalShare > 0) {
+                w = mine / totalShare;
+              }
+            }
+          }
           if (w > 0) {
             linked = true;
             const massa =
@@ -2610,31 +2704,33 @@ export function listSaidasHistoricoForEstoque(
   );
 }
 
-/** Estoque IDs afetados por itens convencionais de uma saída. */
+/** Estoque IDs afetados por itens convencionais de uma saída (OP, cadeia tanka ou entrada direta). */
 export function resolveEstoqueIdsFromSaidaConvencional(
   itens = [],
   vasilhames = [],
   transbordos = [],
   estoqueList = []
 ) {
-  const vasilhameById = new Map((vasilhames || []).map((v) => [v.id, v]));
+  const vasilhameById = new Map(
+    (vasilhames || []).filter((v) => v?.id != null).map((v) => [String(v.id), v])
+  );
+  const tankaFifoByVasId =
+    transbordos && transbordos.length > 0
+      ? indexTankaFifoVasilhameShares(transbordos, vasilhames).byVasilhameId
+      : null;
   const ids = new Set();
   itens.forEach((item) => {
     if (isTanqueVazioItem(item)) return;
     if (item.tipo !== "convencional" || !item.vasilhame_id) return;
-    const v = vasilhameById.get(item.vasilhame_id);
+    const v = vasilhameById.get(String(item.vasilhame_id));
     if (!v) return;
 
-    // Origens via OP
-    const weights = getEstoqueWeightsForVasilhame(v, transbordos);
-    weights.forEach((w, estoqueId) => {
-      if (w > 0) ids.add(estoqueId);
-    });
-
-    // Entrada direta: vincula pelo vasilhame_id / composição
-    (estoqueList || []).forEach((e) => {
-      if (isVasilhameFromEntradaDireta(v, e)) ids.add(e.id);
-    });
+    collectEstoqueIdsForVasilhame(
+      v,
+      transbordos,
+      estoqueList,
+      tankaFifoByVasId
+    ).forEach((estoqueId) => ids.add(estoqueId));
   });
   return [...ids];
 }
@@ -2964,6 +3060,10 @@ function resolveQuantidadeEstoqueNoVasilhame(
   );
   const loteCompativel =
     !loteEstoque || vasilhameMatchesEstoqueLote(vasilhame, loteEstoque);
+  // Edição manual de lote na tela de Vasilhames (ex.: etiqueta divergente)
+  // não pode romper o vínculo por id da cadeia FIFO/OP com o estoque de origem.
+  const loteCompativelPorId =
+    loteCompativel || vasilhameHasManualLote(vasilhame);
 
   const estoqueStamps = collectComposicaoEstoqueStamps(composicao);
   const hasEstoqueStamps = estoqueStamps.size > 0;
@@ -3046,9 +3146,10 @@ function resolveQuantidadeEstoqueNoVasilhame(
   }
 
   // FIFO real da tanka prevalece sobre rótulo — mas só se o lote do tanque
-  // for compatível com esta entrada (evita 335 roubar T220 rotulado 2606180624).
+  // for compatível com esta entrada (evita 335 roubar T220 rotulado 2606180624),
+  // exceto quando o lote foi editado manualmente na tela de Vasilhames.
   const fifoShare = tankaFifoShareOperacional(estoqueItem, vasilhame, saldoCtx);
-  if (fifoShare > 0 && loteCompativel) {
+  if (fifoShare > 0 && loteCompativelPorId) {
     return capToTankPhysical(fifoShare, fifoShare);
   }
   // Outro estoque é dono FIFO consistente com o lote do tanque → não cair
@@ -3056,7 +3157,7 @@ function resolveQuantidadeEstoqueNoVasilhame(
   // físico manda (fallthrough para o dono do lote).
   if (vasilhameHasTankaFifoShares(vasilhame, saldoCtx)) {
     if (tankaFifoHasOwnerMatchingTankLote(vasilhame, saldoCtx)) return 0;
-    if (!loteCompativel) return 0;
+    if (!loteCompativelPorId) return 0;
   }
 
   // Tanque misto (ex.: 700,2 L stamp tanka OF-1428 + 799,8 L stamp estoque OF-1393):
@@ -3419,9 +3520,11 @@ export function computeEstoqueQuantidadesPorLocal(
       const v = vasilhameById.get(vasId);
       if (!v || isVasilhameExpedido(v)) continue;
       if ((v.status || "No Pátio") !== "No Pátio") continue;
-      // FIFO inconsistente com o rótulo do tanque: não inflar o orçamento.
+      // FIFO inconsistente com o rótulo do tanque: não inflar o orçamento,
+      // exceto quando o lote foi renomeado manualmente na tela de Vasilhames.
       if (
         loteEstoquePhysEarly &&
+        !vasilhameHasManualLote(v) &&
         !vasilhameMatchesEstoqueLote(v, loteEstoquePhysEarly)
       ) {
         continue;
@@ -3583,9 +3686,11 @@ export function computeEstoqueQuantidadesPorLocal(
     if ((v.status || "No Pátio") !== "No Pátio") continue;
 
     // Rótulo físico do tanque manda sobre fatia FIFO de outro lote
-    // (O-39: 335 não reivindica T220 rotulado 2606180624).
+    // (O-39: 335 não reivindica T220 rotulado 2606180624), exceto quando
+    // o lote foi renomeado manualmente na tela de Vasilhames.
     if (
       loteEstoqueFifo &&
+      !vasilhameHasManualLote(v) &&
       !vasilhameMatchesEstoqueLote(v, loteEstoqueFifo)
     ) {
       continue;
@@ -3729,7 +3834,9 @@ export function computeEstoqueQuantidadesPorLocal(
         // rotulados com o lote do 370 (TEG Vibra).
         const mine = tankaFifoShareOperacional(estoqueItem, v, saldoCtx);
         const loteOk =
-          !loteEstoque || vasilhameMatchesEstoqueLote(v, loteEstoque);
+          !loteEstoque ||
+          vasilhameHasManualLote(v) ||
+          vasilhameMatchesEstoqueLote(v, loteEstoque);
         if (mine > 0 && loteOk) {
           const qtdLimited = Math.min(mine, roomOp);
           const qtd = claimVasilhameQtyAgainstPatio(

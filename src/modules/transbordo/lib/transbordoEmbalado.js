@@ -462,8 +462,21 @@ export async function migrateEstoqueEmbaladoParaVasilhames() {
 }
 
 /**
- * Mescla N registros unitários do mesmo tipo em 1 linha agregada
- * (ex.: 3× "01 x Bombonas" → "03 x Bombonas de 200 L").
+ * Volume efetivo por embalagem (L) para diferenciar unidades cheias de fracionadas
+ * (ex.: 1.000 L vs 411 L em One Way (IBC) não devem ser mesclados em "02 x").
+ */
+function unitVolumeKeyOfUnitario(row) {
+  const vol = roundVolume(row?.volume || 0);
+  const qtd = Math.max(1, getQuantidadeEmbalagensFromVasilhame(row) || 1);
+  if (vol > 0) return String(roundVolume(vol / qtd));
+  const volEmb = roundVolume(getVolumePorEmbalagemFromVasilhame(row) || 0);
+  return volEmb > 0 ? String(volEmb) : "";
+}
+
+/**
+ * Mescla N registros unitários do mesmo tipo e mesmo volume por unidade em 1 linha agregada
+ * (ex.: 3× "01 x Bombonas" de 200 L → "03 x Bombonas de 200 L").
+ * Unidades com volumes distintos (ex.: 1.000 L + 411 L) permanecem em linhas separadas.
  */
 export function consolidateUnitarioVasilhameRecords(records = []) {
   const others = [];
@@ -474,11 +487,12 @@ export function consolidateUnitarioVasilhameRecords(records = []) {
       others.push(row);
       continue;
     }
-    const key = String(row.tipo || "").trim();
-    if (!key) {
+    const tipo = String(row.tipo || "").trim();
+    if (!tipo) {
       others.push(row);
       continue;
     }
+    const key = `${tipo}|${unitVolumeKeyOfUnitario(row)}`;
 
     const existing = byTipo.get(key);
     if (!existing) {
@@ -652,7 +666,7 @@ export async function consolidateUnitarioVasilhamesDuplicados() {
   for (const v of candidatos) {
     const op = opKeyOfUnitario(v);
     if (!op) continue;
-    const key = `${op}|${String(v.tipo || "").trim()}|${statusKeyOfUnitario(v)}`;
+    const key = `${op}|${String(v.tipo || "").trim()}|${unitVolumeKeyOfUnitario(v)}|${statusKeyOfUnitario(v)}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(v);
   }
@@ -733,6 +747,167 @@ export async function consolidateUnitarioVasilhamesDuplicados() {
   }
 
   return { mergedGroups, deleted, details };
+}
+
+/**
+ * Desfaz consolidação indevida de destinos unitários com volumes distintos
+ * (ex.: 1.000 L + 411 L do mesmo OP que haviam sido mesclados em 1 linha "02 x").
+ * Idempotente: atua apenas quando há 1 registro No Pátio para 2+ grupos de volume no OP.
+ */
+export async function splitConsolidatedUnitarioVasilhames(
+  vasilhames = [],
+  transbordos = []
+) {
+  let updated = 0;
+  let created = 0;
+
+  for (const t of transbordos || []) {
+    const destinos = Array.isArray(t?.destinos) ? t.destinos : [];
+    if (destinos.length < 2) continue;
+
+    // Agrupa destinos unitários do OP por tipo
+    const destinosByTipo = new Map();
+    destinos.forEach((d, idx) => {
+      const tipo = String(d?.tipo_embalagem || "").trim();
+      if (!isDestinoEstoqueEmbalado(tipo)) return;
+      if (!destinosByTipo.has(tipo)) destinosByTipo.set(tipo, []);
+      destinosByTipo.get(tipo).push({ destino: d, destinoIndex: idx });
+    });
+
+    for (const [tipo, entries] of destinosByTipo) {
+      if (entries.length < 2) continue;
+
+      const dens = parseDensidade(t.densidade);
+      // Agrupa por volume por embalagem (igual a consolidateUnitarioVasilhameRecords)
+      const expectedGroups = [];
+      const groupMap = new Map();
+      for (const { destino: d, destinoIndex } of entries) {
+        const vol = roundVolume(d.volume_total || d.volume || 0);
+        if (vol <= 0) continue;
+        const volPorEmb = roundVolume(
+          d.volume_por_embalagem || VOLUME_PADRAO_EMBALAGEM[tipo] || 0
+        );
+        const qtd =
+          qtdEmbalagensFromVolume(vol, volPorEmb) ||
+          Math.max(1, Math.ceil(Number(d.quantidade_embalagens) || 1));
+        const peso =
+          d.peso_liquido != null && d.peso_liquido !== ""
+            ? roundMass(d.peso_liquido)
+            : dens > 0
+              ? roundMass(vol * dens)
+              : 0;
+        const unitVolKey = String(roundVolume(vol / Math.max(1, qtd)));
+        if (!groupMap.has(unitVolKey)) {
+          const item = {
+            destinoIndex,
+            qtd,
+            volume: vol,
+            peso_liquido: peso,
+            volPorEmb,
+            lote: d.lote || "",
+          };
+          groupMap.set(unitVolKey, item);
+          expectedGroups.push(item);
+        } else {
+          const acc = groupMap.get(unitVolKey);
+          acc.qtd += qtd;
+          acc.volume = roundVolume(acc.volume + vol);
+          acc.peso_liquido = roundMass(acc.peso_liquido + peso);
+        }
+      }
+
+      if (expectedGroups.length < 2) continue;
+
+      const codigo = String(t.codigo_transbordo || "").trim();
+      const matching = (vasilhames || []).filter((v) => {
+        if (String(v.tipo || "").trim() !== tipo) return false;
+        if (t.id && v.transbordo_id && String(v.transbordo_id) === String(t.id)) {
+          return true;
+        }
+        return Boolean(
+          codigo &&
+            (String(v.numero_op || "").trim() === codigo ||
+              String(v.codigo || "").trim() === codigo)
+        );
+      });
+
+      // Só atua quando existe exatamente 1 registro No Pátio (mesclado indevidamente).
+      if (matching.length !== 1) continue;
+      const primary = matching[0];
+      if ((primary.status || "No Pátio") !== "No Pátio" || primary.data_saida) {
+        continue;
+      }
+
+      const [firstGroup, ...extraGroups] = expectedGroups;
+      const baseLote = primary.lote || firstGroup.lote || "";
+      const baseComp0 =
+        Array.isArray(primary.composicao) && primary.composicao.length > 0
+          ? primary.composicao[0]
+          : {};
+
+      const buildComp = (grp) => [
+        {
+          ...baseComp0,
+          lote: grp.lote || baseLote,
+          quantidade_l: grp.volume,
+          quantidade_kg: grp.peso_liquido,
+          quantidade_embalagens: grp.qtd,
+          volume_por_embalagem: grp.volPorEmb || baseComp0.volume_por_embalagem || 0,
+          transbordo_codigo: codigo || primary.numero_op || primary.codigo || "",
+          data: baseComp0.data ?? t.data ?? null,
+        },
+      ];
+
+      await entities.vasilhames.update(primary.id, {
+        placa: buildPlacaEmbalagens(firstGroup.qtd || 1, tipo),
+        barril: "",
+        volume: firstGroup.volume,
+        peso_liquido: firstGroup.peso_liquido,
+        peso_bruto: roundMass((Number(primary.tara) || 0) + firstGroup.peso_liquido),
+        destino_index: firstGroup.destinoIndex,
+        composicao: buildComp(firstGroup),
+      });
+      updated += 1;
+
+      const toCreate = extraGroups.map((grp) => ({
+        codigo: primary.codigo || codigo,
+        transbordo_id: primary.transbordo_id || t.id || null,
+        origem: primary.origem || "transbordo",
+        numero_op: primary.numero_op || codigo,
+        placa: buildPlacaEmbalagens(grp.qtd || 1, tipo),
+        barril: "",
+        tipo,
+        produto_id: primary.produto_id || null,
+        produto_nome: primary.produto_nome || t.produto_nome || "",
+        produto_codigo: primary.produto_codigo || t.produto_codigo || "",
+        cliente_id: primary.cliente_id || null,
+        cliente_nome: primary.cliente_nome || t.cliente_nome || "",
+        lote: grp.lote || baseLote,
+        densidade: primary.densidade || t.densidade || "",
+        volume: grp.volume,
+        tara: 0,
+        peso_liquido: grp.peso_liquido,
+        peso_bruto: grp.peso_liquido,
+        lacres: "",
+        eslinga: "",
+        gps: "",
+        menor_teste: null,
+        observacao: primary.observacao || "",
+        status: "No Pátio",
+        responsavel: primary.responsavel || "",
+        fracionado: false,
+        composicao: buildComp(grp),
+        destino_index: grp.destinoIndex,
+      }));
+
+      if (toCreate.length > 0) {
+        await entities.vasilhames.bulkCreate(toCreate);
+        created += toCreate.length;
+      }
+    }
+  }
+
+  return { updated, created };
 }
 
 /**

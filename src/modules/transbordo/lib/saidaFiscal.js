@@ -791,10 +791,14 @@ export async function applySaidaFiscalToggle(
   }
 
   // Estoques afetados pelo movimento fiscal de embalado e convencional.
+  // Usa os itens já remapeados (`updatedItens`) e a lista fresca de vasilhames
+  // (`vasilhameById`) para resolver sempre pelo ID real do tanque e sua origem
+  // em estoque — mesmo quando o lote foi editado na tela de Vasilhames ou o
+  // vasilhame_id foi remapeado após regravação de transbordo.
   const embaladoIds = itens.flatMap((i) => estoqueIdsFromSaidaItem(i));
   const convencionalIds = resolveEstoqueIdsFromSaidaConvencional(
-    itens,
-    vasilhames,
+    updatedItens,
+    [...vasilhameById.values()],
     allTransbordos,
     estoque
   );

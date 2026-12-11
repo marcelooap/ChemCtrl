@@ -2648,9 +2648,7 @@
     "changeTitle": "Change language",
     "changeConfirm": "Are you sure you want to change the language to {{language}}?",
     "ptBR": "Português (Brasil)",
-    "en": "English",
-    "es": "Español",
-    "fr": "Français"
+    "en": "English"
   },
   "theme": {
     "label": "Theme",

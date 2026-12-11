@@ -5,28 +5,22 @@ import { safeLocalStorage } from '@/lib/safeStorage';
 export const STORAGE_KEY = 'chemctrl-locale';
 export const DEFAULT_LOCALE = 'pt-BR';
 
-export const SUPPORTED_LANGUAGES = ['pt-BR', 'en', 'es', 'fr'] as const;
+export const SUPPORTED_LANGUAGES = ['pt-BR', 'en'] as const;
 export type SupportedLocale = (typeof SUPPORTED_LANGUAGES)[number];
 
 export const LANGUAGE_LABELS: Record<SupportedLocale, string> = {
   'pt-BR': 'Português (Brasil)',
   en: 'English',
-  es: 'Español',
-  fr: 'Français',
 };
 
 export const LANGUAGE_FLAGS: Record<SupportedLocale, string> = {
   'pt-BR': '🇧🇷',
   en: '🇺🇸',
-  es: '🇪🇸',
-  fr: '🇫🇷',
 };
 
 const localeLoaders: Record<SupportedLocale, () => Promise<{ default: object }>> = {
   'pt-BR': () => import('./pt-BR.json'),
   en: () => import('./en.json'),
-  es: () => import('./es.json'),
-  fr: () => import('./fr.json'),
 };
 
 const loadedLocales = new Set<string>();

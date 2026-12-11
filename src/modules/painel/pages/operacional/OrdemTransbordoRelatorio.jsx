@@ -27,6 +27,8 @@ import {
   formatDensidade,
   formatMass,
   formatNum,
+  qtdEmbalagensFromVolume,
+  contarEmbalagensUnitarias,
   litrosFromMassaKg,
   massaKgFromLitrosOperacionais,
   parseDensidade,
@@ -580,6 +582,16 @@ function destinoPesoLiquido(item, volL, dens) {
   return 0;
 }
 
+/** IBC/bombona/tambor: fração de embalagem (ex.: 0,411) ainda é 1 unidade física. */
+function qtdEmbFisicaDestino(item) {
+  const fromVol = qtdEmbalagensFromVolume(
+    item?.volume_total ?? item?.volume,
+    item?.volume_por_embalagem
+  );
+  if (fromVol > 0) return fromVol;
+  return contarEmbalagensUnitarias(item?.quantidade_embalagens);
+}
+
 function buildDestinoRow(item, index, kind, t, { origens = [], densidade } = {}) {
   const volL = destinoVolumeOperacionalL(item, origens, densidade);
   const volumeText = volumeOrDash(volL);
@@ -596,9 +608,14 @@ function buildDestinoRow(item, index, kind, t, { origens = [], densidade } = {})
     ),
     placaBarril: formatPlacaBarril(item?.placa, item?.barril),
     quantidade:
-      Number(item?.quantidade_embalagens) > 0
-        ? formatNum(Number(item.quantidade_embalagens))
-        : DASH,
+      kind === "embalado"
+        ? (() => {
+            const qtd = qtdEmbFisicaDestino(item);
+            return qtd > 0 ? formatNum(qtd) : DASH;
+          })()
+        : Number(item?.quantidade_embalagens) > 0
+          ? formatNum(Number(item.quantidade_embalagens))
+          : DASH,
     volume: fracionado ? (
       <div className="a4-cell-stack">
         <span>{volumeText}</span>

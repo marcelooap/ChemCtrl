@@ -9,7 +9,7 @@ const featureKeys = JSON.parse(
   fs.readFileSync(path.join(__dirname, 'feature-i18n-keys.json'), 'utf8')
 );
 
-for (const locale of ['en', 'es', 'fr', 'pt-BR']) {
+for (const locale of ['en', 'pt-BR']) {
   const filePath = path.join(i18nDir, `${locale}.json`);
   const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
   const patch = featureKeys[locale];

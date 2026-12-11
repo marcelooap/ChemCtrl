@@ -44,12 +44,30 @@ export function roundVolume(v) {
   return Math.round(n * 1000) / 1000;
 }
 
-/** Qtd. de embalagens (permite fração, ex.: 2,126 IBC). */
+/**
+ * Embalagens físicas a partir de uma quantidade já gravada.
+ * Fração em (0, 1) — IBC/bombona/tambor parcial — conta como 1 unidade.
+ * A partir de 1, mantém o inteiro mais próximo (não reabre histórico agregado).
+ */
+export function contarEmbalagensUnitarias(value) {
+  const n = Number(value);
+  if (!(n > 0) || !Number.isFinite(n)) return 0;
+  if (n < 1) return 1;
+  return Math.max(1, Math.round(n));
+}
+
+/**
+ * Qtd. de embalagens físicas (IBC, bombona, tambor).
+ * Qualquer volume positivo abaixo da capacidade ainda é 1 embalagem
+ * (411 L num IBC de 1.000 L → 1). O resto acima das cheias abre outra.
+ */
 export function qtdEmbalagensFromVolume(total, volumePorEmbalagem) {
   const t = roundVolume(total);
   const per = roundVolume(volumePorEmbalagem);
   if (!(t > 0) || !(per > 0)) return 0;
-  return roundVolume(t / per);
+  const cheias = Math.floor((t + 1e-9) / per);
+  const resto = roundVolume(t - cheias * per);
+  return Math.max(1, cheias + (resto > 0 ? 1 : 0));
 }
 
 /**

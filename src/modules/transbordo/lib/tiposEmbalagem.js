@@ -3,6 +3,8 @@
  * value = valor persistido; label = texto exibido.
  */
 
+import { contarEmbalagensUnitarias, qtdEmbalagensFromVolume } from "@transbordo/lib/format";
+
 export const TIPOS_EMBALAGEM_ENTRADA = [
   "One Way (IBC)",
   "Tambor",
@@ -142,7 +144,7 @@ function pluralizeLabelEmbalagem(label) {
  * Ex.: 4 × Bombona de 200 L → "04 x Bombonas de 200 L"
  */
 export function buildPlacaEmbalagens(quantidade, tipoEmbalagem) {
-  const qtd = Math.max(0, Math.round(Number(quantidade) || 0));
+  const qtd = contarEmbalagensUnitarias(quantidade);
   const n = String(qtd).padStart(2, "0");
   const plural = pluralizeLabelEmbalagem(
     labelTipoEmbalagem(tipoEmbalagem) || tipoEmbalagem
@@ -156,15 +158,15 @@ export function getQuantidadeEmbalagensFromVasilhame(vasilhame) {
   const fromComp = (vasilhame.composicao || []).find(
     (c) => Number(c.quantidade_embalagens) > 0
   )?.quantidade_embalagens;
-  if (fromComp > 0) return Math.round(Number(fromComp));
+  if (fromComp > 0) return contarEmbalagensUnitarias(fromComp);
 
   const fromField = Number(vasilhame.quantidade_embalagens);
-  if (fromField > 0) return Math.round(fromField);
+  if (fromField > 0) return contarEmbalagensUnitarias(fromField);
 
   const volPadrao = VOLUME_PADRAO_EMBALAGEM[vasilhame.tipo];
   const volume = Number(vasilhame.volume) || 0;
   if (volPadrao > 0 && volume > 0) {
-    return Math.max(1, Math.round(volume / volPadrao));
+    return qtdEmbalagensFromVolume(volume, volPadrao);
   }
 
   const m = String(vasilhame.placa || "").match(/^(\d+)\s*x\s*/i);

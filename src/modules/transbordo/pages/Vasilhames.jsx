@@ -107,7 +107,10 @@ import {
   getVolumePorEmbalagemFromVasilhame,
   buildPlacaEmbalagens,
 } from "@transbordo/lib/tiposEmbalagem";
-import { consolidateUnitarioVasilhamesDuplicados } from "@transbordo/lib/transbordoEmbalado";
+import {
+  consolidateUnitarioVasilhamesDuplicados,
+  splitConsolidatedUnitarioVasilhames,
+} from "@transbordo/lib/transbordoEmbalado";
 import NumberInputBr from "@transbordo/components/NumberInputBr";
 import PrintContainerLabelDialog from "@industrializacao/components/vasilhames/PrintContainerLabelDialog";
 import {
@@ -532,14 +535,21 @@ export default function Vasilhames() {
       let { vasilhames: vas, transbordos: trans, estoque: ests, saidas: saidasList } =
         workspace;
 
-      // Consolida bombonas/IBC/tambores No Pátio do mesmo OP em 1 linha (1x por sessão).
+      // Consolida bombonas/IBC/tambores No Pátio do mesmo OP em 1 linha (1x por sessão)
+      // e desfaz mesclagem indevida quando os volumes por unidade diferem (ex.: 1.000 L + 411 L).
       if (!Vasilhames._unitConsolidationRan) {
         Vasilhames._unitConsolidationRan = true;
         try {
+          const splitRes = await splitConsolidatedUnitarioVasilhames(vas, trans);
           const consolidated = await consolidateUnitarioVasilhamesDuplicados();
-          if (consolidated?.mergedGroups > 0 || consolidated?.deleted > 0) {
+          if (
+            splitRes?.updated > 0 ||
+            splitRes?.created > 0 ||
+            consolidated?.mergedGroups > 0 ||
+            consolidated?.deleted > 0
+          ) {
             wroteSomething = true;
-            // Lista de base mudou (linhas removidas/fundidas): relê antes dos heals.
+            // Lista de base mudou (linhas removidas/fundidas/separadas): relê antes dos heals.
             const fresh = await loadTransbordoWorkspaceLists({ force: true });
             vas = fresh.vasilhames;
             trans = fresh.transbordos;
@@ -1124,6 +1134,12 @@ export default function Vasilhames() {
         let nextComp;
         if (prevComp.length === 0) {
           const vol = Number(data.volume ?? editingVasilhame.volume) || 0;
+          const origemIds = resolveEstoqueIdsFromVasilhame(
+            editingVasilhame,
+            transbordos,
+            [...estoqueById.values()]
+          );
+          const inferredEstoqueId = origemIds.length === 1 ? origemIds[0] : null;
           nextComp = newLote
             ? [
                 {
@@ -1134,9 +1150,11 @@ export default function Vasilhames() {
                     Number(data.peso_liquido ?? editingVasilhame.peso_liquido) ||
                     0,
                   estoque_id:
-                    editingVasilhame.composicao?.[0]?.estoque_id || null,
+                    editingVasilhame.composicao?.[0]?.estoque_id ||
+                    inferredEstoqueId,
                   entrada_id:
-                    editingVasilhame.composicao?.[0]?.entrada_id || null,
+                    editingVasilhame.composicao?.[0]?.entrada_id ||
+                    inferredEstoqueId,
                   transbordo_codigo:
                     editingVasilhame.numero_op ||
                     editingVasilhame.codigo ||

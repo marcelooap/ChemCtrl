@@ -71,7 +71,7 @@ export default function OrdersCalendarDialog({ open, onOpenChange, orders = [] }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl w-[95vw] max-h-[90vh] flex flex-col overflow-hidden">
+      <DialogContent className="max-w-5xl w-[96vw] max-h-[90vh] flex flex-col overflow-hidden">
         <DialogHeader className="pb-2 border-b border-border">
           <div className="flex items-center justify-between gap-3 pr-6 flex-wrap">
             <DialogTitle className="flex items-center gap-2 text-base font-semibold">
@@ -140,7 +140,7 @@ export default function OrdersCalendarDialog({ open, onOpenChange, orders = [] }
           <div className="grid grid-cols-7 gap-1.5">
             {calendarCells.map((cell) => {
               if (cell.empty) {
-                return <div key={cell.key} className="min-h-[82px] rounded-lg bg-muted/15 dark:bg-slate-900/20" />;
+                return <div key={cell.key} className="min-h-[96px] rounded-lg bg-muted/15 dark:bg-slate-900/20" />;
               }
 
               const hasItems = cell.items.length > 0;
@@ -155,7 +155,7 @@ export default function OrdersCalendarDialog({ open, onOpenChange, orders = [] }
                 <div
                   key={cell.key}
                   onClick={() => hasItems && setSelectedDayKey(isSelected ? null : cell.key)}
-                  className={`min-h-[82px] rounded-lg border p-1.5 flex flex-col gap-1 transition-colors ${
+                  className={`min-h-[96px] rounded-lg border p-2 flex flex-col gap-1.5 transition-colors ${
                     isSelected
                       ? 'border-cyan-500 bg-cyan-500/10'
                       : hasLate
@@ -192,8 +192,8 @@ export default function OrdersCalendarDialog({ open, onOpenChange, orders = [] }
                     )}
                   </div>
 
-                  <div className="space-y-1 overflow-hidden">
-                    {cell.items.slice(0, 2).map((o) => {
+                  <div className="space-y-1.5">
+                    {cell.items.slice(0, 3).map((o) => {
                       const isLate =
                         o.status !== 'Em produção' &&
                         moment(o.expected_date, 'YYYY-MM-DD').isBefore(moment(), 'day');
@@ -201,22 +201,24 @@ export default function OrdersCalendarDialog({ open, onOpenChange, orders = [] }
                         <div
                           key={o.id}
                           title={`${isLate ? '[ATRASADO] ' : ''}${o.product || '—'} · ${fmtVolume(Math.round(o.volume_pending || 0))} (${o.client || '—'})`}
-                          className={`rounded px-1.5 py-0.5 text-[10px] leading-tight truncate border ${
+                          className={`rounded-md px-1.5 py-1 text-[10px] leading-snug border ${
                             isLate
                               ? 'bg-rose-500/15 text-rose-800 dark:text-rose-300 border-rose-500/35'
                               : 'bg-cyan-500/15 text-cyan-800 dark:text-cyan-300 border-cyan-500/30'
                           }`}
                         >
-                          <div className="font-semibold truncate">{o.product || '—'}</div>
-                          <div className="tabular-nums opacity-85">
+                          <div className="font-semibold break-words whitespace-normal">
+                            {o.product || '—'}
+                          </div>
+                          <div className="tabular-nums font-medium opacity-85 mt-0.5">
                             {fmtVolume(Math.round(o.volume_pending || 0))}
                           </div>
                         </div>
                       );
                     })}
-                    {cell.items.length > 2 && (
+                    {cell.items.length > 3 && (
                       <div className="text-[10px] font-medium text-muted-foreground pl-1">
-                        +{cell.items.length - 2} mais
+                        +{cell.items.length - 3} mais
                       </div>
                     )}
                   </div>

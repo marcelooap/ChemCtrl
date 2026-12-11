@@ -421,8 +421,6 @@ export function extractOrientation(saved) {
 const DATE_LOCALE_MAP = {
   'pt-BR': 'pt-BR',
   en: 'en-US',
-  es: 'es-ES',
-  fr: 'fr-FR',
 };
 
 function parseCalendarDate(value) {

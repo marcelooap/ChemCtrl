@@ -2653,9 +2653,7 @@
     "changeTitle": "Alterar idioma",
     "changeConfirm": "Tem certeza que deseja alterar o idioma para {{language}}?",
     "ptBR": "Português (Brasil)",
-    "en": "English",
-    "es": "Español",
-    "fr": "Français"
+    "en": "English"
   },
   "theme": {
     "label": "Tema",

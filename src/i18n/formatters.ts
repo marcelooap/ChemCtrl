@@ -1,19 +1,15 @@
 import i18n from './index';
 import { formatDistanceToNow } from 'date-fns';
-import { ptBR, enUS, es, fr } from 'date-fns/locale';
+import { ptBR, enUS } from 'date-fns/locale';
 
 const INTL_LOCALE_MAP: Record<string, string> = {
   'pt-BR': 'pt-BR',
   en: 'en-US',
-  es: 'es-ES',
-  fr: 'fr-FR',
 };
 
 const DATE_FNS_LOCALE_MAP: Record<string, Locale> = {
   'pt-BR': ptBR,
   en: enUS,
-  es,
-  fr,
 };
 
 type Locale = typeof ptBR;
@@ -225,7 +221,7 @@ export function parseLocaleNumber(value: string, language?: string): number {
   const trimmed = value.trim();
   if (!trimmed) return NaN;
 
-  if (locale.startsWith('pt') || locale.startsWith('es') || locale.startsWith('fr')) {
+  if (locale.startsWith('pt')) {
     const normalized = trimmed.replace(/\./g, '').replace(',', '.');
     return Number(normalized);
   }

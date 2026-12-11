@@ -3,6 +3,9 @@ import {
   formatVolume,
   formatMass,
   formatQuantidade,
+  formatNum,
+  qtdEmbalagensFromVolume,
+  contarEmbalagensUnitarias,
   formatDensidade,
   parseDensidade,
   roundVolume,
@@ -20,7 +23,10 @@ import {
   isEstoqueEmbalado,
   resolveEstoqueIdFromOrigemTransbordo,
 } from "@transbordo/lib/estoqueSaldo";
-import { isDestinoEstoqueEmbalado } from "@transbordo/lib/tiposEmbalagem";
+import {
+  isDestinoEstoqueEmbalado,
+  labelTipoEmbalagem,
+} from "@transbordo/lib/tiposEmbalagem";
 import {
   calculateFIFOAllocation,
   expandOrigensForFifo,
@@ -258,6 +264,9 @@ function embalagemDestinoLabel(destino) {
   const tipo = destino?.tipo_embalagem || "";
   if (tipo === "Tankagem") {
     return String(destino?.tanka_codigo || "").trim() || "-";
+  }
+  if (isDestinoEstoqueEmbalado(tipo)) {
+    return labelTipoEmbalagem(tipo) || tipo || "-";
   }
   return formatEmbalagemPlacaBarril(destino?.placa, destino?.barril) || "-";
 }
@@ -642,8 +651,17 @@ function buildDestinoRows(
     const tanque = isDestinoTanquePatio(tipo);
     const embalado = isDestinoEstoqueEmbalado(tipo);
     const volumeEmMassa = destinoVolumeEmMassa(d, origens, densOperacao);
-    const qtdEmb =
-      d.quantidade_embalagens != null && d.quantidade_embalagens !== ""
+    const qtdFisica = embalado
+      ? qtdEmbalagensFromVolume(
+          d.volume_total ?? d.volume,
+          d.volume_por_embalagem
+        ) || contarEmbalagensUnitarias(d.quantidade_embalagens)
+      : 0;
+    const qtdEmb = embalado
+      ? qtdFisica > 0
+        ? formatNum(qtdFisica)
+        : null
+      : d.quantidade_embalagens != null && d.quantidade_embalagens !== ""
         ? formatQuantidade(Number(d.quantidade_embalagens) || 0, { empty: "" })
         : null;
     const linhas = buildDestinoLinhas(
@@ -683,7 +701,7 @@ function buildDestinoRows(
     const completado = destinoCompletouTanque(d, vasilhames);
     linhasComMassa.forEach((linha, groupIndex) => {
       rows.push({
-        embalagem: tanque ? embalagemDestinoLabel(d) : "-",
+        embalagem: tanque || embalado ? embalagemDestinoLabel(d) : "-",
         lote: linha.lote || "-",
         qtd: embalado ? (qtdEmb != null ? String(qtdEmb) : "-") : "-",
         volume: volumeLitrosDisplay(linha.volume, densOperacao, volumeEmMassa),
@@ -807,7 +825,11 @@ export function buildTransbordoViewModel({
     densidade: resolveDensidadeDisplay(transbordo, produtos, entradas),
     operadores: transbordo.operadores || [],
     observacoes: transbordo.observacoes || "",
-    showEmbalagem: destinos.some((d) => isDestinoTanquePatio(d.tipo_embalagem)),
+    showEmbalagem: destinos.some(
+      (d) =>
+        isDestinoTanquePatio(d.tipo_embalagem) ||
+        isDestinoEstoqueEmbalado(d.tipo_embalagem)
+    ),
     showQtd: destinos.some((d) => isDestinoEstoqueEmbalado(d.tipo_embalagem)),
     isMassa,
     isVolume,
