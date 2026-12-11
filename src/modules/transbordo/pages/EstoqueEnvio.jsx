@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Package, Box as BoxIcon, Cylinder, Search, FileText } from "lucide-react";
 import { entities } from "@transbordo/services/entities";
 import { loadTransbordoWorkspaceLists } from "@transbordo/services/transbordoWorkspace";
@@ -9,6 +9,13 @@ import { useToast } from "@shared/components/ui/use-toast";
 import SearchableSelect from "@transbordo/components/cadastro/SearchableSelect";
 import TankSilo from "@transbordo/components/tankagem/TankSilo";
 import TankagemViewDialog from "@transbordo/components/tankagem/TankagemViewDialog";
+import {
+  listBloqueiosAtivos,
+  peekBloqueiosAtivos,
+  indexBloqueiosAtivos,
+  getBloqueioTanka,
+  BLOQUEIOS_CHANGED_EVENT,
+} from "@shared/lib/bloqueiosSaldo";
 import {
   computeEstoqueQuantidadesPorLocal,
   computeEstoqueSaldo,
@@ -200,13 +207,61 @@ export default function EstoqueEnvio() {
   const [indStockReady, setIndStockReady] = useState(false);
   const [clienteFilter, setClienteFilter] = useState("");
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [hasLoadedStock, setHasLoadedStock] = useState(false);
+  const stockLoadStartedRef = useRef(false);
   const [generating, setGenerating] = useState(false);
   const [viewDetalhe, setViewDetalhe] = useState(null);
   const [viewOpen, setViewOpen] = useState(false);
   const [ajustesManuais, setAjustesManuais] = useState([]);
+  const [bloqueiosAtivos, setBloqueiosAtivos] = useState(() => peekBloqueiosAtivos() || []);
+  const bloqueiosIndex = useMemo(
+    () => indexBloqueiosAtivos(bloqueiosAtivos),
+    [bloqueiosAtivos]
+  );
 
+  const hasQueryFilter =
+    Boolean(clienteFilter && clienteFilter.trim() !== "") ||
+    Boolean(String(search || "").trim() !== "");
+
+  // Ao abrir a tela, carrega apenas a lista de clientes (leve e instantâneo).
   useEffect(() => {
+    let active = true;
+    entities.clientes
+      .list("nome", { select: "id,nome" })
+      .then((cliens) => {
+        if (active && Array.isArray(cliens)) setClientes(cliens);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Carrega bloqueios ativos apenas quando o usuário iniciar uma consulta.
+  useEffect(() => {
+    if (!hasQueryFilter && !hasLoadedStock) return;
+    let active = true;
+    const refresh = (force = false) => {
+      listBloqueiosAtivos({ force })
+        .then((rows) => {
+          if (active) setBloqueiosAtivos(rows || []);
+        })
+        .catch(() => {});
+    };
+    refresh(false);
+    const onChanged = () => refresh(true);
+    window.addEventListener(BLOQUEIOS_CHANGED_EVENT, onChanged);
+    return () => {
+      active = false;
+      window.removeEventListener(BLOQUEIOS_CHANGED_EVENT, onChanged);
+    };
+  }, [hasQueryFilter, hasLoadedStock]);
+
+  // Busca o estoque completo somente quando o usuário selecionar um cliente ou digitar na busca.
+  useEffect(() => {
+    if (!hasQueryFilter || stockLoadStartedRef.current) return;
+    stockLoadStartedRef.current = true;
     let cancelled = false;
     const loadData = async () => {
       setLoading(true);
@@ -270,6 +325,7 @@ export default function EstoqueEnvio() {
         setClientes(cliens);
         setReservas(reservasList || []);
         setEntradas(Array.isArray(ents) ? ents : []);
+        setHasLoadedStock(true);
         setLoading(false);
 
         // Industrialização em paralelo em segundo plano (sem waterfall sequencial).
@@ -389,6 +445,7 @@ export default function EstoqueEnvio() {
         setIndTransfers([]);
         setIndStock([]);
         setIndStockReady(false);
+        stockLoadStartedRef.current = false;
         setLoading(false);
       }
     };
@@ -396,7 +453,7 @@ export default function EstoqueEnvio() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [hasQueryFilter]);
 
   const q = search.toLowerCase().trim();
   const hasClientFilter =
@@ -1187,9 +1244,73 @@ export default function EstoqueEnvio() {
       };
     });
 
+    const normKey = (v) =>
+      String(v || "")
+        .trim()
+        .replace(/\s+/g, " ")
+        .toLowerCase();
+
+    const estoqueById = new Map();
+    for (const e of estoque || []) {
+      if (e?.id != null) estoqueById.set(String(e.id), e);
+    }
+
+    const bloqByProdutoKey = new Map();
+    for (const b of bloqueiosAtivos || []) {
+      const estRef =
+        (b?.legacy_estoque_id != null
+          ? estoqueById.get(String(b.legacy_estoque_id))
+          : null) ||
+        (b?.estoque_produtos_id != null
+          ? estoqueById.get(String(b.estoque_produtos_id))
+          : null);
+      const prodNome = String(b?.produto_nome || b?.produto || estRef?.produto || "").trim();
+      if (!prodNome) continue;
+      const cliNome = String(b?.cliente_nome || estRef?.cliente_nome || "").trim();
+      const key = `${normKey(prodNome)}|${normKey(cliNome)}`;
+      const fallbackKey = `${normKey(prodNome)}|`;
+
+      const tipo = String(b?.tipo_local || "total").toLowerCase();
+      const qtd = Number(b?.quantidade ?? b?.quantidade_bloqueada ?? b?.volume_l) || 0;
+      if (qtd <= 0) continue;
+
+      const addTo = (k) => {
+        if (!bloqByProdutoKey.has(k)) {
+          bloqByProdutoKey.set(k, { embalado: 0, tanque: 0, tanka: 0 });
+        }
+        const entry = bloqByProdutoKey.get(k);
+        if (tipo === "embalado") entry.embalado = roundVolume(entry.embalado + qtd);
+        else if (tipo === "tanque") entry.tanque = roundVolume(entry.tanque + qtd);
+        else if (tipo === "tanka") entry.tanka = roundVolume(entry.tanka + qtd);
+      };
+
+      addTo(key);
+      if (!cliNome) addTo(fallbackKey);
+    }
+
+    const withBloqueios = (row) => {
+      const k = `${normKey(row.produto)}|${normKey(row.cliente_nome || "")}`;
+      const hit =
+        bloqByProdutoKey.get(k) ||
+        bloqByProdutoKey.get(`${normKey(row.produto)}|`) ||
+        { embalado: 0, tanque: 0, tanka: 0 };
+      const bloqEmbalado = roundVolume(hit.embalado || 0);
+      const bloqTanque = roundVolume(hit.tanque || 0);
+      const bloqTanka = roundVolume(hit.tanka || 0);
+      const bloqTotal = roundVolume(bloqEmbalado + bloqTanque + bloqTanka);
+      return {
+        ...row,
+        bloqEmbalado,
+        bloqTanque,
+        bloqTanka,
+        bloqTotal,
+      };
+    };
+
     return rows
       .filter((p) => (Number(p.saldo) || 0) > 0)
       .map(applyAce75EstoqueEnvioAjuste)
+      .map(withBloqueios)
       .sort((a, b) => {
         const byCod = a.codigo.localeCompare(b.codigo, "pt-BR", {
           numeric: true,
@@ -1203,6 +1324,8 @@ export default function EstoqueEnvio() {
       });
   }, [
     produtosAgregados,
+    bloqueiosAtivos,
+    estoque,
     filteredVasilhames,
     filteredTankas,
     estoque,
@@ -1279,6 +1402,15 @@ export default function EstoqueEnvio() {
 
       const tanks = filteredTankas.map((tank) => {
         const fillColor = tank.produto ? productColorMap[tank.produto] || null : null;
+        const bloqTanka = getBloqueioTanka(bloqueiosIndex, {
+          tankaId: tank.id || tank.isotanque?.id || null,
+          tankaCodigo: tank.tanka || tank.tankaCodigo || tank.isotanque?.nome || "",
+          codigoItku: tank.codigo_itku || tank.isotanque?.codigo_itku || "",
+        });
+        const bloqProps = {
+          bloqueadoVolume: bloqTanka.totalVolumeL,
+          bloqueioMotivo: bloqTanka.motivoTexto,
+        };
         if (tank.hasTransbordo && tank.isotanque && tank.volumeSource === "transbordo") {
           const lotes = computeTankaLotesDisponiveis({
             isotanqueId: tank.isotanque.id,
@@ -1287,10 +1419,11 @@ export default function EstoqueEnvio() {
             ajustes: ajustesManuais,
             reconcileToVolume: tank.volumeAtual,
           });
-          return { ...tank, lotes, fillColor };
+          return { ...tank, ...bloqProps, lotes, fillColor };
         }
         return {
           ...tank,
+          ...bloqProps,
           fillColor,
           lotes:
             (Number(tank.volumeAtual) || 0) > 0
@@ -1371,17 +1504,11 @@ export default function EstoqueEnvio() {
   }, [clientes, isotanques, indContainers, indStock, unifiedTankas]);
 
   const canExportPdf =
-    produtosComBreakdown.length > 0 ||
-    filteredVasilhames.length > 0 ||
-    filteredTankas.length > 0;
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="w-8 h-8 border-4 border-border border-t-primary rounded-full animate-spin" />
-      </div>
-    );
-  }
+    hasQueryFilter &&
+    !loading &&
+    (produtosComBreakdown.length > 0 ||
+      filteredVasilhames.length > 0 ||
+      filteredTankas.length > 0);
 
   return (
     <div className="h-full min-h-0 overflow-y-auto space-y-6">
@@ -1421,11 +1548,28 @@ export default function EstoqueEnvio() {
             options={clienteFilterOptions}
             getOptionLabel={(c) => c.nome}
             getOptionValue={(c) => c.id}
-            placeholder="Todos os clientes"
+            placeholder="Selecione um cliente..."
           />
         </div>
       </div>
 
+      {!hasQueryFilter ? (
+        <div className="bg-card rounded-xl border border-border shadow-sm p-12 text-center space-y-2">
+          <Search className="w-8 h-8 text-muted-foreground/50 mx-auto" />
+          <p className="text-sm font-medium text-foreground">
+            Selecione um cliente ou faça uma busca para consultar o estoque
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Os saldos de produtos, vasilhames e tankas são carregados sob demanda para manter a tela rápida.
+          </p>
+        </div>
+      ) : loading ? (
+        <div className="flex flex-col items-center justify-center h-64 gap-3">
+          <div className="w-8 h-8 border-4 border-border border-t-primary rounded-full animate-spin" />
+          <p className="text-xs text-muted-foreground">Carregando estoque...</p>
+        </div>
+      ) : (
+        <>
       {/* Produtos — saldo agregado */}
       <div className="bg-card rounded-xl border border-border shadow-sm">
         <div className="px-5 py-4 border-b border-border flex items-center gap-2">
@@ -1507,6 +1651,11 @@ export default function EstoqueEnvio() {
                               ? formatSaldo(p.saldoEmbalado, p.unidade)
                               : "—"}
                           </SaldoBadge>
+                          {p.bloqEmbalado > 0 && (
+                            <p className="text-[10px] font-semibold text-red-600 dark:text-red-400 mt-0.5 leading-tight whitespace-nowrap">
+                              Bloq: {formatSaldo(p.bloqEmbalado, p.unidade)}
+                            </p>
+                          )}
                         </td>
                         {/* Tanque: vasilhame clássico no pátio (sem bombona/tambor/IBC) */}
                         <td className="px-4 py-3 text-right">
@@ -1515,6 +1664,11 @@ export default function EstoqueEnvio() {
                               ? formatSaldo(p.saldoTanque, p.unidade)
                               : "—"}
                           </SaldoBadge>
+                          {p.bloqTanque > 0 && (
+                            <p className="text-[10px] font-semibold text-red-600 dark:text-red-400 mt-0.5 leading-tight whitespace-nowrap">
+                              Bloq: {formatSaldo(p.bloqTanque, p.unidade)}
+                            </p>
+                          )}
                         </td>
                         {/* TANKA: quantidade armazenada nas tankas, na unidade de entrada do produto */}
                         <td className="px-4 py-3 text-right">
@@ -1523,6 +1677,11 @@ export default function EstoqueEnvio() {
                               ? formatSaldo(p.saldoTanka, p.unidade)
                               : "—"}
                           </SaldoBadge>
+                          {p.bloqTanka > 0 && (
+                            <p className="text-[10px] font-semibold text-red-600 dark:text-red-400 mt-0.5 leading-tight whitespace-nowrap">
+                              Bloq: {formatSaldo(p.bloqTanka, p.unidade)}
+                            </p>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-right">
                           <SaldoBadge tone="blue">
@@ -1540,6 +1699,11 @@ export default function EstoqueEnvio() {
                           <SaldoBadge tone="emerald">
                             {formatQuantidade(p.saldoFinal, { empty: "-" })}
                           </SaldoBadge>
+                          {p.bloqTotal > 0 && (
+                            <p className="text-[10px] font-semibold text-red-600 dark:text-red-400 mt-0.5 leading-tight whitespace-nowrap">
+                              Bloq: {formatQuantidade(p.bloqTotal, { empty: "-" })}
+                            </p>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-center font-semibold text-primary">
                           {p.unidade}
@@ -1756,23 +1920,34 @@ export default function EstoqueEnvio() {
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-6">
-            {filteredTankas.map((tank) => (
-              <TankSilo
-                key={tank.id}
-                tanka={tank.tanka || tank.tankaCodigo}
-                capacidade={tank.capacidade || 0}
-                volume={tank.volumeAtual}
-                produto={tank.produto}
-                fillColor={
-                  tank.produto ? productColorMap[tank.produto] : null
-                }
-                observacao={tank.observacao}
-                onView={() => handleViewTanka(tank)}
-              />
-            ))}
+            {filteredTankas.map((tank) => {
+              const bloqTanka = getBloqueioTanka(bloqueiosIndex, {
+                tankaId: tank.id || tank.isotanque?.id || null,
+                tankaCodigo: tank.tanka || tank.tankaCodigo || tank.isotanque?.nome || "",
+                codigoItku: tank.codigo_itku || tank.isotanque?.codigo_itku || "",
+              });
+              return (
+                <TankSilo
+                  key={tank.id}
+                  tanka={tank.tanka || tank.tankaCodigo}
+                  capacidade={tank.capacidade || 0}
+                  volume={tank.volumeAtual}
+                  produto={tank.produto}
+                  fillColor={
+                    tank.produto ? productColorMap[tank.produto] : null
+                  }
+                  observacao={tank.observacao}
+                  bloqueadoVolume={bloqTanka.totalVolumeL}
+                  bloqueioMotivo={bloqTanka.motivoTexto}
+                  onView={() => handleViewTanka(tank)}
+                />
+              );
+            })}
           </div>
         )}
       </div>
+        </>
+      )}
 
       <TankagemViewDialog
         open={viewOpen}
@@ -1781,6 +1956,15 @@ export default function EstoqueEnvio() {
           setViewDetalhe(null);
         }}
         detalhe={viewDetalhe}
+        bloqueios={
+          viewDetalhe
+            ? getBloqueioTanka(bloqueiosIndex, {
+                tankaId: viewDetalhe.id || viewDetalhe.isotanque_id || null,
+                tankaCodigo: viewDetalhe.tanka || "",
+                codigoItku: viewDetalhe.codigo_itku || "",
+              }).items
+            : []
+        }
       />
     </div>
   );

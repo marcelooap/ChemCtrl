@@ -987,6 +987,84 @@ export function buildTankaDetalhe({
     return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
   });
 
+  // Histórico de envase DO tanka para outros destinos, filtrado apenas pelos
+  // lotes que ainda possuem saldo (> 0) dentro do tanka.
+  const lotesAtivosSet = new Set(
+    lotes
+      .filter((l) => roundVolume(l.volume || 0) > 0 && l.lote && l.lote !== "—")
+      .map((l) => String(l.lote).trim().toUpperCase())
+  );
+
+  const historicoEnvaseDestinos = [];
+  if (lotesAtivosSet.size > 0) {
+    for (const t of transbordos || []) {
+      const origensMatch = (t.origens || []).filter(
+        (o) =>
+          o?.tipo_origem === "tanka" &&
+          matchesTanka(o, isotanqueId, tankaCodigo)
+      );
+      if (origensMatch.length === 0) continue;
+
+      let volumeAtivo = 0;
+      const lotesUsados = new Set();
+
+      for (const o of origensMatch) {
+        const lotesRet = (o.lotes_retirados || []).filter(
+          (lr) => roundVolume(lr.volume_retirado || 0) > 0
+        );
+        if (lotesRet.length > 0) {
+          for (const lr of lotesRet) {
+            const normL = String(lr.lote || "").trim().toUpperCase();
+            if (!normL || !lotesAtivosSet.has(normL)) continue;
+            volumeAtivo += roundVolume(lr.volume_retirado || 0);
+            lotesUsados.add(String(lr.lote).trim());
+          }
+        } else {
+          const normL = String(o.lote || "").trim().toUpperCase();
+          if (normL && lotesAtivosSet.has(normL)) {
+            volumeAtivo += roundVolume(o.volume_retirado || 0);
+            lotesUsados.add(String(o.lote).trim());
+          }
+        }
+      }
+
+      volumeAtivo = roundVolume(volumeAtivo);
+      if (volumeAtivo <= 0) continue;
+
+      const destinosLabels = (t.destinos || [])
+        .map((d) => {
+          const tipo = d.tipo_embalagem || "Destino";
+          if (tipo === "Tankagem") {
+            const cod = d.tanka_codigo || d.placa || "";
+            return cod ? `Tanka ${cod}` : "Tankagem";
+          }
+          const ident = [d.placa, d.barril].filter(Boolean).join(" · ");
+          if (ident) return `${tipo} ${ident}`;
+          if (Number(d.quantidade_embalagens) > 0) {
+            return `${tipo} (${d.quantidade_embalagens} un.)`;
+          }
+          return tipo;
+        })
+        .filter(Boolean);
+
+      historicoEnvaseDestinos.push({
+        codigo: t.codigo_transbordo || "",
+        data: t.data || t.created_at || null,
+        volume: volumeAtivo,
+        massa: dens > 0 ? roundMass(volumeAtivo * dens) : 0,
+        lotes: [...lotesUsados].join(", "),
+        destinos: destinosLabels.join(", ") || "—",
+        operadores: t.operadores || [],
+      });
+    }
+
+    historicoEnvaseDestinos.sort((a, b) => {
+      const ta = new Date(a.data || 0).getTime();
+      const tb = new Date(b.data || 0).getTime();
+      return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+    });
+  }
+
   return {
     id: isotanqueId,
     tanka: tankaCodigo,
@@ -1002,6 +1080,7 @@ export function buildTankaDetalhe({
     massa_atual: dens > 0 ? roundMass(volumeAtual * dens) : 0,
     lotes,
     historico,
+    historico_envase_destinos: historicoEnvaseDestinos,
   };
 }
 

@@ -150,7 +150,14 @@ function fitColWidths(doc, headers, rows, totalsRow, options = {}) {
     let w = measurePdfText(doc, header, hdrFs, "bold");
     if (!wrapCols.has(i)) {
       for (const row of rows || []) {
-        w = Math.max(w, measurePdfText(doc, row?.[i], dataFs, "normal"));
+        const cell = row?.[i];
+        const parts = String(cell ?? "").split("\n");
+        for (const part of parts) {
+          const isBloq = part.startsWith("Bloq:");
+          const partFs = isBloq ? Math.max(5, dataFs - 2) : dataFs;
+          const partStyle = isBloq ? "bold" : "normal";
+          w = Math.max(w, measurePdfText(doc, part, partFs, partStyle));
+        }
       }
       if (totalsRow) {
         w = Math.max(w, measurePdfText(doc, totalsRow[i], dataFs, "bold"));
@@ -253,6 +260,18 @@ function addTable(doc, y, headers, rows, colWidths, totalsRow, badgeCols = [], o
     }
 
     const raw = String(value != null && value !== "" ? value : "-");
+    if (raw.includes("\n")) {
+      const out = [];
+      for (const seg of raw.split("\n")) {
+        if (seg.startsWith("Bloq:")) {
+          out.push(seg);
+        } else {
+          const parts = doc.splitTextToSize(seg || "-", maxW);
+          out.push(...(parts.length ? parts : ["-"]));
+        }
+      }
+      return out.length ? out : ["-"];
+    }
     const parts = doc.splitTextToSize(raw, maxW);
     return parts.length ? parts : ["-"];
   };
@@ -422,6 +441,14 @@ function addTable(doc, y, headers, rows, colWidths, totalsRow, badgeCols = [], o
           );
         } else if (badgeSet.has(i) && label && label !== "-") {
           drawBadgeAt(label, cellCenterX(x, widths[i]), cy, widths[i], "green");
+        } else if (label.startsWith("Bloq:")) {
+          doc.setFontSize(Math.max(5, dataFs - 2));
+          doc.setTextColor(185, 28, 28);
+          doc.setFont("helvetica", "bold");
+          doc.text(label, textX(x, widths[i], align), cy, {
+            align: pdfAlign(align),
+            baseline: "middle",
+          });
         } else {
           doc.setFontSize(dataFs);
           setColor(doc, BLACK);
@@ -736,16 +763,18 @@ function ellipsisText(doc, text, maxWidth) {
 }
 
 /** Cápsula no mesmo critério do TankSilo: líquido sobe de baixo, cor do produto. */
-function drawPdfSilo(doc, x, y, w, h, pct, fillHex) {
+function drawPdfSilo(doc, x, y, w, h, pct, fillHex, isBloqueado = false) {
   const radius = Math.min(w / 2, h / 2);
   const inset = 0.4;
   const pctClamped = Math.max(0, Math.min(100, Number(pct) || 0));
   const innerH = h - inset * 2;
   const fillH = innerH * (pctClamped / 100);
+  const borderColor = isBloqueado ? [239, 68, 68] : [203, 213, 225];
+  const borderWidth = isBloqueado ? 0.65 : 0.45;
 
   doc.setFillColor(255, 255, 255);
-  setDraw(doc, [203, 213, 225]);
-  doc.setLineWidth(0.45);
+  setDraw(doc, borderColor);
+  doc.setLineWidth(borderWidth);
   doc.roundedRect(x, y, w, h, radius, radius, "FD");
 
   if (fillH > 0.3) {
@@ -765,9 +794,28 @@ function drawPdfSilo(doc, x, y, w, h, pct, fillHex) {
     doc.setFillColor(r, g, b);
     doc.rect(x, y + h - inset - fillH, w, fillH + inset + 0.2, "F");
     doc.restoreGraphicsState();
-    setDraw(doc, [203, 213, 225]);
-    doc.setLineWidth(0.45);
+    setDraw(doc, borderColor);
+    doc.setLineWidth(borderWidth);
     doc.roundedRect(x, y, w, h, radius, radius, "S");
+  }
+
+  if (isBloqueado) {
+    // Ícone de cadeado vermelho no canto superior direito, igual ao TankSilo
+    const cx = x + w - 0.8;
+    const cy = y + 1.4;
+    const r = 2.4;
+    doc.setFillColor(220, 38, 38);
+    doc.setDrawColor(255, 255, 255);
+    doc.setLineWidth(0.35);
+    doc.circle(cx, cy, r, "FD");
+
+    // Corpo do cadeado (branco)
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(cx - 1.05, cy - 0.15, 2.1, 1.45, 0.25, 0.25, "F");
+    // Arco do cadeado (branco)
+    doc.setDrawColor(255, 255, 255);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(cx - 0.65, cy - 1.15, 1.3, 1.2, 0.55, 0.55, "S");
   }
 }
 
@@ -776,6 +824,26 @@ function drawSiloLabel(doc, text, centerX, y, maxWidth, fontSize, style) {
   doc.setFontSize(fontSize);
   setColor(doc, style === "bold" ? BLACK : [55, 65, 80]);
   doc.text(ellipsisText(doc, text, maxWidth), centerX, y, { align: "center" });
+}
+
+/** Badge vermelho de saldo bloqueado, igual ao TankSilo na tela. */
+function drawSiloBloqueadoBadge(doc, bloqueadoVolume, centerX, y, maxWidth) {
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(6);
+  const label = ellipsisText(
+    doc,
+    `Bloq: ${fmtVolume(bloqueadoVolume)} L`,
+    Math.max(10, maxWidth - 3)
+  );
+  const bw = Math.min(maxWidth, doc.getTextWidth(label) + 3.4);
+  const bh = 3.5;
+  const x = centerX - bw / 2;
+  doc.setFillColor(254, 242, 242);
+  doc.setDrawColor(254, 202, 202);
+  doc.setLineWidth(0.25);
+  doc.roundedRect(x, y - bh / 2, bw, bh, 1.4, 1.4, "FD");
+  doc.setTextColor(185, 28, 28);
+  doc.text(label, centerX, y, { align: "center", baseline: "middle" });
 }
 
 /** Badge laranja claro, no mesmo lugar do silo na tela. */
@@ -940,8 +1008,10 @@ function addTankaSiloPages(doc, tanks = []) {
       const pct = cap > 0 ? (volume / cap) * 100 : 0;
       const nome = tk.tanka || tk.tankaCodigo || tk.codigo_itku || "—";
       const produto = tk.produto || tk.produto_nome || "—";
+      const bloqueadoVolume = Number(tk.bloqueadoVolume) || 0;
+      const isBloqueado = bloqueadoVolume > 0;
 
-      drawPdfSilo(doc, x, y, siloW, siloH, pct, tk.fillColor);
+      drawPdfSilo(doc, x, y, siloW, siloH, pct, tk.fillColor, isBloqueado);
 
       const volumeLabel = `${fmtVolume(volume)} L`;
       const pctLabel = `${fmtNum(Math.min(pct, 100), 1)}%`;
@@ -976,9 +1046,20 @@ function addTankaSiloPages(doc, tanks = []) {
         7,
         "normal"
       );
+      let badgeY = y + siloH + 13.2;
+      if (isBloqueado) {
+        drawSiloBloqueadoBadge(
+          doc,
+          bloqueadoVolume,
+          slotX + slotW / 2,
+          badgeY,
+          labelW
+        );
+        badgeY += 4.2;
+      }
       const obs = String(tk.observacao || "").trim();
       if (obs) {
-        drawSiloObsBadge(doc, obs, slotX + slotW / 2, y + siloH + 13.2, labelW);
+        drawSiloObsBadge(doc, obs, slotX + slotW / 2, badgeY, labelW);
       }
     });
   }
@@ -1052,17 +1133,32 @@ export function generateEstoqueEnvioPDF({
       "EMBALADO", "TANQUE", "TANKA",
       "SALDO ATUAL", "RESERVADO", "SALDO FINAL", "UN.",
     ];
-    const produtoRows = products.map((p) => [
-      p.codigo || "-",
-      p.produto || "-",
-      fmtProdQtd(p.saldoEmbalado, p.unidade),
-      fmtProdQtd(p.saldoTanque,   p.unidade),
-      fmtProdQtd(p.saldoTanka,    p.unidade),
-      fmtNum(p.saldo, 3),
-      fmtNum(p.saldoReservado, 0),
-      fmtNum(p.saldoFinal ?? p.saldo, 3),
-      p.unidade || "-",
-    ]);
+    const withBloqLine = (mainText, bloqVal, unidade, useThreeDecimals = false) => {
+      const n = Number(bloqVal) || 0;
+      if (n <= 0) return mainText;
+      const bloqText = useThreeDecimals ? fmtNum(n, 3) : fmtProdQtd(n, unidade);
+      const un = String(unidade || "").trim();
+      return `${mainText}\nBloq: ${bloqText}${un ? ` ${un}` : ""}`;
+    };
+
+    const produtoRows = products.map((p) => {
+      const bloqEmb = Number(p.bloqEmbalado) || 0;
+      const bloqTan = Number(p.bloqTanque) || 0;
+      const bloqTnk = Number(p.bloqTanka) || 0;
+      const bloqTot =
+        Number(p.bloqTotal) || bloqEmb + bloqTan + bloqTnk;
+      return [
+        p.codigo || "-",
+        p.produto || "-",
+        withBloqLine(fmtProdQtd(p.saldoEmbalado, p.unidade), bloqEmb, p.unidade),
+        withBloqLine(fmtProdQtd(p.saldoTanque, p.unidade), bloqTan, p.unidade),
+        withBloqLine(fmtProdQtd(p.saldoTanka, p.unidade), bloqTnk, p.unidade),
+        fmtNum(p.saldo, 3),
+        fmtNum(p.saldoReservado, 0),
+        withBloqLine(fmtNum(p.saldoFinal ?? p.saldo, 3), bloqTot, p.unidade, true),
+        p.unidade || "-",
+      ];
+    });
     const produtoTotals = [
       "TOTAL", "", "-", "-", "-",
       fmtNum(totalProdutoSaldo, 3),
@@ -1072,9 +1168,11 @@ export function generateEstoqueEnvioPDF({
     ];
     const produtoWidths = fitColWidths(doc, produtoHeaders, produtoRows, produtoTotals, {
       flexCols: [1],   // PRODUTO absorve o espaço livre
-      flexMin: 28,     // mínimo para PRODUTO não ficar ilegível
-      dataFs: 8,
-      hdrFs: 7,
+      flexMin: 24,     // mínimo para PRODUTO não ficar ilegível
+      dataFs: 7,
+      hdrFs: 6.5,
+      cellPadX: 1.8,
+      slack: 1.2,
     });
     y = addTable(
       doc,
@@ -1086,8 +1184,9 @@ export function generateEstoqueEnvioPDF({
       [],
       {
         align: ["center", "left", "center", "center", "center", "center", "center", "center", "center"],
-        dataFs: 8,
-        hdrFs: 7,
+        dataFs: 7,
+        hdrFs: 6.5,
+        cellPadX: 1.8,
       }
     );
   }

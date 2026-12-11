@@ -1279,11 +1279,7 @@ export default function Saida({
                       removingId === s.id ? "opacity-0" : ""
                     } ${
                       isNova
-                        ? `bg-primary/[0.06] hover:bg-primary/[0.1] ${
-                            isLastNova
-                              ? "border-b-2 border-primary/25"
-                              : "border-b border-primary/10"
-                          }`
+                        ? "bg-primary/[0.06] hover:bg-primary/[0.1] border-b border-border"
                         : `border-b border-border last:border-0 hover:bg-muted/40 ${
                             i % 2 === 1 ? "bg-muted/40/30" : ""
                           }`

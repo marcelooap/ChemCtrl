@@ -872,6 +872,8 @@ export async function persistTransbordo({
 
         savedTransbordo = await saveTransbordoRow(payload, editingId);
         // Ids atuais, antes de recriar: saídas já validadas apontam para eles.
+        // Mantém os registros antigos no banco até os novos serem criados com sucesso
+        // para evitar perda total dos vasilhames em caso de falha/timeout no bulkCreate.
         previousOwned = (vasilhames || []).filter(
           (v) => v?.transbordo_id && v.transbordo_id === editingId
         );
@@ -887,11 +889,6 @@ export async function persistTransbordo({
             err
           );
         }
-        // Remove apenas registros CRIADOS por este transbordo (não os top-ups)
-        // Filtrações ligadas caem via ON DELETE CASCADE em vasilhame_id
-        await entities.vasilhames.deleteMany({ transbordo_id: editingId });
-        await entities.filtracoes.deleteMany({ transbordo_id: editingId });
-        await deleteEstoqueDoTransbordo(editingId);
       } else {
         codigo = await allocateTransbordoCodigo(transbordos);
         savedTransbordo = await saveTransbordoRow(
@@ -958,7 +955,23 @@ export async function persistTransbordo({
       }
 
       // Recarrega vasilhames atuais (após possível revert)
-      const vasilhamesAtuais = await entities.vasilhames.list();
+      const allVasilhamesAtuais = await entities.vasilhames.list();
+      const previousOwnedIds = new Set(
+        [
+          ...(previousOwned || []),
+          ...(editingId && existingForEdit
+            ? allVasilhamesAtuais.filter(
+                (v) => v?.transbordo_id && v.transbordo_id === editingId
+              )
+            : []),
+        ]
+          .map((v) => v?.id)
+          .filter(Boolean)
+      );
+      const vasilhamesAtuais =
+        previousOwnedIds.size > 0
+          ? allVasilhamesAtuais.filter((v) => !previousOwnedIds.has(v.id))
+          : allVasilhamesAtuais;
 
       const vasilhameRecords = [];
       // Destinos do mesmo OP na mesma placa acumulam no mesmo tanque.
@@ -1086,7 +1099,7 @@ export async function persistTransbordo({
             ? capacidadeCadastroVasilhame(
                 d.placa,
                 d.barril,
-                vasilhamesAtuais
+                allVasilhamesAtuais
               )
             : null;
         const createdBase = buildVasilhameBase(
@@ -1111,8 +1124,8 @@ export async function persistTransbordo({
       const vasilhamesParaCriar =
         consolidateUnitarioVasilhameRecords(vasilhameRecords);
 
+      let createdVasilhames = [];
       if (vasilhamesParaCriar.length > 0) {
-        let createdVasilhames;
         try {
           createdVasilhames = await entities.vasilhames.bulkCreate(
             vasilhamesParaCriar
@@ -1144,24 +1157,41 @@ export async function persistTransbordo({
             relinkReservasVasilhamesTransbordo(replacements),
           ]);
         }
-        if (produtoFiltrado && createdVasilhames.length > 0) {
-          const filtracaoRecords = createdVasilhames
-            .filter(isFiltracaoElegivel)
-            .map((v) => {
-              const analisePreservada = takePreservedFiltracaoAnalise(
-                filtracaoAnalisesPreservadas,
-                v
-              );
-              return buildFiltracaoFromVasilhame(v, {
-                codigo,
-                transbordo_id: savedTransbordo.id,
-                ...filtroExtras,
-                ...analisePreservada,
-              });
+      }
+
+      // Só remove os registros antigos do OP DEPOIS que os novos foram gravados e
+      // revinculados, impedindo que uma falha/timeout deixe o transbordo sem vasilhames.
+      if (editingId && existingForEdit) {
+        const createdIdSet = new Set(
+          (createdVasilhames || []).map((row) => row?.id).filter(Boolean)
+        );
+        const idsToDelete = [...previousOwnedIds].filter(
+          (oldId) => !createdIdSet.has(oldId)
+        );
+        for (const oldId of idsToDelete) {
+          await entities.vasilhames.delete(oldId);
+        }
+        await entities.filtracoes.deleteMany({ transbordo_id: editingId });
+        await deleteEstoqueDoTransbordo(editingId);
+      }
+
+      if (produtoFiltrado && createdVasilhames.length > 0) {
+        const filtracaoRecords = createdVasilhames
+          .filter(isFiltracaoElegivel)
+          .map((v) => {
+            const analisePreservada = takePreservedFiltracaoAnalise(
+              filtracaoAnalisesPreservadas,
+              v
+            );
+            return buildFiltracaoFromVasilhame(v, {
+              codigo,
+              transbordo_id: savedTransbordo.id,
+              ...filtroExtras,
+              ...analisePreservada,
             });
-          if (filtracaoRecords.length > 0) {
-            await entities.filtracoes.bulkCreate(filtracaoRecords);
-          }
+          });
+        if (filtracaoRecords.length > 0) {
+          await entities.filtracoes.bulkCreate(filtracaoRecords);
         }
       }
 

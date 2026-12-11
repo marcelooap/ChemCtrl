@@ -184,7 +184,7 @@ BEGIN
       THEN round((v_item ->> 'volume_l')::numeric, 3)
       ELSE NULL
     END;
-    v_unidade := nullif(trim(coalesce(v_item ->> 'unidade', v_ep.unidade, '')), '');
+    v_unidade := nullif(trim(coalesce(v_item ->> 'unidade', v_ep.unidade_medida, '')), '');
 
     v_vas_id := CASE
       WHEN NULLIF(trim(coalesce(v_item ->> 'vasilhame_id', '')), '') IS NOT NULL

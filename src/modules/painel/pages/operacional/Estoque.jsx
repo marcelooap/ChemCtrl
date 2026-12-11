@@ -32,6 +32,7 @@ import {
   listBloqueiosAtivos,
   peekBloqueiosAtivos,
   indexBloqueiosAtivos,
+  getBloqueioTanka,
   BLOQUEIOS_CHANGED_EVENT,
 } from '@shared/lib/bloqueiosSaldo';
 import {
@@ -599,6 +600,15 @@ export default function Estoque() {
           setViewDetalhe(null);
         }}
         detalhe={viewDetalhe}
+        bloqueios={
+          viewDetalhe
+            ? getBloqueioTanka(bloqueiosIndex, {
+                tankaId: viewDetalhe.id || viewDetalhe.isotanque_id || null,
+                tankaCodigo: viewDetalhe.tanka || '',
+                codigoItku: viewDetalhe.codigo_itku || '',
+              }).items
+            : []
+        }
       />
     </div>
   );

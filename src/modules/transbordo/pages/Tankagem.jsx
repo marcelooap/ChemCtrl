@@ -461,6 +461,15 @@ export default function Tankagem() {
           setViewDetalhe(null);
         }}
         detalhe={viewDetalhe}
+        bloqueios={
+          viewDetalhe
+            ? getBloqueioTanka(bloqueiosIndex, {
+                tankaId: viewDetalhe.id || viewDetalhe.isotanque_id || null,
+                tankaCodigo: viewDetalhe.tanka || "",
+                codigoItku: viewDetalhe.codigo_itku || "",
+              }).items
+            : []
+        }
       />
 
       <TankaObservacaoDialog

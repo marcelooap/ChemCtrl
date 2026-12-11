@@ -559,6 +559,11 @@ function vasilhameBelongsToTransbordo(vasilhame, transbordo) {
       return true;
     }
   }
+  // Tanques são reutilizáveis entre OPs: se o vasilhame já possui vínculo explícito
+  // com outro transbordo (transbordo_id ou número de OP), nunca casar por placa.
+  if (vasilhame.transbordo_id || opCodesOf(vasilhame).size > 0) {
+    return false;
+  }
   const key = placaBarrilKey(vasilhame.placa, vasilhame.barril);
   if (key === "||") return false;
   return (transbordo.destinos || []).some(
