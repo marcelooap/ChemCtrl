@@ -47,7 +47,7 @@ export const LIST_PROJECTIONS = {
     'id,id_registro,created_at,updated_at,origem,tipo_origem_cadastro,transbordo_id,numero_op,placa,barril,tipo,produto_id,produto_nome,produto_codigo,cliente_id,cliente_nome,lote,densidade,volume,capacidade,tara,peso_liquido,peso_bruto,lacres,eslinga,gps,menor_teste,status,data_saida,responsavel,fracionado,composicao,destino_index,observacao,original_package_qty,package_exits',
   // Tabela unificada 01_transbordos (Industrialização + Transbordo)
   '01_transbordos':
-    'id,created_at,updated_at,codigo_transbordo,origem_modulo,data,cliente_id,cliente_nome,produto_id,produto_nome,produto_codigo,densidade,volume_total,massa_total,operadores,observacoes,origens,destinos,operador_usuario_id,validacao,validado_por_id,validado_por_nome,validado_em,created_by_id,criado_por_nome',
+    'id,created_at,updated_at,codigo_transbordo,origem_modulo,data,cliente_id,cliente_nome,produto_id,produto_nome,produto_codigo,densidade,volume_total,massa_total,operadores,hr_inicia,hr_final,observacoes,origens,destinos,operador_usuario_id,validacao,validado_por_id,validado_por_nome,validado_em,created_by_id,criado_por_nome',
   // Tabela dedicada 01_expedicao (Expedições)
   '01_expedicao':
     'id,created_at,updated_at,codigo_expedicao,transbordo_id,origem_modulo,data,cliente_id,cliente_nome,produto_id,produto_nome,produto_codigo,densidade,lote,placa,barril,motorista,tipo_embalagem,quantidade_embalagens,volume_por_embalagem,fracionado,volume_total,massa_total,tara,peso_liquido,peso_bruto,lacres,eslinga,gps,menor_teste,operadores,observacoes,origens,destinos,validacao,validado_por_id,validado_por_nome,validado_em,created_by_id,criado_por_nome',

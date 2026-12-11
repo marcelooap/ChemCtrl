@@ -2406,6 +2406,9 @@
           "operatorsPlaceholder": "Select operators",
           "operatorsSelected": "{{count}} operator(s) selected",
           "operatorsEmpty": "No operators registered for the Transshipment sector.",
+          "startTime": "Start time",
+          "endTime": "End time",
+          "operationTime": "Operation time",
           "multipleLots": "{{count}} lots (FIFO)",
           "originsFifo": "Origins (FIFO consumption order)",
           "addLot": "Add lot",
@@ -2425,6 +2428,7 @@
             "tara": "Enter the tare weight (kg) for all Vasilhame destinations.",
             "mismatch": "Packaged volume must equal registered volume.",
             "operators": "Select at least one Transshipment-sector operator.",
+            "operationHours": "Enter the operation start time and end time.",
             "tankaCapacity": "One or more destinations exceed the available tank space."
           }
         },

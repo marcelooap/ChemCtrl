@@ -45,6 +45,11 @@ import {
   getDominantLote,
   isOrigemEmbaladoMassa,
 } from "@transbordo/lib/vasilhameComposicao";
+import {
+  computeOperationDuration,
+  formatTimeHHMMInput,
+  isValidTimeHHMM,
+} from "@shared/lib/operationHours";
 
 const INPUT_EDITABLE = "bg-card";
 /** Espelha validacaoTransbordo — trocado pelo id real do estoque na efetivação. */
@@ -278,6 +283,8 @@ export default function OrdemTransbordoEnvaseModal({
   const [operadoresAtivos, setOperadoresAtivos] = useState([]);
   const [operadores, setOperadores] = useState([]);
   const [operadoresOpen, setOperadoresOpen] = useState(false);
+  const [hrInicia, setHrInicia] = useState("");
+  const [hrFinal, setHrFinal] = useState("");
   const [densidadeEdit, setDensidadeEdit] = useState(densidade);
   const operadoresRef = useRef(null);
 
@@ -651,6 +658,8 @@ export default function OrdemTransbordoEnvaseModal({
       ? initialPayload.operadores.filter(Boolean)
       : [];
     setOperadores(ops);
+    setHrInicia(String(initialPayload?.hr_inicia || "").slice(0, 5));
+    setHrFinal(String(initialPayload?.hr_final || "").slice(0, 5));
     setDensidadeEdit(
       densidade ||
         initialPayload?.densidade ||
@@ -704,6 +713,12 @@ export default function OrdemTransbordoEnvaseModal({
   const allDestinosOk =
     destinos.length > 0 && destinos.every((d) => isDestinoPreenchido(d));
 
+  const hasHorarios = isValidTimeHHMM(hrInicia) && isValidTimeHHMM(hrFinal);
+  const operationDuration = useMemo(
+    () => computeOperationDuration(hrInicia, hrFinal),
+    [hrInicia, hrFinal]
+  );
+
   const canSave =
     dens > 0 &&
     volumeRegistradoL > 0 &&
@@ -713,6 +728,7 @@ export default function OrdemTransbordoEnvaseModal({
     !tankaExcedido &&
     !origemLoteExcedido &&
     operadores.length > 0 &&
+    hasHorarios &&
     !saving;
 
   const addDestino = () => {
@@ -1122,6 +1138,8 @@ export default function OrdemTransbordoEnvaseModal({
       volume_total: volumeTotalPersistido,
       massa_total: massaTotal,
       operadores: [...operadores],
+      hr_inicia: hrInicia.trim(),
+      hr_final: hrFinal.trim(),
       ...(fixedOperador?.id
         ? { operador_usuario_id: String(fixedOperador.id) }
         : {}),
@@ -1175,6 +1193,18 @@ export default function OrdemTransbordoEnvaseModal({
     if (operadores.length === 0) {
       setError(
         t("painel.operacional.ordemTransbordo.envaseModal.errors.operators")
+      );
+      return;
+    }
+    if (!isValidTimeHHMM(hrInicia) || !isValidTimeHHMM(hrFinal)) {
+      setError(
+        t(
+          "painel.operacional.ordemTransbordo.envaseModal.errors.operationHours",
+          {
+            defaultValue:
+              "Informe o horário inicial e o horário final da operação no formato HH:MM.",
+          }
+        )
       );
       return;
     }
@@ -1638,87 +1668,141 @@ export default function OrdemTransbordoEnvaseModal({
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <Label>
-              {t("painel.operacional.ordemTransbordo.envaseModal.operators")} *
-            </Label>
-            <div className="relative" ref={operadoresRef}>
-              <button
-                type="button"
-                onClick={() => setOperadoresOpen((v) => !v)}
-                className="flex w-full items-center justify-between rounded-md border border-border bg-card px-3 py-2 text-sm hover:border-slate-400 transition-colors"
-              >
-                <span
-                  className={
-                    operadores.length
-                      ? "text-foreground"
-                      : "text-muted-foreground"
-                  }
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+            <div className="space-y-1.5 sm:col-span-5">
+              <Label>
+                {t("painel.operacional.ordemTransbordo.envaseModal.operators")} *
+              </Label>
+              <div className="relative" ref={operadoresRef}>
+                <button
+                  type="button"
+                  onClick={() => setOperadoresOpen((v) => !v)}
+                  className="flex h-10 w-full items-center justify-between rounded-md border border-border bg-card px-3 py-2 text-sm hover:border-slate-400 transition-colors"
                 >
-                  {operadores.length
-                    ? t(
-                        "painel.operacional.ordemTransbordo.envaseModal.operatorsSelected",
-                        { count: operadores.length }
-                      )
-                    : t(
-                        "painel.operacional.ordemTransbordo.envaseModal.operatorsPlaceholder"
-                      )}
-                </span>
-                <ChevronDown
-                  className={`h-4 w-4 text-muted-foreground transition-transform ${
-                    operadoresOpen ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
-              {operadoresOpen ? (
-                <div className="absolute z-50 mt-1 w-full overflow-hidden rounded-md border border-border bg-card shadow-lg">
-                  <div className="max-h-48 overflow-y-auto">
-                    {operadoresOpcoes.length === 0 ? (
-                      <p className="px-3 py-3 text-sm text-muted-foreground">
-                        {t(
-                          "painel.operacional.ordemTransbordo.envaseModal.operatorsEmpty"
+                  <span
+                    className={
+                      operadores.length
+                        ? "text-foreground"
+                        : "text-muted-foreground"
+                    }
+                  >
+                    {operadores.length
+                      ? t(
+                          "painel.operacional.ordemTransbordo.envaseModal.operatorsSelected",
+                          { count: operadores.length }
+                        )
+                      : t(
+                          "painel.operacional.ordemTransbordo.envaseModal.operatorsPlaceholder"
                         )}
-                      </p>
-                    ) : (
-                      operadoresOpcoes.map((op) => (
-                        <label
-                          key={op}
-                          className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-muted/40"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={operadores.includes(op)}
-                            onChange={() => toggleOperador(op)}
-                            className="h-4 w-4 rounded border-border"
-                          />
-                          <span className="text-foreground/80">{op}</span>
-                        </label>
-                      ))
-                    )}
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 text-muted-foreground transition-transform ${
+                      operadoresOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+                {operadoresOpen ? (
+                  <div className="absolute z-50 mt-1 w-full overflow-hidden rounded-md border border-border bg-card shadow-lg">
+                    <div className="max-h-48 overflow-y-auto">
+                      {operadoresOpcoes.length === 0 ? (
+                        <p className="px-3 py-3 text-sm text-muted-foreground">
+                          {t(
+                            "painel.operacional.ordemTransbordo.envaseModal.operatorsEmpty"
+                          )}
+                        </p>
+                      ) : (
+                        operadoresOpcoes.map((op) => (
+                          <label
+                            key={op}
+                            className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-muted/40"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={operadores.includes(op)}
+                              onChange={() => toggleOperador(op)}
+                              className="h-4 w-4 rounded border-border"
+                            />
+                            <span className="text-foreground/80">{op}</span>
+                          </label>
+                        ))
+                      )}
+                    </div>
                   </div>
+                ) : null}
+              </div>
+              {operadores.length > 0 ? (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {operadores.map((op) => (
+                    <span
+                      key={op}
+                      className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                    >
+                      {op}
+                      <button
+                        type="button"
+                        onClick={() => toggleOperador(op)}
+                        className="hover:text-blue-900"
+                        aria-label={t("buttons.delete", { defaultValue: "Remover" })}
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
                 </div>
               ) : null}
             </div>
-            {operadores.length > 0 ? (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {operadores.map((op) => (
-                  <span
-                    key={op}
-                    className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
-                  >
-                    {op}
-                    <button
-                      type="button"
-                      onClick={() => toggleOperador(op)}
-                      className="hover:text-blue-900"
-                      aria-label={t("buttons.delete", { defaultValue: "Remover" })}
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </span>
-                ))}
+
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="ordem-envase-hr-inicia">
+                {t("painel.operacional.ordemTransbordo.envaseModal.startTime", {
+                  defaultValue: "Horário inicial",
+                })}{" "}
+                *
+              </Label>
+              <Input
+                id="ordem-envase-hr-inicia"
+                type="text"
+                inputMode="numeric"
+                maxLength={5}
+                placeholder="HH:MM"
+                required
+                value={hrInicia}
+                onChange={(e) => setHrInicia(formatTimeHHMMInput(e.target.value))}
+                className={`${INPUT_EDITABLE} h-10 tabular-nums`}
+              />
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="ordem-envase-hr-final">
+                {t("painel.operacional.ordemTransbordo.envaseModal.endTime", {
+                  defaultValue: "Horário final",
+                })}{" "}
+                *
+              </Label>
+              <Input
+                id="ordem-envase-hr-final"
+                type="text"
+                inputMode="numeric"
+                maxLength={5}
+                placeholder="HH:MM"
+                required
+                value={hrFinal}
+                onChange={(e) => setHrFinal(formatTimeHHMMInput(e.target.value))}
+                className={`${INPUT_EDITABLE} h-10 tabular-nums`}
+              />
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-3">
+              <Label>
+                {t(
+                  "painel.operacional.ordemTransbordo.envaseModal.operationTime",
+                  { defaultValue: "Tempo da operação" }
+                )}
+              </Label>
+              <div className="flex h-10 items-center rounded-md border border-border bg-muted/40 px-3 text-sm font-semibold tabular-nums text-foreground">
+                {operationDuration.valid ? operationDuration.label : "—"}
               </div>
-            ) : null}
+            </div>
           </div>
 
           <div

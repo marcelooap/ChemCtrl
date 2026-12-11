@@ -2411,6 +2411,9 @@
           "operatorsPlaceholder": "Selecionar operadores",
           "operatorsSelected": "{{count}} operador(es) selecionado(s)",
           "operatorsEmpty": "Nenhum operador do setor Transbordo cadastrado.",
+          "startTime": "Horário inicial",
+          "endTime": "Horário final",
+          "operationTime": "Tempo da operação",
           "multipleLots": "{{count}} lotes (FIFO)",
           "originsFifo": "Origens (ordem de consumo FIFO)",
           "addLot": "Adicionar lote",
@@ -2430,6 +2433,7 @@
             "tara": "Informe a tara (kg) em todos os destinos Vasilhame.",
             "mismatch": "O volume envasado deve ser igual ao volume registrado.",
             "operators": "Selecione ao menos um operador do setor Transbordo.",
+            "operationHours": "Informe o horário inicial e o horário final da operação.",
             "tankaCapacity": "Um ou mais destinos excedem o espaço vago do tanka."
           }
         },

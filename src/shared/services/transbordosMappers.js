@@ -15,7 +15,7 @@ export const TRANSBORDO_ORIGEM_MODULO = Object.freeze({
 });
 
 export const TRANSBORDOS_SELECT_ALL =
-  'id,codigo_transbordo,origem_modulo,data,cliente_id,cliente_nome,produto_id,produto_nome,produto_codigo,densidade,volume_total,massa_total,operadores,operador_usuario_id,observacoes,origens,destinos,validacao,validado_por_id,validado_por_nome,validado_em,created_by_id,criado_por_nome,created_at,updated_at';
+  'id,codigo_transbordo,origem_modulo,data,cliente_id,cliente_nome,produto_id,produto_nome,produto_codigo,densidade,volume_total,massa_total,operadores,hr_inicia,hr_final,operador_usuario_id,observacoes,origens,destinos,validacao,validado_por_id,validado_por_nome,validado_em,created_by_id,criado_por_nome,created_at,updated_at';
 
 export const EXPEDICAO_SELECT_ALL =
   'id,codigo_expedicao,transbordo_id,origem_modulo,data,cliente_id,cliente_nome,produto_id,produto_nome,produto_codigo,densidade,lote,placa,barril,motorista,tipo_embalagem,quantidade_embalagens,volume_por_embalagem,fracionado,volume_total,massa_total,tara,peso_liquido,peso_bruto,lacres,eslinga,gps,menor_teste,operadores,observacoes,origens,destinos,validacao,validado_por_id,validado_por_nome,validado_em,created_by_id,criado_por_nome,created_at,updated_at';
@@ -325,6 +325,13 @@ export function toDbTransbordoPayload(
     );
   } else if (isCreate) {
     out.operadores = [];
+  }
+
+  if (has('hr_inicia')) {
+    out.hr_inicia = nullIfEmptyText(payload.hr_inicia);
+  }
+  if (has('hr_final')) {
+    out.hr_final = nullIfEmptyText(payload.hr_final);
   }
 
   if (has('operador_usuario_id')) {
@@ -686,6 +693,8 @@ export function presentIndTransferFromTransbordo(row) {
     cliente_id: row.cliente_id || null,
     operator: operadores.join(', '),
     operadores,
+    hr_inicia: row.hr_inicia || null,
+    hr_final: row.hr_final || null,
     observations: row.observacoes || '',
     origins,
     destinations,

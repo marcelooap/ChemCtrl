@@ -62,6 +62,7 @@ import { generateEstoqueEnvioPDF } from "@transbordo/lib/pdfEstoque";
 import {
   agregadoCoversPhysicalSlot,
   applyAce75EstoqueEnvioAjuste,
+  applyPhasetreat19472EstoqueEnvioAjuste,
   collectControleQualidadeLotes,
   aggregateEstoqueEnvioProdutos,
   collectEstoqueEnvioFontes,
@@ -1310,6 +1311,7 @@ export default function EstoqueEnvio() {
     return rows
       .filter((p) => (Number(p.saldo) || 0) > 0)
       .map(applyAce75EstoqueEnvioAjuste)
+      .map(applyPhasetreat19472EstoqueEnvioAjuste)
       .map(withBloqueios)
       .sort((a, b) => {
         const byCod = a.codigo.localeCompare(b.codigo, "pt-BR", {

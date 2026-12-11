@@ -76,6 +76,52 @@ export function applyAce75EstoqueEnvioAjuste(row) {
   };
 }
 
+/**
+ * Ajuste pontual Estoque Envio — PHASETREAT 19472 (33007525358).
+ * Entrada inteira (21.840 kg). Os 2 IBCs fecham embalado em 1.439,22 kg
+ * porque o fracionado ficou com casa decimal. Arredonda esse fracionado
+ * para 439 kg (embalado 1.439,22 → 1.439). Só aplica enquanto o embalado
+ * ainda é 1.439,22; some sozinho quando o saldo mudar.
+ */
+const PHASETREAT_19472_CODIGOS = new Set(["33007525358"]);
+const PHASETREAT_19472_EMBALADO_ATUAL = 1439.22;
+const PHASETREAT_19472_EMBALADO_ALVO = 1439;
+
+function isPhasetreat19472EstoqueEnvioProduto(row) {
+  const codigoRaw = String(row?.codigo || "").trim();
+  const codigoNorm = codigoRaw.replace(/^0+/, "") || codigoRaw;
+  if (
+    PHASETREAT_19472_CODIGOS.has(codigoRaw) ||
+    PHASETREAT_19472_CODIGOS.has(codigoNorm)
+  ) {
+    return true;
+  }
+  const produto = normNome(row?.produto);
+  return produto.includes("phasetreat") && produto.includes("19472");
+}
+
+/**
+ * Tira a casa decimal do IBC fracionado (439,22 → 439 kg).
+ * Afeta tela e PDF (mesma linha de breakdown).
+ */
+export function applyPhasetreat19472EstoqueEnvioAjuste(row) {
+  if (!row || !isPhasetreat19472EstoqueEnvioProduto(row)) return row;
+
+  const embalado = roundQuantidade(row.saldoEmbalado);
+  if (Math.abs(embalado - PHASETREAT_19472_EMBALADO_ATUAL) > 0.001) return row;
+
+  const delta = PHASETREAT_19472_EMBALADO_ALVO - embalado;
+  const saldo = Number(row.saldo) || 0;
+  const saldoFinal = Number(row.saldoFinal ?? row.saldo) || 0;
+
+  return {
+    ...row,
+    saldoEmbalado: PHASETREAT_19472_EMBALADO_ALVO,
+    saldo: roundVolume(saldo + delta),
+    saldoFinal: roundVolume(saldoFinal + delta),
+  };
+}
+
 function clientePorNome(clientes, nome) {
   const key = normNome(nome);
   if (!key) return null;

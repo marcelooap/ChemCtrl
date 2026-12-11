@@ -31,6 +31,7 @@ function approx(a, b, eps = 0.02) {
 const {
   aggregateEstoqueEnvioProdutos,
   applyAce75EstoqueEnvioAjuste,
+  applyPhasetreat19472EstoqueEnvioAjuste,
   collectEstoqueEnvioFontes,
   converterFonteParaUnidade,
   converterQuantidadeEntreUom,
@@ -399,6 +400,69 @@ assert(
     saldoFinal: 63459,
   });
   assert(other.saldo === 63459, "outro produto não recebe ajuste ACE 75");
+}
+
+// --- PHASETREAT 19472: fracionado 439,22 → 439 kg (embalado 1.439,22 → 1.439) ---
+{
+  const adjusted = applyPhasetreat19472EstoqueEnvioAjuste({
+    codigo: "33007525358",
+    produto: "PHASETREAT 19472",
+    unidade: "kg",
+    saldo: 21839.22,
+    saldoEmbalado: 1439.22,
+    saldoTanque: 20400,
+    saldoTanka: 0,
+    saldoFinal: 21839.22,
+  });
+  assert(
+    adjusted.saldoEmbalado === 1439,
+    `PHASETREAT embalado 1439 (got ${adjusted.saldoEmbalado})`
+  );
+  assert(
+    adjusted.saldo === 21839,
+    `PHASETREAT saldo 21839 (got ${adjusted.saldo})`
+  );
+  assert(
+    adjusted.saldoFinal === 21839,
+    `PHASETREAT final 21839 (got ${adjusted.saldoFinal})`
+  );
+  assert(adjusted.saldoTanque === 20400, "PHASETREAT tanque permanece 20400");
+
+  const byNome = applyPhasetreat19472EstoqueEnvioAjuste({
+    codigo: "—",
+    produto: "Phasetreat 19472",
+    unidade: "kg",
+    saldo: 21839.22,
+    saldoEmbalado: 1439.22,
+    saldoFinal: 21839.22,
+  });
+  assert(byNome.saldoEmbalado === 1439, "PHASETREAT pelo nome também ajusta");
+
+  const untouched = applyPhasetreat19472EstoqueEnvioAjuste({
+    codigo: "33007525358",
+    produto: "PHASETREAT 19472",
+    unidade: "kg",
+    saldo: 20000,
+    saldoEmbalado: 1000,
+    saldoFinal: 20000,
+  });
+  assert(
+    untouched.saldoEmbalado === 1000,
+    "PHASETREAT com outro embalado não recebe ajuste"
+  );
+
+  const other = applyPhasetreat19472EstoqueEnvioAjuste({
+    codigo: "99999999",
+    produto: "OUTRO PRODUTO",
+    unidade: "kg",
+    saldo: 21839.22,
+    saldoEmbalado: 1439.22,
+    saldoFinal: 21839.22,
+  });
+  assert(
+    other.saldoEmbalado === 1439.22,
+    "outro produto não recebe ajuste PHASETREAT"
+  );
 }
 
 console.log("estoqueEnvioProdutos.test.mjs: OK");

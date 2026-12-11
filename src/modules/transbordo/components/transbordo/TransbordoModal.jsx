@@ -75,6 +75,11 @@ import {
   listOperadoresAtivosNomes,
   mergeOperadoresDropdown,
 } from "@transbordo/lib/operadoresCadastro";
+import {
+  computeOperationDuration,
+  formatTimeHHMMInput,
+  isValidTimeHHMM,
+} from "@shared/lib/operationHours";
 
 const INPUT_EDITABLE = "bg-card";
 
@@ -341,6 +346,8 @@ export default function TransbordoModal({
   const [densidade, setDensidade] = useState(0);
   const [operadores, setOperadores] = useState([]);
   const [operadoresAtivos, setOperadoresAtivos] = useState([]);
+  const [hrInicia, setHrInicia] = useState("");
+  const [hrFinal, setHrFinal] = useState("");
   const [observacoes, setObservacoes] = useState("");
   const [origens, setOrigens] = useState([]);
   const [destinos, setDestinos] = useState([]);
@@ -424,6 +431,8 @@ export default function TransbordoModal({
       const densEdit = parseDensidade(source.densidade);
       setDensidade(densEdit);
       setOperadores(source.operadores || []);
+      setHrInicia(String(source.hr_inicia || "").slice(0, 5));
+      setHrFinal(String(source.hr_final || "").slice(0, 5));
       setObservacoes(source.observacoes || "");
       nextOrigens = ensureOrigemUids(
         (source.origens || []).map((o) =>
@@ -472,6 +481,8 @@ export default function TransbordoModal({
       );
       setDensidade(dens);
       setOperadores([]);
+      setHrInicia("");
+      setHrFinal("");
       setObservacoes("");
       const lotesRaw =
         prefillEntrada.lotes && prefillEntrada.lotes.length > 0
@@ -587,6 +598,8 @@ export default function TransbordoModal({
       );
       setDensidade(dens);
       setOperadores([]);
+      setHrInicia("");
+      setHrFinal("");
       setObservacoes("");
       if (prefillOrigemTipo) {
         nextOrigens = ensureOrigemUids([
@@ -619,6 +632,8 @@ export default function TransbordoModal({
       setProdutoDisplay("");
       setDensidade(0);
       setOperadores([]);
+      setHrInicia("");
+      setHrFinal("");
       setObservacoes("");
       setOrigens([]);
       setDestinos([]);
@@ -1621,6 +1636,8 @@ export default function TransbordoModal({
       operadores: fixedOperador?.nome
         ? [String(fixedOperador.nome)]
         : operadores,
+      hr_inicia: hrInicia.trim(),
+      hr_final: hrFinal.trim(),
       ...(fixedOperador?.id
         ? { operador_usuario_id: String(fixedOperador.id) }
         : {}),
@@ -1689,6 +1706,10 @@ export default function TransbordoModal({
     }
     if (operadores.length === 0 && !fixedOperador?.nome) {
       setError("Selecione ao menos um operador.");
+      return;
+    }
+    if (!isValidTimeHHMM(hrInicia) || !isValidTimeHHMM(hrFinal)) {
+      setError("Informe o horário inicial e o horário final da operação no formato HH:MM.");
       return;
     }
     if (origens.length === 0) {
@@ -2099,8 +2120,9 @@ export default function TransbordoModal({
           </section>
 
           {/* Operador identificado na ordem, ou seleção manual nas demais telas */}
-          <section className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-            <div className="space-y-1.5">
+          <section className="space-y-4 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+              <div className="space-y-1.5 sm:col-span-5">
               {fixedOperador?.nome ? (
                 <>
                   <Label>Operador</Label>
@@ -2187,6 +2209,49 @@ export default function TransbordoModal({
               )}
               </>
               )}
+            </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="transbordo-hr-inicia">Horário inicial *</Label>
+                <Input
+                  id="transbordo-hr-inicia"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={5}
+                  placeholder="HH:MM"
+                  required
+                  disabled={readOnly}
+                  value={hrInicia}
+                  onChange={(e) => setHrInicia(formatTimeHHMMInput(e.target.value))}
+                  className={`${INPUT_EDITABLE} tabular-nums`}
+                />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="transbordo-hr-final">Horário final *</Label>
+                <Input
+                  id="transbordo-hr-final"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={5}
+                  placeholder="HH:MM"
+                  required
+                  disabled={readOnly}
+                  value={hrFinal}
+                  onChange={(e) => setHrFinal(formatTimeHHMMInput(e.target.value))}
+                  className={`${INPUT_EDITABLE} tabular-nums`}
+                />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-3">
+                <Label>Tempo da operação</Label>
+                <div className="flex h-10 items-center rounded-md border border-border bg-muted/40 px-3 text-sm font-semibold tabular-nums text-foreground">
+                  {(() => {
+                    const dur = computeOperationDuration(hrInicia, hrFinal);
+                    return dur.valid ? dur.label : "—";
+                  })()}
+                </div>
+              </div>
             </div>
 
             <div className="space-y-1.5">
