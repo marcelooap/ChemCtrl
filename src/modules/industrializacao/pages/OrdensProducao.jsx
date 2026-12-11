@@ -130,7 +130,8 @@ export default function OrdensProducao() {
       confirmLabel: t('production.orders.resumeConfirm.confirmLabel'),
       confirmColor: '#1e40af',
       onConfirm: async () => {
-        const updates = {};
+        const operatorName = user?.nome || user?.full_name || user?.email || prod.operator || '';
+        const updates = { operator: operatorName };
         if (prod.pause_start_time) {
           const pauseMs = new Date().getTime() - new Date(prod.pause_start_time).getTime();
           updates.total_pause_ms = (prod.total_pause_ms || 0) + pauseMs;

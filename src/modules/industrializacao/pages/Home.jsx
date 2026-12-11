@@ -3,12 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { base44 } from '@industrializacao/api/base44Client';
 import { useRealtimeEntity } from '@industrializacao/hooks/useRealtimeEntity';
 import { useOutletContext, useNavigate } from 'react-router-dom';
-import { ExternalLink } from 'lucide-react';
 import { useToast } from '@shared/components/ui/use-toast';
 import moment from 'moment';
-import { fmtDate, fmtVolume, fmtCurrency, fmtNumber, getIntlLocale } from '@/i18n/formatters';
+import { fmtDate, fmtCurrency, fmtNumber, getIntlLocale } from '@/i18n/formatters';
 import { calcPriceWithoutTax } from '@industrializacao/lib/recipePricing';
 import ProductionTrackingTable from '@industrializacao/components/production/ProductionTrackingTable';
+import EditProductionDialog from '@industrializacao/components/production/EditProductionDialog';
 import {
   VolumeKpiCard,
   RevenueKpiCard,
@@ -16,10 +16,12 @@ import {
   MONTHLY_VOLUME_GOAL,
   MONTHLY_REVENUE_GOAL,
 } from '@industrializacao/components/home/HomeKpiCards';
+import WmsNokCard from '@industrializacao/components/home/WmsNokCard';
+import FractionalYardCard from '@industrializacao/components/home/FractionalYardCard';
+import OrdersCalendarDialog from '@industrializacao/components/home/OrdersCalendarDialog';
 import {
   isContainerFractional,
   productionOfContainer,
-  containerDisplayVolume,
 } from '@industrializacao/lib/fractionalSupply';
 
 export default function Home() {
@@ -35,6 +37,8 @@ export default function Home() {
   const [bypassing, setBypassing] = useState(null);
   const [hideRevenue, setHideRevenue] = useState(true);
   const [hideVolume, setHideVolume] = useState(false);
+  const [editingProd, setEditingProd] = useState(null);
+  const [showOrdersCalendar, setShowOrdersCalendar] = useState(false);
 
   const fractionalYard = useMemo(() => {
     return (containers || []).filter((c) => {
@@ -184,39 +188,28 @@ export default function Home() {
           openVolume={openVolume}
           lateOrders={lateOrders}
           nextExpectedDate={nextExpectedDate}
+          onOpenCalendar={() => setShowOrdersCalendar(true)}
         />
       </div>
 
-      <div className="bg-card rounded-xl border border-border">
+      <OrdersCalendarDialog
+        open={showOrdersCalendar}
+        onOpenChange={setShowOrdersCalendar}
+        orders={openOrders}
+      />
+
+      <div className="bg-card rounded-xl border border-border shadow-sm">
         <div className="px-5 py-4 border-b border-border flex items-start justify-between gap-4 flex-wrap">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-sm font-semibold">{t('dashboard.stats.productionsInProgress')}</h3>
-              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{inProgressProds.length}</span>
+            <div className="flex items-baseline gap-2 flex-wrap">
+              <h3 className="text-sm font-semibold text-foreground">{t('dashboard.stats.productionsInProgress')}</h3>
+              <span className="text-xs font-medium text-muted-foreground">
+                ({inProgressProds.length} {inProgressProds.length === 1 ? 'OP Ativa' : 'OPs Ativas'})
+              </span>
             </div>
             <p className="text-xs text-muted-foreground mt-1">
               {t('dashboard.stats.weekPeriod', { start: fmtDate(weekStart.toDate()), end: fmtDate(weekEnd.toDate()) })}
             </p>
-          </div>
-          <div className="flex items-start gap-1.5 sm:gap-2 shrink-0 overflow-x-auto">
-            {weekVolumeByDay.map((day) => (
-              <div key={day.label} className="flex flex-col items-center gap-1 min-w-[3.25rem]">
-                <span className="inline-flex items-center justify-center w-full px-2 py-0.5 rounded-md text-[11px] font-semibold bg-orange-100 text-orange-800">
-                  {day.label}
-                </span>
-                <span className="inline-flex items-center justify-center w-full px-2 py-0.5 rounded-md text-[11px] font-semibold bg-primary/10 text-primary tabular-nums">
-                  {fmtVolume(Math.round(day.volume))}
-                </span>
-              </div>
-            ))}
-            <div className="flex flex-col items-center gap-1 min-w-[3.25rem]">
-              <span className="inline-flex items-center justify-center w-full px-2 py-0.5 rounded-md text-[11px] font-semibold bg-green-100 text-green-800">
-                {t('common.total')}
-              </span>
-              <span className="inline-flex items-center justify-center w-full px-2 py-0.5 rounded-md text-[11px] font-semibold bg-green-100 text-green-800 tabular-nums">
-                {fmtVolume(Math.round(weekVolume))}
-              </span>
-            </div>
           </div>
         </div>
         <ProductionTrackingTable
@@ -224,137 +217,24 @@ export default function Home() {
           onBypass={handleBypass}
           bypassing={bypassing}
           onViewAll={() => navigate('/ordens')}
+          onManage={(p) => setEditingProd(p)}
+          totalOrdersCount={productions.length}
         />
       </div>
 
+      <EditProductionDialog
+        open={Boolean(editingProd)}
+        onOpenChange={(open) => { if (!open) setEditingProd(null); }}
+        production={editingProd}
+        containers={containers}
+      />
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-6">
         {/* Tanques fracionados no pátio */}
-        <div className="bg-card rounded-xl border border-border flex flex-col min-h-0">
-          <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-border">
-            <div>
-              <h3 className="text-sm font-semibold">{t('dashboard.fractionalYard.title')}</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">{t('dashboard.fractionalYard.subtitle')}</p>
-            </div>
-            <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-100 text-blue-800">
-              {fractionalYard.length}
-            </span>
-          </div>
-          <div className="overflow-auto max-h-[320px]">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs text-muted-foreground border-b border-border bg-muted/40 uppercase sticky top-0 z-10">
-                  <th className="px-4 py-3 font-medium">{t('dashboard.fractionalYard.columns.id')}</th>
-                  <th className="px-4 py-3 font-medium">{t('dashboard.fractionalYard.columns.packaging')}</th>
-                  <th className="px-4 py-3 font-medium">{t('dashboard.fractionalYard.columns.product')}</th>
-                  <th className="px-4 py-3 font-medium">{t('dashboard.fractionalYard.columns.client')}</th>
-                  <th className="px-4 py-3 font-medium">{t('dashboard.fractionalYard.columns.lot')}</th>
-                  <th className="px-4 py-3 font-medium">{t('dashboard.fractionalYard.columns.volume')}</th>
-                  <th className="px-4 py-3 font-medium text-center">{t('common.actions')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {fractionalYard.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
-                      {t('dashboard.fractionalYard.empty')}
-                    </td>
-                  </tr>
-                ) : (
-                  fractionalYard.map((c) => (
-                    <tr key={c.id} className="border-b border-border last:border-0 hover:bg-muted/40 transition-colors">
-                      <td className="px-4 py-3 font-medium text-primary whitespace-nowrap">
-                        {c.registration_id != null ? String(c.registration_id).padStart(2, '0') : '—'}
-                      </td>
-                      <td className="px-4 py-3 text-foreground whitespace-nowrap">{c.container_number || '—'}</td>
-                      <td className="px-4 py-3 text-foreground">{c.product || '—'}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{c.client || '—'}</td>
-                      <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{c.lot || '—'}</td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700">
-                          {`${fmtNumber(Math.round(containerDisplayVolume(c, productions) || 0), { minimumFractionDigits: 0, maximumFractionDigits: 0 })} L`}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/vasilhames?id=${c.id}`)}
-                          className="inline-flex items-center justify-center p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
-                          title={t('dashboard.fractionalYard.openItem')}
-                        >
-                          <ExternalLink className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <FractionalYardCard items={fractionalYard} productions={productions} />
 
         {/* MPs com Status WMS NOK */}
-        <div className="bg-card rounded-xl border border-border flex flex-col min-h-0">
-          <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-border">
-            <div>
-              <h3 className="text-sm font-semibold">{t('dashboard.wmsNok.title')}</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">{t('dashboard.wmsNok.subtitle')}</p>
-            </div>
-            <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-orange-100 text-orange-700">
-              {stocksWmsNok.length}
-            </span>
-          </div>
-          <div className="overflow-auto max-h-[320px]">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs text-muted-foreground border-b border-border bg-muted/40 uppercase sticky top-0 z-10">
-                  <th className="px-4 py-3 font-medium">{t('dashboard.wmsNok.columns.id')}</th>
-                  <th className="px-4 py-3 font-medium">{t('dashboard.wmsNok.columns.client')}</th>
-                  <th className="px-4 py-3 font-medium">{t('dashboard.wmsNok.columns.code')}</th>
-                  <th className="px-4 py-3 font-medium">{t('dashboard.wmsNok.columns.mp')}</th>
-                  <th className="px-4 py-3 font-medium">{t('dashboard.wmsNok.columns.qty')}</th>
-                  <th className="px-4 py-3 font-medium">{t('dashboard.wmsNok.columns.unit')}</th>
-                  <th className="px-4 py-3 font-medium">{t('dashboard.wmsNok.columns.lot')}</th>
-                  <th className="px-4 py-3 font-medium text-center">{t('common.actions')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stocksWmsNok.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
-                      {t('dashboard.wmsNok.empty')}
-                    </td>
-                  </tr>
-                ) : (
-                  stocksWmsNok.map((s) => (
-                    <tr key={s.id} className="border-b border-border last:border-0 hover:bg-muted/40 transition-colors">
-                      <td className="px-4 py-3 font-medium text-primary whitespace-nowrap">{s.entry_id || '—'}</td>
-                      <td className="px-4 py-3 text-foreground whitespace-nowrap">{s.client || '—'}</td>
-                      <td className="px-4 py-3 font-mono text-muted-foreground whitespace-nowrap">{s.mp_code || '—'}</td>
-                      <td className="px-4 py-3 text-foreground">{s.mp_name || '—'}</td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700">
-                          {fmtNumber(Math.round(Number(s.current_stock) || 0), { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{s.unit || '—'}</td>
-                      <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">{s.lot || '—'}</td>
-                      <td className="px-4 py-3 text-center">
-                        <button
-                          type="button"
-                          onClick={() => navigate(`/estoque?id=${s.id}`)}
-                          className="inline-flex items-center justify-center p-1.5 rounded-md text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors"
-                          title={t('dashboard.wmsNok.openItem')}
-                        >
-                          <ExternalLink className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <WmsNokCard items={stocksWmsNok} />
       </div>
     </div>
   );

@@ -115,9 +115,11 @@ export default function ChecklistProducao() {
   const persistPause = async () => {
     setSavingProgress(true);
     try {
+      const operatorName = internalUser?.nome_completo || internalUser?.nome || production.operator || '';
       await base44.entities.Production.update(production.id, {
         raw_materials_used: production.raw_materials_used,
         pause_start_time: new Date().toISOString(),
+        operator: operatorName,
       });
       toast({ title: t('production.checklist.saved') });
       navigate('/ordens');

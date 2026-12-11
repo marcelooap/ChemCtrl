@@ -93,7 +93,7 @@ export function VolumeKpiCard({
   );
 
   return (
-    <div className="bg-card rounded-xl border border-border p-5 flex flex-col justify-between gap-4 shadow-sm">
+    <div className="bg-card rounded-xl border border-border p-5 flex flex-col gap-2.5 shadow-sm">
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider truncate">
@@ -116,9 +116,9 @@ export function VolumeKpiCard({
       </div>
 
       {/* Main content: left (value + weekly bars) | right (circular ring + goal) */}
-      <div className="flex items-end justify-between gap-4">
+      <div className="flex items-stretch justify-between gap-4 flex-1">
         {/* Left column */}
-        <div className="flex flex-col justify-between min-w-0 flex-1 gap-4">
+        <div className="flex flex-col justify-between min-w-0 flex-1 gap-3">
           <div>
             <p className="text-2xl sm:text-3xl font-bold tracking-tight tabular-nums text-cyan-600 dark:text-cyan-400">
               {hidden ? '••••••' : fmtVolume(Math.round(totalVolumeMonth))}
@@ -176,7 +176,7 @@ export function VolumeKpiCard({
             {hidden ? '••% da meta' : `${roundedPercent}% da meta`}
           </p>
           <p className="text-[11px] text-muted-foreground tabular-nums">
-            de {fmtVolume(volumeGoal)}
+            {hidden ? 'de ••••••' : `de ${fmtVolume(volumeGoal)}`}
           </p>
         </div>
       </div>
@@ -224,7 +224,7 @@ export function RevenueKpiCard({
   }, [revenueSeries]);
 
   return (
-    <div className="bg-card rounded-xl border border-border p-5 flex flex-col justify-between gap-4 shadow-sm">
+    <div className="bg-card rounded-xl border border-border p-5 flex flex-col gap-2.5 shadow-sm">
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider truncate">
@@ -254,7 +254,7 @@ export function RevenueKpiCard({
       </div>
 
       {/* Sparkline Area Chart */}
-      <div className={`w-full h-16 transition-all duration-300 ${hidden ? 'opacity-25 blur-[2px] select-none' : ''}`}>
+      <div className={`w-full h-14 mt-auto transition-all duration-300 ${hidden ? 'opacity-25 blur-[2px] select-none' : ''}`}>
         <svg
           viewBox="0 0 280 64"
           preserveAspectRatio="none"
@@ -303,7 +303,7 @@ export function RevenueKpiCard({
             {hidden ? 'Meta mensal: ••••' : `Meta mensal: ${roundedPercent}% atingida`}
           </span>
           <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">
-            de {fmtCurrency(revenueGoal)}
+            {hidden ? 'de ••••••' : `de ${fmtCurrency(revenueGoal)}`}
           </span>
         </div>
       </div>
@@ -318,6 +318,7 @@ export function OrdersKpiCard({
   openVolume,
   lateOrders,
   nextExpectedDate,
+  onOpenCalendar,
 }) {
   const lateVolume = useMemo(
     () => (lateOrders || []).reduce((s, o) => s + (o.volume_pending || 0), 0),
@@ -334,14 +335,27 @@ export function OrdersKpiCard({
   }, [lateOrders]);
 
   return (
-    <div className="bg-card rounded-xl border border-border p-5 flex flex-col justify-between gap-4 shadow-sm">
+    <div className="bg-card rounded-xl border border-border p-5 flex flex-col gap-2.5 shadow-sm">
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider truncate">
           {title}
         </p>
-        <div className="w-7 h-7 rounded-md flex items-center justify-center bg-amber-500/10 text-amber-600 dark:text-amber-400 shrink-0">
-          <ClipboardList className="w-4 h-4" />
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onOpenCalendar && (
+            <button
+              type="button"
+              onClick={onOpenCalendar}
+              className="w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+              title="Calendário de entregas"
+              aria-label="Calendário de entregas"
+            >
+              <Calendar className="w-4 h-4" />
+            </button>
+          )}
+          <div className="w-7 h-7 rounded-md flex items-center justify-center bg-amber-500/10 text-amber-600 dark:text-amber-400">
+            <ClipboardList className="w-4 h-4" />
+          </div>
         </div>
       </div>
 
@@ -358,7 +372,7 @@ export function OrdersKpiCard({
 
       {/* Late Orders Alert Callout */}
       {lateOrders.length > 0 ? (
-        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 dark:bg-amber-500/10 px-3.5 py-2.5">
+        <div className="mt-auto rounded-lg border border-amber-500/30 bg-amber-500/10 dark:bg-amber-500/10 px-3.5 py-2.5">
           <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <p className="text-xs font-semibold tabular-nums">
@@ -372,14 +386,14 @@ export function OrdersKpiCard({
           )}
         </div>
       ) : (
-        <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+        <div className="mt-auto rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2.5 flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <p className="text-xs font-medium">Nenhum pedido em atraso</p>
         </div>
       )}
 
       {/* Footer: next expected date */}
-      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground pt-1 border-t border-border/60">
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground pt-2 border-t border-border/60">
         <span className="inline-flex items-center gap-1.5">
           <Calendar className="w-3.5 h-3.5 shrink-0" />
           <span>Próxima entrega prevista</span>

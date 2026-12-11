@@ -111,6 +111,7 @@ export default function Estoque() {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search);
   const [stockFilter, setStockFilter] = useState('todas');
+  const [wmsFilter, setWmsFilter] = useState(() => (searchParams.get('wms') === 'nok' ? 'nok' : 'todos'));
   const [typeFilter, setTypeFilter] = useState('todos');
   const [clientFilter, setClientFilter] = useState('todos');
   const [productFilter, setProductFilter] = useState('todos');
@@ -266,10 +267,14 @@ export default function Estoque() {
         const matchesClient = clientFilter === 'todos' || (i.client || '') === clientFilter;
         const matchesProduct =
           productFilter === 'todos' || mpProductFilterKey(i) === productFilter;
-        return matchesSearch && matchesFilter && matchesClient && matchesProduct;
+        const matchesWms =
+          wmsFilter === 'todos' ||
+          (wmsFilter === 'nok' && !i.status_wms) ||
+          (wmsFilter === 'ok' && !!i.status_wms);
+        return matchesSearch && matchesFilter && matchesClient && matchesProduct && matchesWms;
       })
       .sort(compareMpEntryIdDesc);
-  }, [items, debouncedSearch, stockFilter, clientFilter, productFilter]);
+  }, [items, debouncedSearch, stockFilter, clientFilter, productFilter, wmsFilter]);
 
   const filteredMovements = useMemo(() => {
     const q = debouncedSearch.toLowerCase();
@@ -628,6 +633,17 @@ export default function Estoque() {
   };
 
   useEffect(() => {
+    const wmsParam = searchParams.get('wms');
+    if (wmsParam === 'nok') {
+      setViewMode('estoque');
+      setWmsFilter('nok');
+      setStockFilter('todas');
+      setClientFilter('todos');
+      setProductFilter('todos');
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
     const id = searchParams.get('id');
     if (!id || loading) return;
     const match = items.find((i) => i.id === id);
@@ -719,14 +735,36 @@ export default function Estoque() {
             />
           </div>
           {!isFiscalView ? (
-            <Select value={stockFilter} onValueChange={setStockFilter}>
-              <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="todas">{t('rawMaterialStock.filters.all')}</SelectItem>
-                <SelectItem value="com_saldo">{t('rawMaterialStock.filters.withBalance')}</SelectItem>
-                <SelectItem value="sem_saldo">{t('rawMaterialStock.filters.withoutBalance')}</SelectItem>
-              </SelectContent>
-            </Select>
+            <>
+              <Select value={stockFilter} onValueChange={setStockFilter}>
+                <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todas">{t('rawMaterialStock.filters.all')}</SelectItem>
+                  <SelectItem value="com_saldo">{t('rawMaterialStock.filters.withBalance')}</SelectItem>
+                  <SelectItem value="sem_saldo">{t('rawMaterialStock.filters.withoutBalance')}</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select
+                value={wmsFilter}
+                onValueChange={(val) => {
+                  setWmsFilter(val);
+                  if (val !== 'nok' && searchParams.get('wms')) {
+                    const next = new URLSearchParams(searchParams);
+                    next.delete('wms');
+                    setSearchParams(next, { replace: true });
+                  }
+                }}
+              >
+                <SelectTrigger className={`w-36 ${wmsFilter === 'nok' ? 'border-amber-500/60 text-amber-700 dark:text-amber-400' : ''}`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todos">WMS: Todos</SelectItem>
+                  <SelectItem value="nok">WMS: NOK</SelectItem>
+                  <SelectItem value="ok">WMS: OK</SelectItem>
+                </SelectContent>
+              </Select>
+            </>
           ) : (
             <Select value={typeFilter} onValueChange={setTypeFilter}>
               <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
