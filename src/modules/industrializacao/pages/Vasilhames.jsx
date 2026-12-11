@@ -4,7 +4,7 @@ import { base44 } from '@industrializacao/api/base44Client';
 import { useRealtimeEntity } from '@industrializacao/hooks/useRealtimeEntity';
 import { useRecipes } from '@industrializacao/hooks/useRecipes';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
-import { Search, Eye, Pencil, Truck, FileText, Printer, Loader2, Plus, ArrowUpRight, History, Trash2 } from 'lucide-react';
+import { Search, FileText, Loader2, Plus, History } from 'lucide-react';
 import { Input } from '@shared/components/ui/input';
 import { Button } from '@shared/components/ui/button';
 import { Checkbox } from '@shared/components/ui/checkbox';
@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@shared/compon
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@shared/components/ui/select';
 import { useToast } from '@shared/components/ui/use-toast';
 import ConfirmDialog from '@industrializacao/components/ConfirmDialog';
-import { generateBoletaPDF, generateVasilhamesReportPDF } from '@industrializacao/lib/pdfReports';
+import { LIST_PROJECTIONS } from '@shared/lib/pagination';
 import { usePermissions } from '@industrializacao/lib/rbac/PermissionProvider';
 import { zeroOutTankaStock } from '@industrializacao/lib/tankUtils';
 import {
@@ -34,6 +34,7 @@ import { reconcileValidatedSaidaEmbalagens } from '@transbordo/lib/saidaFiscal';
 import AddTankDialog from '@industrializacao/components/vasilhames/AddTankDialog';
 import HistoryDialog from '@industrializacao/components/vasilhames/HistoryDialog';
 import PrintContainerLabelDialog from '@industrializacao/components/vasilhames/PrintContainerLabelDialog';
+import VasilhameRow, { ContainerStatusBadge } from '@industrializacao/components/vasilhames/VasilhameRow';
 import FractionalBadge from '@industrializacao/components/production/FractionalBadge';
 import {
   productionOfContainer,
@@ -58,11 +59,6 @@ import {
   containerMatchesFractionalKeyword,
 } from '@industrializacao/lib/vasilhamesListIndex';
 
-const CONTAINER_STATUS_KEYS = {
-  'No Pátio': 'containers.status.yard',
-  Expedido: 'containers.status.shipped',
-};
-
 const parseArr = (v) => Array.isArray(v) ? v : (typeof v === 'string' ? (() => { try { return JSON.parse(v); } catch { return []; } })() : []);
 
 export default function Vasilhames() {
@@ -73,9 +69,12 @@ export default function Vasilhames() {
   const canCreate = !isReadOnly && hasPermission('containers.create');
   const canEdit = !isReadOnly && hasPermission('containers.edit');
   const canDeleteContainer = !isReadOnly && hasPermission('containers.delete');
-  const { data: containers, loading, reload: load } = useRealtimeEntity('Container', () => base44.entities.Container.list('-created_date', 500));
+  // `refresh` (sem ligar `loading`): após salvar/expedir/excluir a tabela segue visível.
+  const { data: containers, loading, refresh: load } = useRealtimeEntity('Container', () => base44.entities.Container.list('-created_date', 500));
   const { data: recipes } = useRecipes('-updated_date', 500);
-  const { data: productions } = useRealtimeEntity('Production', () => base44.entities.Production.list('-created_date', 500));
+  const { data: productions } = useRealtimeEntity('Production', () =>
+    base44.entities.Production.list('-created_date', 500, { select: LIST_PROJECTIONS.Production })
+  );
   const { data: transfers } = useRealtimeEntity('Transfer', () => base44.entities.Transfer.list('-created_date', 500));
   const { data: containerOrigins } = useRealtimeEntity('ContainerOrigin', () => base44.entities.ContainerOrigin.list('-created_date', 2000));
   const [search, setSearch] = useState('');
@@ -105,11 +104,6 @@ export default function Vasilhames() {
   const [loadingViewSaidas, setLoadingViewSaidas] = useState(false);
 
   const na = t('common.notAvailable');
-
-  const translateContainerStatus = useCallback((status) => {
-    const key = CONTAINER_STATUS_KEYS[status];
-    return key ? t(key) : status;
-  }, [t]);
 
   const canDelete = canDeleteContainer;
 
@@ -221,17 +215,35 @@ export default function Vasilhames() {
     return resolveProductCode(recipes || [], c, production) || c.product;
   };
 
-  const handlePrintLabel = (container) => {
+  // Callbacks estáveis (só setters): permitem memoizar as linhas da tabela.
+  const handlePrintLabel = useCallback((container) => {
     setLabelTarget(container);
-  };
+  }, []);
 
-  const toggleSelect = (id) => {
+  const toggleSelect = useCallback((id) => {
     setSelected(prev => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id); else next.add(id);
       return next;
     });
-  };
+  }, []);
+
+  const handleViewRow = useCallback((container) => {
+    setViewing(container);
+    setShowView(true);
+  }, []);
+
+  const handleEditRow = useCallback((container) => {
+    setEditing({ ...container });
+    setShowEdit(true);
+  }, []);
+
+  const handleDepartRow = useCallback((container, { date, qty }) => {
+    setDepartItem(container);
+    setDepartDate(date);
+    setDepartQty(qty);
+    setShowDepart(true);
+  }, []);
 
   const allFilteredSelected = filtered.length > 0 && filtered.every(c => selected.has(c.id));
   const toggleSelectAll = () => {
@@ -252,7 +264,7 @@ export default function Vasilhames() {
 
   const selectedContainers = containers.filter(c => selected.has(c.id));
 
-  const enviarDados = () => {
+  const enviarDados = async () => {
     const productIds = new Set(selectedContainers.map(productCodeOf));
     if (productIds.size > 1) {
       toast({
@@ -267,12 +279,22 @@ export default function Vasilhames() {
       const first = selectedContainers[0];
       const production = productionOfContainer(first, productions || []);
       const recipe = resolveRecipeFromList(recipes || [], first, production);
+      const { generateVasilhamesReportPDF } = await import('@industrializacao/lib/pdfReports');
       generateVasilhamesReportPDF(selectedContainers, recipe, recipes || [], productions || []);
       toast({ title: t('containers.messages.reportGenerated'), description: t('containers.messages.reportExported', { count: selectedContainers.length }) });
     } catch (err) {
       toast({ title: t('containers.vasilhames.reportError'), description: err.message, variant: 'destructive' });
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleGenerateBoleta = async () => {
+    try {
+      const { generateBoletaPDF } = await import('@industrializacao/lib/pdfReports');
+      generateBoletaPDF(viewing, productions, recipes);
+    } catch (err) {
+      toast({ title: t('containers.vasilhames.reportError'), description: err.message, variant: 'destructive' });
     }
   };
 
@@ -545,11 +567,6 @@ export default function Vasilhames() {
     }
   };
 
-  const statusBadge = (s) => {
-    const c = { 'No Pátio': 'bg-amber-100 text-amber-700', Expedido: 'bg-green-100 text-green-700' };
-    return <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${c[s] || 'bg-muted'}`}>{translateContainerStatus(s)}</span>;
-  };
-
   const filteredYard = useMemo(
     () => filtered.filter((c) => c.status === 'No Pátio'),
     [filtered]
@@ -716,95 +733,30 @@ export default function Vasilhames() {
                 <th className="px-4 py-3 text-center">{t('common.actions')}</th>
               </tr></thead>
               <tbody>
-                {filtered.map(c => {
+                {filtered.map((c) => {
                   const rowMeta = rowIndex.get(c.id);
-                  const prod = rowMeta?.production ?? prodOf(c);
-                  const isHighlighted = highlightId === c.id;
                   return (
-                  <tr
-                    key={c.id}
-                    ref={isHighlighted ? highlightRef : undefined}
-                    className={`border-b border-border hover:bg-accent/30 ${selected.has(c.id) ? 'bg-blue-50/40' : ''} ${isHighlighted ? 'bg-primary/10 ring-2 ring-inset ring-primary' : ''}`}
-                  >
-                    <td className="px-3 py-2.5 text-center"><Checkbox checked={selected.has(c.id)} onCheckedChange={() => toggleSelect(c.id)} aria-label={t('containers.vasilhames.selectItem', { label: c.container_number || c.id })} /></td>
-                    <td className="px-4 py-2.5 text-sm font-bold text-muted-foreground">{fmtRegId(c.registration_id)}</td>
-                    <td className="px-4 py-2.5 text-sm whitespace-nowrap">{c.created_date ? fmtDate(c.created_date, undefined, i18n.language) : na}</td>
-                    <td className="px-4 py-2.5 font-semibold text-sm" style={{ color: '#2575D1' }}>
-                      {(c.op_number || rowMeta?.primaryOpNumber) ? (
-                        <span className="inline-flex items-center gap-1">
-                          {c.op_number || rowMeta?.primaryOpNumber}
-                          {(rowMeta?.extraOriginCount ?? 0) > 0 && (
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700">
-                              +{rowMeta.extraOriginCount}
-                            </span>
-                          )}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground">{t('containers.vasilhames.manual')}</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5 text-sm font-medium">
-                      <span className="inline-flex items-center gap-1">
-                        {c.container_number}
-                        {rowMeta?.transferRel && (
-                            <ArrowUpRight
-                              className="w-3.5 h-3.5"
-                              style={{ color: '#4B0082' }}
-                              title={
-                                rowMeta.transferRel.role === 'origem'
-                                  ? t('containers.vasilhames.transferOrigin')
-                                  : t('containers.vasilhames.transferDest')
-                              }
-                            />
-                          )}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-sm font-medium">{c.barril_number || na}</td>
-                    <td className="px-4 py-2.5 text-sm">{c.product}</td>
-                    <td className="px-4 py-2.5 text-sm text-muted-foreground">{c.client}</td>
-                    <td className="px-4 py-2.5 text-sm">{c.lot}</td>
-                    <td className="px-4 py-2.5 text-right text-sm font-medium">
-                      <span className="inline-flex items-center justify-end gap-1">
-                        <FractionalBadge
-                          production={prod}
-                          container={c}
-                          transfers={transfers}
-                          fractional={rowMeta?.showFractionalBadge}
-                          variant="container"
-                        />
-                        {fmt(rowMeta?.displayVolume ?? containerDisplayVolume(c, productions))}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-center">{statusBadge(c.status)}</td>
-                    <td className="px-4 py-2.5 text-sm">{c.departure_date ? fmtDate(c.departure_date, undefined, i18n.language) : na}</td>
-                    <td className="px-4 py-2.5 text-center">
-                      <div className="flex items-center justify-center gap-1">
-                        <button onClick={() => handlePrintLabel(c)} className="p-1 rounded hover:bg-muted" title={t('containers.vasilhames.printLabel')}><Printer className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                        <button onClick={() => { setViewing(c); setShowView(true); }} className="p-1 rounded hover:bg-muted"><Eye className="w-3.5 h-3.5 text-muted-foreground" /></button>
-                        {canEdit && <button onClick={() => { setEditing({ ...c }); setShowEdit(true); }} className="p-1 rounded hover:bg-muted"><Pencil className="w-3.5 h-3.5 text-muted-foreground" /></button>}
-                        {canDelete && <button onClick={() => setDeleteTarget(c)} className="p-1 rounded hover:bg-red-50" title={t('containers.vasilhames.delete')}><Trash2 className="w-3.5 h-3.5 text-red-500" /></button>}
-                        {canEdit && (
-                          <button
-                            onClick={() => {
-                              setDepartItem(c);
-                              setDepartDate(
-                                c.departure_date
-                                  ? toDateInputValue(c.departure_date)
-                                  : todayDateInputValue()
-                              );
-                              setDepartQty(isAggregatedUnitContainer(c) ? '1' : '');
-                              setShowDepart(true);
-                            }}
-                            className="p-1 rounded hover:bg-muted"
-                            title={t('containers.actions.depart')}
-                          >
-                            <Truck className="w-3.5 h-3.5 text-green-600" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );})}
+                    <VasilhameRow
+                      key={c.id}
+                      container={c}
+                      rowMeta={rowMeta}
+                      production={rowMeta?.production ?? prodOf(c)}
+                      productions={productions}
+                      transfers={transfers}
+                      isHighlighted={highlightId === c.id}
+                      highlightRef={highlightRef}
+                      isSelected={selected.has(c.id)}
+                      canEdit={canEdit}
+                      canDelete={canDelete}
+                      onToggleSelect={toggleSelect}
+                      onPrintLabel={handlePrintLabel}
+                      onView={handleViewRow}
+                      onEdit={handleEditRow}
+                      onDelete={setDeleteTarget}
+                      onDepart={handleDepartRow}
+                    />
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -855,7 +807,7 @@ export default function Vasilhames() {
                   <div className="flex items-center justify-between border-b border-border pb-2"><span className="text-muted-foreground">{t('quality.fields.lot')}</span><span className="font-medium">{viewing.lot || na}</span></div>
                   <div className="flex items-center justify-between border-b border-border pb-2"><span className="text-muted-foreground">{t('containers.fields.product')}</span><span className="font-bold text-right">{viewing.product || na}</span></div>
                   <div className="flex items-center justify-between border-b border-border pb-2"><span className="text-muted-foreground">{t('containers.fields.client')}</span><span className="font-medium text-right">{viewing.client || na}</span></div>
-                  <div className="flex items-center justify-between"><span className="text-muted-foreground">{t('containers.fields.status')}</span>{statusBadge(viewing.status)}</div>
+                  <div className="flex items-center justify-between"><span className="text-muted-foreground">{t('containers.fields.status')}</span><ContainerStatusBadge status={viewing.status} /></div>
                   <div className="flex items-center justify-between"><span className="text-muted-foreground">{t('containers.vasilhames.departureDate')}</span><span className="font-medium">{viewing.departure_date ? fmtDate(viewing.departure_date, undefined, i18n.language) : na}</span></div>
                 </div>
               </div>
@@ -976,7 +928,7 @@ export default function Vasilhames() {
             </div>
           )}
           <div className="flex justify-between mt-4 pt-4 border-t">
-            <Button variant="outline" onClick={() => generateBoletaPDF(viewing, productions, recipes)} className="gap-2">
+            <Button variant="outline" onClick={handleGenerateBoleta} className="gap-2">
               <FileText className="w-4 h-4" /> {t('containers.actions.generateBoleta')}
             </Button>
             <Button variant="outline" onClick={() => setShowView(false)}>{t('buttons.close')}</Button>
@@ -1130,7 +1082,7 @@ export default function Vasilhames() {
       </Dialog>
 
       {/* Adicionar Tanque */}
-      <AddTankDialog open={showAddTank} onOpenChange={setShowAddTank} onSaved={load} />
+      <AddTankDialog open={showAddTank} onOpenChange={setShowAddTank} onSaved={load} recipes={recipes} />
 
       <PrintContainerLabelDialog
         key={labelTarget?.id || 'closed'}

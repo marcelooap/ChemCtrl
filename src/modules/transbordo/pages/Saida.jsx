@@ -431,16 +431,17 @@ export default function Saida({
 
         // Fase 2 (background): hidrata estoque/vasilhames/transbordos/entradas
         // para alertas WMS, busca por placa/barril, modal de visualização e heals.
+        // `entradas.list` primeiro: o estoque do workspace reaproveita a mesma ida ao banco.
         void Promise.all([
-          loadTransbordoWorkspaceLists({ force: silent }),
           entities.entradas
             .list(undefined, { skipTankHydration: true })
             .catch((err) => {
               console.error("[Saida] Falha ao carregar entradas:", err);
               return [];
             }),
+          loadTransbordoWorkspaceLists({ force: silent }),
         ])
-          .then(([workspace, entradasDoc]) => {
+          .then(([entradasDoc, workspace]) => {
             if (!isCurrent() || !workspace) return;
             const ents = workspace.estoque || [];
             const vascs = workspace.vasilhames || [];

@@ -5,6 +5,9 @@
 --   `CREATE INDEX CONCURRENTLY` NÃO pode rodar dentro de uma transação explícita
 --   (BEGIN/COMMIT). No Supabase SQL Editor, execute cada bloco/comando fora de
 --   transação ou um por vez — zero locks de leitura/escrita em produção.
+--   Rodar o arquivo inteiro de uma vez no SQL Editor falha com
+--   `ERROR 25001: CREATE INDEX CONCURRENTLY cannot run inside a transaction block`.
+--   No SQL Editor use `03_indices_otimizados_sql_editor.sql` (sem CONCURRENTLY).
 --
 -- Corrige também a omissão de `01_login_realtime_indices.sql` (que referenciava
 -- os nomes legados `estoque_produtos` e `productions` em vez dos nomes atuais
@@ -55,19 +58,11 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_t_agendamentos_status_data_carreg_de
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_t_agendamentos_saida_id
   ON public.t_agendamentos_carregamento (saida_id);
 
--- 5) t_transbordos (Dashboard Transbordo por período + listagens)
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_t_transbordos_data_desc
-  ON public.t_transbordos (data DESC);
-
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_t_transbordos_cliente_data_desc
-  ON public.t_transbordos (cliente_id, data DESC);
-
--- 6) t_vasilhames (Home fracionados no pátio + pátio por cliente)
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_t_vasilhames_status_fracionado
-  ON public.t_vasilhames (status, fracionado);
-
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_t_vasilhames_cliente_status
-  ON public.t_vasilhames (cliente_id, status);
+-- (Seções 5/6/8 e ind_lista_vasilhames removidas: as tabelas legadas t_transbordos,
+--  t_vasilhames, t_transbordo_validacoes e ind_lista_vasilhames foram descartadas pelas
+--  migrações 084/086/088 e substituídas por "01_transbordos"/"01_vasilhames", que já
+--  possuem índices próprios nas migrações 082/083/087. Referenciá-las gerava
+--  `relation ... does not exist`.)
 
 -- 7) t_material_reservas (SaidaForm / ReservarMaterial — sempre filtra status = 'ativa')
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_t_material_reservas_status_chave
@@ -76,17 +71,7 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_t_material_reservas_status_chave
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_t_material_reservas_saida_id
   ON public.t_material_reservas (saida_id);
 
--- 8) t_transbordo_validacoes (Transbordo.jsx / Validacao.jsx — status = 'pendente')
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_t_transbordo_validacoes_status_created_desc
-  ON public.t_transbordo_validacoes (status, created_at DESC);
-
--- 9) ind_lista_vasilhames e 01_resultados_cq (Industrialização / CQ / COA)
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_ind_lista_vasilhames_status_created_desc
-  ON public.ind_lista_vasilhames (status, created_date DESC);
-
-CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_ind_lista_vasilhames_production_id
-  ON public.ind_lista_vasilhames (production_id);
-
+-- 9) 01_resultados_cq (Industrialização / CQ / COA)
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_resultados_cq_created_id_desc
   ON public."01_resultados_cq" (created_date DESC, id DESC);
 
@@ -98,11 +83,7 @@ ANALYZE public."01_estoque_produtos";
 ANALYZE public."01_lista_producoes";
 ANALYZE public.t_saidas;
 ANALYZE public.t_agendamentos_carregamento;
-ANALYZE public.t_transbordos;
-ANALYZE public.t_vasilhames;
 ANALYZE public.t_material_reservas;
-ANALYZE public.t_transbordo_validacoes;
-ANALYZE public.ind_lista_vasilhames;
 ANALYZE public."01_resultados_cq";
 
 -- =============================================================================

@@ -18,7 +18,6 @@ import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
 import { perfMark } from '@shared/lib/perfMarks';
 import ConfirmDialog from '@industrializacao/components/ConfirmDialog';
 import InvoiceToggle from '@industrializacao/components/productions/InvoiceToggle';
-import { generateProductionPDF, generateProductionTanksPDF, generateProductionOriginsPDF, generateProductionOpFiscalPDF } from '@industrializacao/lib/pdfReports';
 import QrCodeDialog from '@industrializacao/components/productions/QrCodeDialog';
 import ProductionViewDialog from '@industrializacao/components/production/ProductionViewDialog';
 import FractionalBadge from '@industrializacao/components/production/FractionalBadge';
@@ -41,6 +40,9 @@ import {
   healProductionsCanceledByCqReject,
   syncOrderFromProductions,
 } from '@industrializacao/lib/orderProductionStatus';
+
+/** Último conjunto de OPs canceladas já verificado pelo reparo de CQ (por sessão do navegador). */
+let lastCqCancelHealKey = '';
 
 const StatusBadge = ({ status }) => {
   const c = {
@@ -118,10 +120,11 @@ export default function Producoes() {
   const [showQr, setShowQr] = useState(false);
   const [qrToken, setQrToken] = useState(null);
   const [qrLabel, setQrLabel] = useState('');
-  const cqCancelHealRef = useRef('');
   const openViewRequestRef = useRef(0);
 
-  // Corrige legado: OP Cancelado por CQ Reprovado → Finalizado (ex.: OP146)
+  // Corrige legado: OP Cancelado por CQ Reprovado → Finalizado (ex.: OP146).
+  // A chave vive no módulo: reabrir a tela na mesma sessão não repete o reparo
+  // enquanto o conjunto de OPs canceladas for o mesmo.
   useEffect(() => {
     if (!productions?.length) return;
     const key = `v2|${productions
@@ -129,14 +132,14 @@ export default function Producoes() {
       .map((p) => p.id)
       .sort()
       .join('|')}`;
-    if (!key || key === cqCancelHealRef.current) return;
-    cqCancelHealRef.current = key;
+    if (!key || key === lastCqCancelHealKey) return;
+    lastCqCancelHealKey = key;
     healProductionsCanceledByCqReject(base44.entities, productions)
       .then((count) => {
         if (count > 0) load?.();
       })
       .catch(() => {
-        cqCancelHealRef.current = '';
+        lastCqCancelHealKey = '';
       });
   }, [productions, load]);
   const { toast } = useToast();
@@ -162,18 +165,30 @@ export default function Producoes() {
     || statusFilter !== 'todos'
   );
 
+  // Textos de embalagem por OP (cache por objeto da OP, lazy): resolver containers/origens
+  // custa O(containers x origens) por OP e era refeito a cada termo digitado.
+  const packagingSearchTexts = useMemo(() => {
+    const cache = new WeakMap();
+    return (p) => {
+      let texts = cache.get(p);
+      if (!texts) {
+        texts = [];
+        for (const c of resolveProductionEnvaseContainers(containers, containerOrigins, p)) {
+          texts.push(c.container_number, formatContainerPackagingForProduction(c, p, containerOrigins));
+        }
+        texts.push(p.packaging_type, formatProductionListPackagingLabel(p, containers, containerOrigins, t));
+        texts = texts.map((v) => (v || '').toLowerCase());
+        cache.set(p, texts);
+      }
+      return texts;
+    };
+  }, [containers, containerOrigins, t]);
+
   const filtered = useMemo(() => productions.filter(p => {
     const q = debouncedSearch.toLowerCase();
-    const opContainersOf = () => resolveProductionEnvaseContainers(containers, containerOrigins, p);
     const matchSearch = !q || [p.op_number, p.misturador, p.product, p.client, p.lot, p.client_order].some(v => (v || '').toLowerCase().includes(q))
       || parseArr(p.raw_materials_used).some((m) => (m.lot || '').toLowerCase().includes(q))
-      || opContainersOf().some((c) => {
-        const original = formatContainerPackagingForProduction(c, p, containerOrigins);
-        return (c.container_number || '').toLowerCase().includes(q)
-          || (original || '').toLowerCase().includes(q);
-      })
-      || (p.packaging_type || '').toLowerCase().includes(q)
-      || formatProductionListPackagingLabel(p, containers, containerOrigins, t).toLowerCase().includes(q);
+      || packagingSearchTexts(p).some((text) => text.includes(q));
     const fabRaw = p.end_time || p.updated_date || null;
     const fabDate = fabRaw ? moment(fabRaw) : null;
     const matchFrom = !dateFrom || (fabDate && !fabDate.isBefore(moment(dateFrom, 'YYYY-MM-DD'), 'day'));
@@ -185,7 +200,7 @@ export default function Producoes() {
         ? isComplementPending(p)
         : p.status === statusFilter;
     return matchSearch && matchFrom && matchTo && matchesClient && matchStatus;
-  }), [productions, containers, containerOrigins, debouncedSearch, dateFrom, dateTo, clientFilter, statusFilter, t]);
+  }), [productions, packagingSearchTexts, debouncedSearch, dateFrom, dateTo, clientFilter, statusFilter]);
 
   useEffect(() => {
     setPage(1);
@@ -756,22 +771,35 @@ export default function Producoes() {
             prev.map((p) => (p.id === full.id ? { ...p, ...full } : p))
           );
         }}
-        onGeneratePdf={() => generateProductionPDF(viewing, viewContainers, stocks, recipes, containerOrigins)}
-        onGenerateTanksPdf={(selected) => {
-          if (!selected || selected.length === 0) {
-            generateProductionOpFiscalPDF(viewing, stocks, recipes);
-            return;
+        onGeneratePdf={async () => {
+          try {
+            // jsPDF + relatórios só são baixados quando o usuário pede o PDF.
+            const { generateProductionPDF } = await import('@industrializacao/lib/pdfReports');
+            generateProductionPDF(viewing, viewContainers, stocks, recipes, containerOrigins);
+          } catch (err) {
+            toast({ title: t('production.messages.tanksPdfError'), description: err?.message, variant: 'destructive' });
           }
-          const isOriginRows = Array.isArray(selected) && selected.length > 0 && selected[0]?.container;
-          const ok = isOriginRows
-            ? generateProductionOriginsPDF(viewing, selected, productions, stocks, recipes, viewPackagingRows)
-            : generateProductionTanksPDF(viewing, viewContainers, selected, stocks, recipes);
-          if (!ok) {
-            toast({
-              title: t('production.messages.tanksPdfError'),
-              description: t('production.messages.tanksPdfZeroNet'),
-              variant: 'destructive',
-            });
+        }}
+        onGenerateTanksPdf={async (selected) => {
+          try {
+            const pdf = await import('@industrializacao/lib/pdfReports');
+            if (!selected || selected.length === 0) {
+              pdf.generateProductionOpFiscalPDF(viewing, stocks, recipes);
+              return;
+            }
+            const isOriginRows = Array.isArray(selected) && selected.length > 0 && selected[0]?.container;
+            const ok = isOriginRows
+              ? pdf.generateProductionOriginsPDF(viewing, selected, productions, stocks, recipes, viewPackagingRows)
+              : pdf.generateProductionTanksPDF(viewing, viewContainers, selected, stocks, recipes);
+            if (!ok) {
+              toast({
+                title: t('production.messages.tanksPdfError'),
+                description: t('production.messages.tanksPdfZeroNet'),
+                variant: 'destructive',
+              });
+            }
+          } catch (err) {
+            toast({ title: t('production.messages.tanksPdfError'), description: err?.message, variant: 'destructive' });
           }
         }}
         onShowQr={() => { setQrToken(viewing.public_token); setQrLabel(`${viewing.op_number} · ${viewing.product} · ${t('common.lot')} ${viewing.lot}`); setShowQr(true); }}

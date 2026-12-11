@@ -27,8 +27,6 @@ import {
   COLOR_COD_TEXT_CLASS,
   formatDataLimiteTestes,
 } from '@painel/lib/validadeTestesTanque';
-import { generateChecklistItemPDF } from '@painel/lib/pdfChecklistItem';
-
 const STATUS_STYLE = {
   [CHECKLIST_STATUS.PENDENTE]: 'bg-muted text-muted-foreground',
   [CHECKLIST_STATUS.EM_CONFERENCIA]: 'bg-amber-100 text-amber-800',
@@ -147,6 +145,7 @@ export default function SaidaChecklistItemViewDialog({
           fotoUrls.push(path);
         }
       }
+      const { generateChecklistItemPDF } = await import('@painel/lib/pdfChecklistItem');
       await generateChecklistItemPDF({
         item,
         saida,

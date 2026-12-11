@@ -198,7 +198,7 @@ export default function ProductionTrackingTable({
           visibleRows.map((p) => {
             const isPaused = p.status === 'Em Produção' && Boolean(p.pause_start_time);
             const stageInfo = getStageStatusInfo(p);
-            const stageLabel = isPaused ? 'Pausada' : translateProductionStatus(p.status);
+            const stageLabel = isPaused ? 'Produção pausada' : translateProductionStatus(p.status);
             const isHighlighted = highlightProdId === p.id;
 
             return (
@@ -261,7 +261,7 @@ export default function ProductionTrackingTable({
                     {/* Etapa + Bolinhas */}
                     <div className="min-w-0">
                       <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium border ${getStageStyle(p.status, isPaused).badge}`}
+                        className={`inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-md text-[11px] font-medium border ${getStageStyle(p.status, isPaused).badge}`}
                       >
                         {stageLabel}
                       </span>

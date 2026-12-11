@@ -55,6 +55,8 @@ import {
   suggestLabelVolumePlaceholder,
   stripAggregatedQtyPrefix,
 } from "@industrializacao/lib/packagingTypes";
+import { isValidacaoMpGranel } from "@shared/services/envaseSolvente";
+import EnvaseSolventeSection from "@transbordo/components/validacao/EnvaseSolventeSection";
 
 const INPUT_EDITABLE = "bg-card";
 
@@ -779,6 +781,7 @@ export default function ValidacaoViewDialog({
   const transbordo = view?.transbordo_payload || null;
   const destinos = Array.isArray(transbordo?.destinos) ? transbordo.destinos : [];
   const isExpedicao = view?.tipo === "expedicao";
+  const isMpGranelEntrada = isValidacaoMpGranel(view);
   const expedicaoOrigens = useMemo(
     () => (isExpedicao ? expedicaoOrigemRows(transbordo) : []),
     [isExpedicao, transbordo]
@@ -1633,7 +1636,13 @@ export default function ValidacaoViewDialog({
               </SectionCard>
             ) : null}
 
-            {transbordo ? (
+            {isMpGranelEntrada ? (
+              <EnvaseSolventeSection
+                idEntrada={view?._recordId || view?.id}
+                open={open}
+                headerAction={editTransbordoButton}
+              />
+            ) : transbordo ? (
               <SectionCard
                 icon={Warehouse}
                 title={

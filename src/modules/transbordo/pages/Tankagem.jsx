@@ -109,12 +109,14 @@ export default function Tankagem() {
   useEffect(() => {
     const loadData = async () => {
       try {
-        const [masterRows, trans, vas, ests, ents, ajustes] = await Promise.all([
+        // `entradas.list` antes de `estoque.list`: ambos leem 01_estoque_produtos e
+        // compartilham a mesma ida ao banco (ver estoqueProdutos.js).
+        const [masterRows, trans, vas, ents, ests, ajustes] = await Promise.all([
           listTankas(),
           entities.transbordos.list(),
           entities.vasilhames.list(),
-          entities.estoque.list(),
           entities.entradas.list(),
+          entities.estoque.list(),
           listAllAjustesManuais().catch(() => []),
         ]);
         const volumes = applyDeclaredVolumeDecimals({

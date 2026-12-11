@@ -14,7 +14,7 @@ import {
 import { getSidebarNavSpec } from '@industrializacao/lib/rbac/permissionCatalog';
 import ModuleSidebar from '@shared/components/layout/ModuleSidebar';
 import { useSaidaNovasCount } from '@transbordo/context/SaidaNovasContext';
-import { useValidacaoNovas } from '@transbordo/context/ValidacaoNovasContext';
+import { useValidacaoNovasCount } from '@transbordo/context/ValidacaoNovasContext';
 import { SAIDA_PATH_INDUSTRIALIZACAO } from '@transbordo/lib/saidaNovas';
 import { VALIDACAO_PATH_INDUSTRIALIZACAO } from '@transbordo/lib/validacaoNovas';
 
@@ -51,7 +51,7 @@ function resolveIcon(name) {
 export default function Sidebar({ collapsed, setCollapsed, user }) {
   const { t } = useTranslation();
   const { count: saidaCount } = useSaidaNovasCount();
-  const { count: validacaoCount } = useValidacaoNovas();
+  const { count: validacaoCount } = useValidacaoNovasCount();
   const navSpec = useMemo(() => getSidebarNavSpec(), []);
 
   const isExterno = user?.tipo === 'externo';

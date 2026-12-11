@@ -23,7 +23,7 @@ import {
   formatDensidade,
   formatQuantidade,
 } from "@transbordo/lib/format";
-import { generateRelatorioEstoquePDF } from "@transbordo/lib/pdfEstoque";
+import { toast } from "@shared/components/ui/use-toast";
 import {
   listSaidasHistoricoForEstoque,
   listHistoricoTransbordosEncadeados,
@@ -417,14 +417,24 @@ export default function EstoqueViewDialog({
   const HISTORICO_COLS = 10;
   const SAIDAS_COLS = 7;
 
-  const handleRelatorio = () =>
-    generateRelatorioEstoquePDF({
-      item,
-      displayId,
-      estoqueCodigo: idEstoque,
-      destinosList,
-      historicoTransbordos,
-    });
+  const handleRelatorio = async () => {
+    try {
+      const { generateRelatorioEstoquePDF } = await import("@transbordo/lib/pdfEstoque");
+      generateRelatorioEstoquePDF({
+        item,
+        displayId,
+        estoqueCodigo: idEstoque,
+        destinosList,
+        historicoTransbordos,
+      });
+    } catch (err) {
+      toast({
+        title: "Erro ao gerar relatório",
+        description: err?.message || "Tente novamente.",
+        variant: "destructive",
+      });
+    }
+  };
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>

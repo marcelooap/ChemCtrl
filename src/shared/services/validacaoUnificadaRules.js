@@ -239,6 +239,7 @@ export function presentEstoqueAsValidacao(row) {
     quantidade,
     unidade_medida: row.unidade_medida || 'kg',
     origem: row.origem || null,
+    tipo_recebimento: row.tipo_recebimento || null,
     origem_tipo:
       meta.origem_tipo ||
       (row.tipo_recebimento ? String(row.tipo_recebimento).toLowerCase() : null),

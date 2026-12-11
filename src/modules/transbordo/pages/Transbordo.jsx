@@ -294,13 +294,15 @@ function renderTransbordoVolumeQuantidade(
  * estoque); o restante é buscado em paralelo.
  */
 async function fetchTransbordoLists({ force = false } = {}) {
-  const [workspace, prods, cliens, isos, entradasDoc, validacoes] =
+  // `entradas.list` dispara antes do workspace: quando ambos vão ao banco, a leitura
+  // de `estoque` reaproveita a mesma ida a 01_estoque_produtos (ver estoqueProdutos.js).
+  const [entradasDoc, workspace, prods, cliens, isos, validacoes] =
     await Promise.all([
+      entities.entradas.list(undefined, { skipTankHydration: true }),
       loadTransbordoWorkspaceLists({ force }),
       listProdutos({ modulo: "ARMAZENAGEM" }),
       entities.clientes.list(),
       listTankas(),
-      entities.entradas.list(undefined, { skipTankHydration: true }),
       listValidacoesUnificadas({
         modulo: VALIDACAO_MODULO.TRANSBORDO,
         onlyPending: true,

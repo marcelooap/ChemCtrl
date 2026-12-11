@@ -42,11 +42,6 @@ import {
   resolveVasilhameLoteDatas,
 } from "@transbordo/lib/vasilhameComposicao";
 import { isValidadeIndeterminada } from "@transbordo/lib/entradaForm";
-import { generateRelatorioFiscalSaidaPDF } from "@transbordo/lib/pdfFiscal";
-import {
-  generateChecklistCargaPDF,
-  generateChecklistItemPDF,
-} from "@painel/lib/pdfChecklistItem";
 import { getSignedFileUrl } from "@industrializacao/api/storage";
 import {
   formatQtdEmbalagens,
@@ -748,11 +743,21 @@ export default function SaidaViewDialog({
       quantidade_total: quantidadeItens(picked),
     };
 
-    generateRelatorioFiscalSaidaPDF(reportSaida, {
-      vasilhames,
-      entradas,
-      responsavel: user?.nome || user?.full_name || "",
-    });
+    try {
+      const { generateRelatorioFiscalSaidaPDF } = await import("@transbordo/lib/pdfFiscal");
+      generateRelatorioFiscalSaidaPDF(reportSaida, {
+        vasilhames,
+        entradas,
+        responsavel: user?.nome || user?.full_name || "",
+      });
+    } catch (err) {
+      toast({
+        title: "Erro ao gerar relatório fiscal",
+        description: err?.message || "Tente novamente.",
+        variant: "destructive",
+      });
+      return;
+    }
 
     if (!saida.id || indexes.length === 0) return;
 
@@ -796,6 +801,7 @@ export default function SaidaViewDialog({
     if (!item || checklistDownloadingIndex != null || unifyingChecklists) return;
     setChecklistDownloadingIndex(index);
     try {
+      const { generateChecklistItemPDF } = await import("@painel/lib/pdfChecklistItem");
       await generateChecklistItemPDF({
         item,
         saida,
@@ -820,6 +826,7 @@ export default function SaidaViewDialog({
     }
     setUnifyingChecklists(true);
     try {
+      const { generateChecklistCargaPDF } = await import("@painel/lib/pdfChecklistItem");
       await generateChecklistCargaPDF({
         items: checklistProntos,
         saida,

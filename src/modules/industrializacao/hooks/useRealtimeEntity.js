@@ -39,6 +39,7 @@ export function useRealtimeEntity(
   const mountedRef = useRef(true);
   const abortRef = useRef(null);
   const mountedAtRef = useRef(0);
+  const refreshSeqRef = useRef(0);
 
   const reload = useCallback(() => {
     if (!enabled) return Promise.resolve();
@@ -82,6 +83,28 @@ export function useRealtimeEntity(
     inFlightRef.current = request;
     return request;
   }, [entityName]);
+
+  /**
+   * Refetch fresco SEM ligar `loading` (a tabela continua visível enquanto atualiza) —
+   * indicado para depois de mutações. Ao contrário de `silentReload`, nunca reaproveita
+   * uma requisição já em voo (que poderia ter lido dados anteriores à mutação) e descarta
+   * respostas obsoletas de refreshes anteriores.
+   */
+  const refresh = useCallback(() => {
+    if (!enabled) return Promise.resolve();
+    invalidate(entityName);
+    const seq = ++refreshSeqRef.current;
+    return fetchFnRef.current()
+      .then((result) => {
+        if (!mountedRef.current || seq !== refreshSeqRef.current) return;
+        setData((result || []).map(transformRef.current));
+        setError(null);
+      })
+      .catch((err) => {
+        if (!mountedRef.current || err?.name === 'AbortError' || seq !== refreshSeqRef.current) return;
+        setError(err);
+      });
+  }, [enabled, entityName]);
 
   const handleChange = useCallback((payload) => {
     if (!mountedRef.current) return;
@@ -170,5 +193,5 @@ export function useRealtimeEntity(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entityName, enabled, reload]);
 
-  return { data, loading, error, reload, setData };
+  return { data, loading, error, reload, refresh, setData };
 }

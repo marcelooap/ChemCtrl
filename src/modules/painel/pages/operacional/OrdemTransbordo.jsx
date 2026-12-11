@@ -1530,6 +1530,8 @@ export default function OrdemTransbordo() {
       embalado: false,
       status_wms: false,
       origem: destinoEfetivo,
+      tipo_recebimento: "GRANEL",
+      densidade_tabelada: densidadeTabelada,
       granel_pesagem: true,
       granel_ticket: granel.ticket || null,
       granel_peso_bruto: gPb,
@@ -1767,6 +1769,8 @@ export default function OrdemTransbordo() {
     if (destinoSave === "industrializacao") {
       await criarValidacaoIndustrializacao({
         ...payload,
+        isMateriaPrima: !paGranel,
+        densidadeTabelada,
         transbordoPayload: isGranel && paGranel
           ? { ...transbordoPayload, produto_acabado_industrializacao: true }
           : transbordoPayload,

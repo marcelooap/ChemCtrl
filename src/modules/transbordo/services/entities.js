@@ -5,6 +5,7 @@ import {
 } from '@/services/supabase/chemflow';
 import { queryClientInstance, QUERY_STALE_TIMES } from '@/lib/query-client';
 import { LIST_PROJECTIONS } from '@shared/lib/pagination';
+import { fetchPagedRanges } from '@shared/lib/fetchPagedRanges';
 import { withLoteList } from '@transbordo/lib/lotesList';
 import { createEntradaEntity, createEstoqueEntity } from '@transbordo/services/estoqueProdutos';
 import { createTransbordoVasilhamesEntity } from '@shared/services/vasilhames';
@@ -116,13 +117,8 @@ async function fetchAllPages({
   const hardCap =
     Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : LIST_HARD_CAP;
   const start = Number.isFinite(offset) && offset > 0 ? Math.floor(offset) : 0;
-  const all = [];
 
-  for (let from = start; all.length < hardCap; from += LIST_BATCH_SIZE) {
-    if (signal?.aborted) {
-      throw new Error(`[ChemFlow:${context}] requisição cancelada`);
-    }
-    const size = Math.min(LIST_BATCH_SIZE, hardCap - all.length);
+  const fetchPage = async (from, size) => {
     let builder = chemflowSupabase
       .from(table)
       .select(select)
@@ -135,12 +131,19 @@ async function fetchAllPages({
     builder = withAbort(builder.range(from, from + size - 1), signal);
     const { data, error } = await builder;
     throwIfError(error, context);
-    const rows = data || [];
-    all.push(...rows);
-    if (rows.length < size) break;
-  }
+    return data || [];
+  };
 
-  return all;
+  // 1ª página sozinha; as demais em ondas paralelas (mesmo resultado, menos round-trips).
+  return fetchPagedRanges(fetchPage, {
+    start,
+    batchSize: LIST_BATCH_SIZE,
+    hardCap,
+    isAborted: () => Boolean(signal?.aborted),
+    onAborted: () => {
+      throw new Error(`[ChemFlow:${context}] requisição cancelada`);
+    },
+  });
 }
 
 const TABLE_FALLBACKS = {

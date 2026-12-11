@@ -40,14 +40,19 @@ const emptyForm = () => ({
   min_test_date: '',
 });
 
-export default function AddTankDialog({ open, onOpenChange, onSaved }) {
+/**
+ * @param {{ recipes?: Array }} props `recipes` — quando informado pelo pai, evita um segundo
+ *   fetch + assinatura realtime de Recipe enquanto o diálogo está fechado.
+ */
+export default function AddTankDialog({ open, onOpenChange, onSaved, recipes: recipesProp }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const [form, setForm] = useState(emptyForm());
   const [saving, setSaving] = useState(false);
   const { toast } = useToast();
   const { user: internalUser } = useInternalAuth();
-  const { data: recipes } = useRecipes('-updated_date', 500);
+  const { data: ownRecipes } = useRecipes('-updated_date', 500, { enabled: !recipesProp });
+  const recipes = recipesProp ?? ownRecipes;
   const [catalogProdutos, setCatalogProdutos] = useState([]);
 
   useEffect(() => {

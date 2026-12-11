@@ -15,8 +15,6 @@ import {
   parseDensidade,
   roundMass,
 } from "@transbordo/lib/format";
-import { generateBoletaPDF } from "@transbordo/lib/pdfBoleta";
-import { generateRelatorioFiscalPDF } from "@transbordo/lib/pdfFiscal";
 import {
   aggregateComposicaoByLote,
   alignComposicaoKgToDensidade,
@@ -82,6 +80,18 @@ const formatDate = (d) => {
     transbordos = [],
   }) {
     const { toast } = useToast();
+    /** Carrega o módulo de PDF sob demanda (jsPDF fora do bundle da tela) e gera o relatório. */
+    const runPdf = async (load, generate) => {
+      try {
+        generate(await load());
+      } catch (err) {
+        toast({
+          title: "Erro ao gerar PDF",
+          description: err?.message || "Tente novamente.",
+          variant: "destructive",
+        });
+      }
+    };
     const [fetchedSaidas, setFetchedSaidas] = useState([]);
     const [loadingSaidas, setLoadingSaidas] = useState(false);
     const [ajustes, setAjustes] = useState([]);
@@ -630,14 +640,24 @@ const formatDate = (d) => {
               )}
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="default" onClick={() => generateBoletaPDF(display)}>
+              <Button type="button" variant="default" onClick={() =>
+                  runPdf(
+                    () => import("@transbordo/lib/pdfBoleta"),
+                    (m) => m.generateBoletaPDF(display)
+                  )
+                }>
                 <FileDown className="w-4 h-4" />
                 Gerar Boleta
               </Button>
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => generateRelatorioFiscalPDF(display)}
+                onClick={() =>
+                  runPdf(
+                    () => import("@transbordo/lib/pdfFiscal"),
+                    (m) => m.generateRelatorioFiscalPDF(display)
+                  )
+                }
               >
                 <FileText className="w-4 h-4" />
                 Relatório Fiscal

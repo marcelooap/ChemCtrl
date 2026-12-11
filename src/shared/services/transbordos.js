@@ -11,6 +11,7 @@ import {
   CHEMFLOW_CONFIG_ERROR,
 } from '@/services/supabase/chemflow';
 import { clampPageSize, pageRange } from '@shared/lib/pagination';
+import { fetchPagedRanges } from '@shared/lib/fetchPagedRanges';
 import {
   TRANSBORDOS_TABLE,
   EXPEDICAO_TABLE,
@@ -101,17 +102,15 @@ function applyQueryFilters(builder, query) {
 }
 
 async function fetchAllBatched(buildQuery, maxRows = LIST_HARD_CAP, context = 'list') {
-  const rows = [];
   const cap = Math.min(Number(maxRows) || LIST_HARD_CAP, LIST_HARD_CAP);
-  for (let from = 0; from < cap; from += LIST_BATCH_SIZE) {
-    const to = Math.min(from + LIST_BATCH_SIZE - 1, cap - 1);
-    const { data, error } = await buildQuery().range(from, to);
-    throwIfError(error, context);
-    const batch = data || [];
-    rows.push(...batch);
-    if (batch.length < LIST_BATCH_SIZE) break;
-  }
-  return rows;
+  return fetchPagedRanges(
+    async (from, size) => {
+      const { data, error } = await buildQuery().range(from, from + size - 1);
+      throwIfError(error, context);
+      return data || [];
+    },
+    { batchSize: LIST_BATCH_SIZE, hardCap: cap }
+  );
 }
 
 /**

@@ -58,7 +58,6 @@ import {
   roundVolume,
   parseDensidade,
 } from "@transbordo/lib/format";
-import { generateEstoqueEnvioPDF } from "@transbordo/lib/pdfEstoque";
 import {
   agregadoCoversPhysicalSlot,
   applyAce75EstoqueEnvioAjuste,
@@ -267,13 +266,14 @@ export default function EstoqueEnvio() {
     const loadData = async () => {
       setLoading(true);
       try {
-        const [workspace, isot, cliens, reservasList, ents, ajustes] =
+        // `entradas.list` primeiro: o estoque do workspace reaproveita a mesma ida ao banco.
+        const [ents, workspace, isot, cliens, reservasList, ajustes] =
           await Promise.all([
+            entities.entradas.list(undefined, { skipTankHydration: true }),
             loadTransbordoWorkspaceLists({ force: false }),
             listTankas(),
             entities.clientes.list("nome", { select: "id,nome" }),
             entities.materialReservas.filter({ status: "ativa" }).catch(() => []),
-            entities.entradas.list(undefined, { skipTankHydration: true }),
             listAllAjustesManuais().catch(() => []),
           ]);
         if (cancelled) return;
@@ -1381,7 +1381,7 @@ export default function EstoqueEnvio() {
     setViewOpen(true);
   };
 
-  const handlePDF = () => {
+  const handlePDF = async () => {
     const hasData =
       produtosComBreakdown.length > 0 ||
       filteredVasilhames.length > 0 ||
@@ -1452,6 +1452,7 @@ export default function EstoqueEnvio() {
         return hay.includes(q);
       });
 
+      const { generateEstoqueEnvioPDF } = await import("@transbordo/lib/pdfEstoque");
       generateEstoqueEnvioPDF({
         client: hasClientFilter ? clienteFilter : "Todos os clientes",
         products: produtosComBreakdown,

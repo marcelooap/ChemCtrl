@@ -46,6 +46,14 @@ import {
   presentVasilhameAsValidacao,
   presentExpedicaoAsValidacao,
 } from "@shared/services/validacaoUnificada";
+import {
+  atualizarEnvasesPendentes,
+  buildEnvaseSolventeRows,
+  excluirEntradaGranelPendente,
+  isMateriaPrimaGranel,
+  isValidacaoMpGranel,
+  registrarEntradaGranelComEnvases,
+} from "@shared/services/envaseSolvente";
 
 const nullIfEmpty = (v) => (v === "" || v === undefined ? null : v);
 
@@ -384,6 +392,8 @@ export async function criarValidacaoIndustrializacao({
   granelPayload = null,
   transbordoPayload = null,
   criadoPor = null,
+  isMateriaPrima = true,
+  densidadeTabelada = false,
 }) {
   const granel = granelPayload || entradaPayload;
   if ((tipo === "entrada" || tipo === "granel_transbordo") && !granel) {
@@ -414,6 +424,128 @@ export async function criarValidacaoIndustrializacao({
           resumo.lote ||
           ""
         : transbordoPayload?.origens?.[0]?.lote || resumo.lote || "";
+
+  const validacaoMetaBase = {
+    tipo,
+    origem_tipo: origemTipo || null,
+    data: header?.data || granel?.data || transbordoPayload?.data || null,
+    entrada_payload: granel || null,
+    granel_payload: granel || null,
+    transbordo_payload: transbordoPayload || null,
+    criado_por_nome: criadoPor?.nome || null,
+  };
+
+  // Fluxo exclusivo: Matéria-Prima com origem GRANEL + destinos na Ordem de Transbordo.
+  // Grava atomicamente:
+  //   1) Registro principal da entrada em `01_estoque_produtos` (PENDENTE)
+  //   2) N registros individuais em `01_envase_solvente` vinculados ao mesmo `id_entrada`
+  const mpGranelFlow = isMateriaPrimaGranel({
+    isMateriaPrima,
+    produtoAcabado: Boolean(transbordoPayload?.produto_acabado_industrializacao),
+    origemTipo,
+    tipo,
+    tipoRecebimento: granel?.tipo_recebimento,
+  });
+
+  if (mpGranelFlow && tipo === "granel_transbordo") {
+    const destinos = Array.isArray(transbordoPayload?.destinos)
+      ? transbordoPayload.destinos
+      : [];
+    const mappedRows = granel ? entradaPayloadToMpRows(granel) : mpRowsFromOperacao(view);
+    const baseMp = (mappedRows.length > 0 ? mappedRows : mpRowsFromOperacao(view))[0] || {};
+    const firstLote = Array.isArray(granel?.lotes) && granel.lotes.length > 0
+      ? granel.lotes[0]
+      : granel || {};
+
+    const saldoInicial =
+      Number(baseMp.initial_stock ?? granel?.saldo_inicial ?? granel?.quantidade ?? resumo.quantidade) || 0;
+    const qtdNota =
+      Number(firstLote?.quantidade_nf ?? firstLote?.quantidade_declarada ?? saldoInicial) || saldoInicial;
+    const precoUnitario =
+      firstLote?.preco_unitario ?? granel?.preco_unitario ?? baseMp.unit_price ?? null;
+    const custoTotal =
+      granel?.custo_total ??
+      (Number(precoUnitario) > 0 && saldoInicial > 0
+        ? Number(precoUnitario) * saldoInicial
+        : null);
+
+    const densidadePadrao =
+      transbordoPayload?.densidade ||
+      granel?.densidade ||
+      firstLote?.densidade ||
+      baseMp.density ||
+      null;
+    const densTabeladaEfetiva = Boolean(
+      densidadeTabelada || granel?.densidade_tabelada
+    );
+
+    const envaseRows = buildEnvaseSolventeRows(destinos, {
+      loteEntrada: lote || baseMp.lot || null,
+      densidadePadrao,
+      densidadeTabelada: densTabeladaEfetiva,
+    });
+
+    const entradaPayloadRpc = {
+      origem: "MATERIA_PRIMA",
+      tipo_recebimento: "GRANEL",
+      produto_id: header?.produto_id || granel?.produto_id || null,
+      produto_codigo:
+        header?.produto_codigo || baseMp.mp_code || granel?.produto_codigo || null,
+      produto_nome:
+        header?.produto_nome || baseMp.mp_name || granel?.produto_nome || "Matéria-prima",
+      cliente_id: header?.cliente_id || granel?.cliente_id || null,
+      cliente_nome:
+        header?.cliente_nome || baseMp.client || granel?.cliente_nome || null,
+      fornecedor: baseMp.supplier || granel?.fornecedor || null,
+      data:
+        header?.data ||
+        baseMp.entry_date ||
+        granel?.data ||
+        new Date().toISOString().split("T")[0],
+      nota_fiscal: baseMp.nota_fiscal || granel?.nota_fiscal || null,
+      qtd_nota: qtdNota,
+      unidade_medida: baseMp.unit || granel?.unidade_medida || "kg",
+      lote: lote || baseMp.lot || null,
+      data_fabricacao: baseMp.manufacture_date || granel?.data_fabricacao || null,
+      data_validade: baseMp.expiry_date || granel?.data_validade || null,
+      validade_indeterminada: Boolean(
+        firstLote?.validade_indeterminada || granel?.validade_indeterminada
+      ),
+      densidade: densidadePadrao,
+      preco_unitario: precoUnitario,
+      custo_total: custoTotal,
+      status_wms: Boolean(baseMp.status_wms || granel?.status_wms),
+      granel_pesagem: Boolean(granel?.granel_pesagem ?? true),
+      granel_ticket: granel?.granel_ticket || null,
+      granel_peso_bruto: granel?.granel_peso_bruto ?? null,
+      granel_validacao_bruto: granel?.granel_validacao_bruto ?? null,
+      granel_peso_liquido: granel?.granel_peso_liquido ?? null,
+      granel_validacao_liquido: granel?.granel_validacao_liquido ?? null,
+      granel_erro_admissivel: granel?.granel_erro_admissivel ?? null,
+      granel_peso_minimo: granel?.granel_peso_minimo ?? null,
+      granel_peso_maximo: granel?.granel_peso_maximo ?? null,
+      granel_margem: granel?.granel_margem || null,
+      saldo_inicial: saldoInicial,
+      saldo_embalado: saldoInicial,
+      saldo_tanque: 0,
+      saldo_tanka: 0,
+      observations: baseMp.observations || transbordoPayload?.observacoes || null,
+      tank_storage: false,
+      tanque_mp: null,
+      created_by_id: criadoPor?.id ? String(criadoPor.id) : null,
+      criado_por_nome: criadoPor?.nome || null,
+      numero_op: header?.numero_op || null,
+      production_id: header?.production_id || null,
+      validacao: VALIDACAO_STATUS.PENDENTE,
+      validacao_meta: validacaoMetaBase,
+    };
+
+    const { entrada } = await registrarEntradaGranelComEnvases({
+      entradaPayload: entradaPayloadRpc,
+      destinos: envaseRows,
+    });
+    return presentEstoqueAsValidacao(entrada);
+  }
 
   const destinoOperacao = inferDestinoOperacao({
     tipo,
@@ -725,6 +857,25 @@ export async function atualizarValidacaoIndustrializacao({
     .select("*")
     .single();
   if (error) throw new Error(error.message);
+
+  // Mantém 01_envase_solvente sincronizado ao editar uma ordem MP GRANEL ainda PENDENTE.
+  if (
+    isValidacaoMpGranel(atual) &&
+    Array.isArray(nextTransbordo?.destinos) &&
+    nextTransbordo.destinos.length > 0
+  ) {
+    const envaseRows = buildEnvaseSolventeRows(nextTransbordo.destinos, {
+      loteEntrada: lote || atual.lote || null,
+      densidadePadrao:
+        nextTransbordo?.densidade || nextEntrada?.densidade || null,
+      densidadeTabelada: Boolean(nextEntrada?.densidade_tabelada),
+    });
+    await atualizarEnvasesPendentes({
+      idEntrada: atual._recordId,
+      destinos: envaseRows,
+    });
+  }
+
   return presentEstoqueAsValidacao(data);
 }
 
@@ -737,6 +888,9 @@ export async function excluirValidacaoIndustrializacao(id, tabela = null) {
   if (!atual) return true;
   if (atual.validacao !== VALIDACAO_STATUS.PENDENTE) {
     throw new Error("Apenas validações pendentes podem ser excluídas");
+  }
+  if (isValidacaoMpGranel(atual)) {
+    return excluirEntradaGranelPendente(atual._recordId);
   }
   return excluirValidacaoUnificada({
     tabela: atual._sourceTable,

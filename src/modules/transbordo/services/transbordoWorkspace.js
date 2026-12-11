@@ -1,6 +1,9 @@
 import { queryClientInstance } from '@/lib/query-client';
 import { entities } from '@transbordo/services/entities';
-import { hydrateEstoqueTankFields } from '@transbordo/services/estoqueProdutos';
+import {
+  hydrateEstoqueTankFields,
+  invalidateSharedEstoqueRows,
+} from '@transbordo/services/estoqueProdutos';
 
 const CACHE_TTL_MS = 25_000;
 /** Patches locais recentes (save do formulário) — cobrem lag de leitura no remount. */
@@ -155,6 +158,7 @@ export async function loadTransbordoHomeData() {
 
 /** Invalida cache após gravações (create/update/delete). */
 export function invalidateTransbordoWorkspaceCache() {
+  invalidateSharedEstoqueRows();
   cache.seq += 1;
   cache.data = null;
   cache.expiresAt = 0;

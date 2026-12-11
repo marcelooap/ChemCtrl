@@ -14,6 +14,7 @@ import {
   CHEMFLOW_CONFIG_ERROR,
 } from '@/services/supabase/chemflow';
 import { clampPageSize, pageRange } from '@shared/lib/pagination';
+import { fetchPagedRanges } from '@shared/lib/fetchPagedRanges';
 import {
   VASILHAMES_TABLE,
   VASILHAME_ORIGEM,
@@ -127,13 +128,8 @@ async function fetchAllPages({
   assertConfigured(context);
   const hardCap = Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : LIST_HARD_CAP;
   const start = Number.isFinite(offset) && offset > 0 ? Math.floor(offset) : 0;
-  const all = [];
 
-  for (let from = start; all.length < hardCap; from += LIST_BATCH_SIZE) {
-    if (signal?.aborted) {
-      throw new Error(`[01_vasilhames:${context}] requisição cancelada`);
-    }
-    const size = Math.min(LIST_BATCH_SIZE, hardCap - all.length);
+  const fetchPage = async (from, size) => {
     let builder = chemflowSupabase
       .from(VASILHAMES_TABLE)
       .select(select)
@@ -153,12 +149,18 @@ async function fetchAllPages({
     }
     const { data, error } = await builder.range(from, from + size - 1);
     throwIfError(error, context);
-    const rows = data || [];
-    all.push(...rows);
-    if (rows.length < size) break;
-  }
+    return data || [];
+  };
 
-  return all;
+  return fetchPagedRanges(fetchPage, {
+    start,
+    batchSize: LIST_BATCH_SIZE,
+    hardCap,
+    isAborted: () => Boolean(signal?.aborted),
+    onAborted: () => {
+      throw new Error(`[01_vasilhames:${context}] requisição cancelada`);
+    },
+  });
 }
 
 // =============================================================================

@@ -23,6 +23,14 @@ import { getChemflowChannelStatus } from "@transbordo/lib/saidaNovas";
 
 const EMPTY_SET = new Set();
 
+/** Contexto enxuto (sem revisão/último evento) para badges: não re-renderiza a cada UPDATE. */
+const ValidacaoNovasBadgeContext = createContext({
+  unreadIds: EMPTY_SET,
+  count: 0,
+  isNew: () => false,
+  markAsRead: async () => {},
+});
+
 const ValidacaoNovasContext = createContext({
   unreadIds: EMPTY_SET,
   count: 0,
@@ -224,25 +232,42 @@ export function ValidacaoNovasProvider({ children, onlyIndustrializacao = false 
     [unreadIds]
   );
 
-  const value = useMemo(
+  const badgeValue = useMemo(
     () => ({
       unreadIds,
       count: unreadIds.size,
       isNew,
       markAsRead,
+    }),
+    [unreadIds, isNew, markAsRead]
+  );
+
+  const value = useMemo(
+    () => ({
+      ...badgeValue,
       validacoesRevision,
       lastValidacaoChange,
     }),
-    [unreadIds, isNew, markAsRead, validacoesRevision, lastValidacaoChange]
+    [badgeValue, validacoesRevision, lastValidacaoChange]
   );
 
   return (
-    <ValidacaoNovasContext.Provider value={value}>
-      {children}
-    </ValidacaoNovasContext.Provider>
+    <ValidacaoNovasBadgeContext.Provider value={badgeValue}>
+      <ValidacaoNovasContext.Provider value={value}>
+        {children}
+      </ValidacaoNovasContext.Provider>
+    </ValidacaoNovasBadgeContext.Provider>
   );
 }
 
 export function useValidacaoNovas() {
   return useContext(ValidacaoNovasContext);
+}
+
+/**
+ * Badges/contagem (Sidebars): só re-renderiza quando as não-lidas mudam, e não a cada
+ * evento Realtime de validação (revisão / último evento).
+ */
+export function useValidacaoNovasCount() {
+  return useContext(ValidacaoNovasBadgeContext);
 }

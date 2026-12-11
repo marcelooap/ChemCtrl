@@ -42,6 +42,19 @@ export default defineConfig(({ mode }) => ({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          // Helpers virtuais do Vite/Rollup (preload e interop CJS) são usados pelo
+          // entry E por chunks pesados (jspdf/recharts). Sem isolá-los, o Rollup os
+          // aloja dentro de `pdf`/`charts` e o entry passa a importar ~835 KB
+          // (jspdf + recharts) já na tela de login.
+          // `clsx` idem: usado por `cn()` no entry e por recharts.
+          if (
+            id.includes('vite/preload-helper') ||
+            id.includes('commonjsHelpers') ||
+            id.includes('vite/modulepreload-polyfill') ||
+            id.includes('/node_modules/clsx/')
+          ) {
+            return 'rt-helpers';
+          }
           if (!id.includes('node_modules')) return undefined
           if (id.includes('recharts') || id.includes('d3-')) return 'charts'
           if (id.includes('jspdf')) return 'pdf'

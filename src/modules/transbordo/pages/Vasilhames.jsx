@@ -23,7 +23,7 @@ import {
 import { Button } from "@shared/components/ui/button";
 import { SelectDot } from "@shared/components/ui/SelectDot";
 import { useInternalAuth as useAuth } from "@/lib/InternalAuthContext";
-import { generateRelatorioFiscalVasilhamesPDF } from "@transbordo/lib/pdfFiscal";
+import { useToast } from "@shared/components/ui/use-toast";
 import { RowActionButton } from "@shared/components/ui/RowActionButton";
 import { Input } from "@shared/components/ui/input";
 import { Label } from "@shared/components/ui/label";
@@ -408,6 +408,7 @@ export default function Vasilhames() {
     };
   }, []);
   const { user } = useAuth();
+  const { toast } = useToast();
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   // Itens de saída convencional por vasilhame (para exibir volume/qtd de expedidos).
   const saidaItemsByVasilhame = useMemo(() => {
@@ -481,7 +482,13 @@ export default function Vasilhames() {
       try {
         // Workspace (vasilhames/transbordos/estoque/saidas) é compartilhado e cacheado;
         // gravações da própria tela (silent) forçam releitura.
-        const [workspace, prods, cliens, ents] = await Promise.all([
+        // `entradas.list` dispara antes do workspace para que a leitura de estoque
+        // reaproveite a mesma ida a 01_estoque_produtos (ver estoqueProdutos.js).
+        const [ents, workspace, prods, cliens] = await Promise.all([
+          entities.entradas.list(undefined, { skipTankHydration: true }).catch((err) => {
+            console.warn("[Transbordo] Falha ao carregar entradas:", err);
+            return [];
+          }),
           loadTransbordoWorkspaceLists({ force: silent }),
           listProdutos({ modulo: "ARMAZENAGEM" }).catch((err) => {
             console.warn("[Transbordo] Falha ao carregar produtos:", err);
@@ -489,10 +496,6 @@ export default function Vasilhames() {
           }),
           entities.clientes.list().catch((err) => {
             console.warn("[Transbordo] Falha ao carregar clientes:", err);
-            return [];
-          }),
-          entities.entradas.list(undefined, { skipTankHydration: true }).catch((err) => {
-            console.warn("[Transbordo] Falha ao carregar entradas:", err);
             return [];
           }),
         ]);
@@ -1616,7 +1619,7 @@ export default function Vasilhames() {
     });
   };
 
-  const handleRelatorioFiscal = () => {
+  const handleRelatorioFiscal = async () => {
     if (selectedVasilhames.length === 0) return;
     const resolved = selectedVasilhames.map((v) =>
       resolveVasilhameExpedidoDisplay(v, {
@@ -1624,9 +1627,19 @@ export default function Vasilhames() {
         transbordos,
       })
     );
-    generateRelatorioFiscalVasilhamesPDF(resolved, {
-      responsavel: user?.nome || user?.full_name || "",
-    });
+    try {
+      const { generateRelatorioFiscalVasilhamesPDF } = await import("@transbordo/lib/pdfFiscal");
+      generateRelatorioFiscalVasilhamesPDF(resolved, {
+        responsavel: user?.nome || user?.full_name || "",
+      });
+    } catch (err) {
+      console.error("[Transbordo] Falha ao gerar relatório fiscal:", err);
+      toast({
+        title: "Erro ao gerar relatório fiscal",
+        description: "Tente novamente.",
+        variant: "destructive",
+      });
+    }
   };
 
   const clienteFilterOptions = [{ id: "all", nome: "Todos os clientes" }, ...clientes];

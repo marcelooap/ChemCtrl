@@ -9,6 +9,7 @@ import {
   CHEMFLOW_CONFIG_ERROR,
 } from '@/services/supabase/chemflow';
 import { parseDensidade } from '@transbordo/lib/format';
+import { fetchPagedRanges } from '@shared/lib/fetchPagedRanges';
 
 const TABLE = '01_estoque_produtos';
 
@@ -344,23 +345,68 @@ async function fetchAll(decorate, { limit, includePending = false } = {}) {
   assertConfigured('select');
   const pageSize = 1000;
   const cap = Number(limit) > 0 ? Number(limit) : Number.POSITIVE_INFINITY;
-  const all = [];
-  for (let from = 0; all.length < cap; from += pageSize) {
-    const size = Math.min(pageSize, cap - all.length);
-    let base = chemflowSupabase.from(TABLE).select('*');
-    if (!includePending) {
-      base = base.neq('validacao', 'PENDENTE');
-    }
-    const builder = decorate(base)
-      .order('id', { ascending: true })
-      .range(from, from + size - 1);
-    const { data, error } = await builder;
-    throwIfError(error, 'select');
-    const rows = data || [];
-    all.push(...rows);
-    if (rows.length < size) break;
-  }
-  return all;
+  return fetchPagedRanges(
+    async (from, size) => {
+      let base = chemflowSupabase.from(TABLE).select('*');
+      if (!includePending) {
+        base = base.neq('validacao', 'PENDENTE');
+      }
+      const builder = decorate(base)
+        .order('id', { ascending: true })
+        .range(from, from + size - 1);
+      const { data, error } = await builder;
+      throwIfError(error, 'select');
+      return data || [];
+    },
+    { batchSize: pageSize, hardCap: cap }
+  );
+}
+
+/**
+ * `estoque.list()` e `entradas.list()` leem a mesma tabela e costumam ser disparadas juntas
+ * (Entrada, Vasilhames, Transbordo, Saída). A leitura do estoque é um subconjunto da leitura
+ * de entradas (origem ARMAZENAGEM + legacy_estoque_id), então requisições CONCORRENTES com a
+ * mesma ordenação compartilham uma única ida ao banco. Só entra na janela quem chega enquanto
+ * a primeira ainda está em voo (nunca reaproveita resultado já concluído) e as gravações
+ * limpam o compartilhamento via `invalidateSharedEstoqueRows`.
+ */
+const SHARED_ROWS_JOIN_WINDOW_MS = 400;
+const sharedRowsInFlight = new Map();
+
+export function invalidateSharedEstoqueRows() {
+  sharedRowsInFlight.clear();
+}
+
+function cloneRows(rows) {
+  return typeof structuredClone === 'function'
+    ? structuredClone(rows)
+    : rows.map((row) => ({ ...row }));
+}
+
+function sharedRowsKey(column, ascending) {
+  return `${column}|${ascending ? 'asc' : 'desc'}`;
+}
+
+/** Promise da leitura ampla em voo (cópia própria das linhas) ou null se não houver. */
+function joinSharedRowsInFlight(column, ascending) {
+  const hit = sharedRowsInFlight.get(sharedRowsKey(column, ascending));
+  if (!hit || Date.now() - hit.startedAt >= SHARED_ROWS_JOIN_WINDOW_MS) return null;
+  // Cópia própria: cada consumidor mantém seu grafo de objetos independente.
+  return hit.promise.then(cloneRows);
+}
+
+async function fetchSharedRows(column, ascending) {
+  const key = sharedRowsKey(column, ascending);
+  const now = Date.now();
+  const joined = joinSharedRowsInFlight(column, ascending);
+  if (joined) return joined;
+  const promise = fetchAll((q) => q.order(column, { ascending }));
+  sharedRowsInFlight.set(key, { startedAt: now, promise });
+  const release = () => {
+    if (sharedRowsInFlight.get(key)?.promise === promise) sharedRowsInFlight.delete(key);
+  };
+  promise.then(release, release);
+  return promise;
 }
 
 function stamp(patch) {
@@ -917,12 +963,15 @@ export function createEntradaEntity() {
   return {
     async list(sort, options = {}) {
       const { column, ascending } = orderOf(sort, { entrada_codigo: 'id_entrada', id: 'legacy_entrada_id' });
-      const rows = await fetchAll((q) => {
-        let next = q;
-        if (options.origem) next = next.eq('origem', origemCanon(options.origem));
-        if (options.cliente_nome) next = next.eq('cliente_nome', options.cliente_nome);
-        return next.order(column, { ascending });
-      }, { limit: options.limit });
+      const shareable = !options.origem && !options.cliente_nome && !(Number(options.limit) > 0);
+      const rows = shareable
+        ? await fetchSharedRows(column, ascending)
+        : await fetchAll((q) => {
+          let next = q;
+          if (options.origem) next = next.eq('origem', origemCanon(options.origem));
+          if (options.cliente_nome) next = next.eq('cliente_nome', options.cliente_nome);
+          return next.order(column, { ascending });
+        }, { limit: options.limit });
       const grouped = await groupEntradas(rows, options);
       grouped.sort((a, b) => {
         const av = a[column === 'id_entrada' ? 'id_entrada' : 'created_at'] || '';
@@ -1034,10 +1083,17 @@ export function createEstoqueEntity() {
   return {
     async list(sort, options = {}) {
       const { column, ascending } = orderOf(sort, estoqueOrder);
-      const rows = await fetchAll(
-        (q) => q.eq('origem', 'ARMAZENAGEM').not('legacy_estoque_id', 'is', null).order(column, { ascending }),
-        { limit: options.limit }
-      );
+      // Sem `limit`, se a leitura ampla das entradas já estiver em voo, deriva dela
+      // (ordenação feita no banco; o filtro abaixo reproduz o .eq/.not da consulta própria).
+      const joined = Number(options.limit) > 0 ? null : joinSharedRowsInFlight(column, ascending);
+      const rows = joined
+        ? (await joined).filter(
+          (row) => row.origem === 'ARMAZENAGEM' && row.legacy_estoque_id != null
+        )
+        : await fetchAll(
+          (q) => q.eq('origem', 'ARMAZENAGEM').not('legacy_estoque_id', 'is', null).order(column, { ascending }),
+          { limit: options.limit }
+        );
       return mapEstoque(rows, {
         skipTankHydration: options.skipTankHydration,
         tanksById: options.tanksById,

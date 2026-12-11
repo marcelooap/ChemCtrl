@@ -1,6 +1,10 @@
 import { entities } from '@transbordo/services/entities';
 import { createSupabaseEntities } from '@industrializacao/api/supabaseClient';
 import { LIST_PROJECTIONS } from '@shared/lib/pagination';
+import {
+  getLatestEnvaseSolventeByTanque,
+  mapEnvaseSolventeToEnvaseFormFields,
+} from '@shared/services/envaseSolvente';
 
 const indEntities = createSupabaseEntities();
 
@@ -131,12 +135,22 @@ async function lookupInIndustrializacao(placaKey) {
 }
 
 /**
- * Busca dados de embalagem já registrados (prioridade: OT / 01_vasilhames).
+ * Busca dados de embalagem já registrados (prioridade: último registro em
+ * `01_envase_solvente` por `created_at DESC`, com fallback em `01_vasilhames` / OTs).
  * Retorna campos no formato do formulário de Envase (EN keys).
  */
 export async function lookupEnvasePackagingByPlaca(placa) {
   const placaKey = normalizePlacaKey(placa);
   if (!placaKey) return null;
+
+  try {
+    const latestEnvase = await getLatestEnvaseSolventeByTanque(placaKey);
+    if (latestEnvase) {
+      return mapEnvaseSolventeToEnvaseFormFields(latestEnvase);
+    }
+  } catch (err) {
+    console.warn('[envasePlacaLookup] falha ao consultar 01_envase_solvente:', err);
+  }
 
   try {
     const fromVasilhame = await lookupInTransbordoVasilhames(placaKey);

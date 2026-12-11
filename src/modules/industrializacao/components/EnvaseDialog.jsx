@@ -304,7 +304,7 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       delete lastAutofilledPlacaRef.current[idx];
     }
     if (placaDebounceRef.current[idx]) clearTimeout(placaDebounceRef.current[idx]);
-    if (!placaKey || placaKey.length < 3) return;
+    if (!placaKey || placaKey.length < 2) return;
     placaDebounceRef.current[idx] = setTimeout(() => {
       autofillFromPlaca(idx, value);
     }, 450);

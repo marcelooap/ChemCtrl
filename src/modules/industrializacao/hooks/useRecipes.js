@@ -12,12 +12,19 @@ export async function listRecipesGrouped(sort = '-created_date', limit = 2000) {
   return groupRecipeRows(rows || []);
 }
 
-export function useRecipes(sort = '-created_date', limit = 2000) {
+/**
+ * @param {string} [sort]
+ * @param {number} [limit]
+ * @param {{ enabled?: boolean }} [options] `enabled: false` evita fetch e assinatura realtime
+ *   (ex.: diálogo que recebe `recipes` do pai).
+ */
+export function useRecipes(sort = '-created_date', limit = 2000, options = {}) {
   const { data: rows, loading, reload, error } = useRealtimeEntity(
     'Recipe',
     () => base44.entities.Recipe.list(sort, limit),
     [sort, limit],
-    (row) => row
+    (row) => row,
+    { enabled: options?.enabled !== false }
   );
 
   const recipes = useMemo(() => groupRecipeRows(rows || []), [rows]);
