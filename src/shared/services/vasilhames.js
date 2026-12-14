@@ -31,6 +31,7 @@ import {
   toDbIndContainerPayload,
   normalizeContainerRealtimePayload as mapContainerRealtimePayload,
   normalizeContainerOriginRealtimePayload,
+  degradeFiltracaoOmitidaSelect,
 } from './vasilhamesMappers';
 
 export {
@@ -41,6 +42,39 @@ export {
   presentTransbordoVasilhame,
   normalizeContainerOriginRealtimePayload,
 };
+
+function isMissingFiltracaoOmitidaColumn(error) {
+  return /filtracao_omitida/i.test(String(error?.message || ''));
+}
+
+function resolveVasilhamesSelect(select) {
+  const requested = select || VASILHAMES_SELECT_ALL;
+  if (
+    typeof requested === 'string' &&
+    requested.includes('filtracao_omitida') &&
+    VASILHAMES_SELECT_ALL &&
+    !VASILHAMES_SELECT_ALL.includes('filtracao_omitida')
+  ) {
+    return requested.replace(/,?filtracao_omitida/, '');
+  }
+  return requested;
+}
+
+function maybeDegradeFiltracaoOmitidaSelect(error) {
+  if (!isMissingFiltracaoOmitidaColumn(error)) return false;
+  degradeFiltracaoOmitidaSelect();
+  return true;
+}
+
+/** Select com retry automático se a coluna filtracao_omitida ainda não existir. */
+async function selectQueryWithFallback(buildQuery, context) {
+  let result = await buildQuery(resolveVasilhamesSelect(VASILHAMES_SELECT_ALL));
+  if (result.error && maybeDegradeFiltracaoOmitidaSelect(result.error)) {
+    result = await buildQuery(resolveVasilhamesSelect(VASILHAMES_SELECT_ALL));
+  }
+  throwIfError(result.error, context);
+  return result.data;
+}
 
 const LIST_BATCH_SIZE = 500;
 const LIST_HARD_CAP = 20000;
@@ -130,24 +164,33 @@ async function fetchAllPages({
   const start = Number.isFinite(offset) && offset > 0 ? Math.floor(offset) : 0;
 
   const fetchPage = async (from, size) => {
-    let builder = chemflowSupabase
-      .from(VASILHAMES_TABLE)
-      .select(select)
-      .order(column, { ascending });
-    if (origem) {
-      builder = builder.eq('origem', origem);
+    const run = async (selectClause) => {
+      let builder = chemflowSupabase
+        .from(VASILHAMES_TABLE)
+        .select(selectClause)
+        .order(column, { ascending });
+      if (origem) {
+        builder = builder.eq('origem', origem);
+      }
+      if (!includePending) {
+        builder = builder.neq('validacao', 'PENDENTE');
+      }
+      if (column !== 'id') {
+        builder = builder.order('id', { ascending });
+      }
+      if (applyFilters) builder = applyFilters(builder);
+      if (signal && typeof builder.abortSignal === 'function') {
+        builder = builder.abortSignal(signal);
+      }
+      return builder.range(from, from + size - 1);
+    };
+
+    let selectClause = resolveVasilhamesSelect(select);
+    let { data, error } = await run(selectClause);
+    if (error && maybeDegradeFiltracaoOmitidaSelect(error)) {
+      selectClause = resolveVasilhamesSelect(select);
+      ({ data, error } = await run(selectClause));
     }
-    if (!includePending) {
-      builder = builder.neq('validacao', 'PENDENTE');
-    }
-    if (column !== 'id') {
-      builder = builder.order('id', { ascending });
-    }
-    if (applyFilters) builder = applyFilters(builder);
-    if (signal && typeof builder.abortSignal === 'function') {
-      builder = builder.abortSignal(signal);
-    }
-    const { data, error } = await builder.range(from, from + size - 1);
     throwIfError(error, context);
     return data || [];
   };
@@ -213,32 +256,40 @@ export function createTransbordoVasilhamesEntity() {
         page,
         clampPageSize(pageSize)
       );
-      let builder = chemflowSupabase
-        .from(VASILHAMES_TABLE)
-        .select(select, count ? { count: 'exact' } : undefined)
-        .eq('origem', ORIGEM)
-        .order(column, { ascending });
-      if (!filters?.validacao) {
-        builder = builder.neq('validacao', 'PENDENTE');
-      }
-      if (column !== 'id') builder = builder.order('id', { ascending });
-      if (filters && typeof filters === 'object') {
-        for (const [rawKey, value] of Object.entries(filters)) {
-          if (value === undefined || value === '' || value === 'all') continue;
-          const key = mapTransbordoFilterKey(rawKey);
-          if (!DB_COLUMN_SET.has(key)) continue;
-          if (value === null) builder = builder.is(key, null);
-          else if (typeof value === 'object' && value.ilike) builder = builder.ilike(key, value.ilike);
-          else if (typeof value === 'object' && Array.isArray(value.in)) builder = builder.in(key, value.in);
-          else if (typeof value === 'object' && value.gte !== undefined) builder = builder.gte(key, value.gte);
-          else if (typeof value === 'object' && value.lte !== undefined) builder = builder.lte(key, value.lte);
-          else builder = builder.eq(key, value);
+      const runListPage = async (selectClause) => {
+        let builder = chemflowSupabase
+          .from(VASILHAMES_TABLE)
+          .select(selectClause, count ? { count: 'exact' } : undefined)
+          .eq('origem', ORIGEM)
+          .order(column, { ascending });
+        if (!filters?.validacao) {
+          builder = builder.neq('validacao', 'PENDENTE');
         }
+        if (column !== 'id') builder = builder.order('id', { ascending });
+        if (filters && typeof filters === 'object') {
+          for (const [rawKey, value] of Object.entries(filters)) {
+            if (value === undefined || value === '' || value === 'all') continue;
+            const key = mapTransbordoFilterKey(rawKey);
+            if (!DB_COLUMN_SET.has(key)) continue;
+            if (value === null) builder = builder.is(key, null);
+            else if (typeof value === 'object' && value.ilike) builder = builder.ilike(key, value.ilike);
+            else if (typeof value === 'object' && Array.isArray(value.in)) builder = builder.in(key, value.in);
+            else if (typeof value === 'object' && value.gte !== undefined) builder = builder.gte(key, value.gte);
+            else if (typeof value === 'object' && value.lte !== undefined) builder = builder.lte(key, value.lte);
+            else builder = builder.eq(key, value);
+          }
+        }
+        if (signal && typeof builder.abortSignal === 'function') {
+          builder = builder.abortSignal(signal);
+        }
+        return builder.range(from, to);
+      };
+      let selectClause = resolveVasilhamesSelect(select);
+      let { data, error, count: total } = await runListPage(selectClause);
+      if (error && maybeDegradeFiltracaoOmitidaSelect(error)) {
+        selectClause = resolveVasilhamesSelect(select);
+        ({ data, error, count: total } = await runListPage(selectClause));
       }
-      if (signal && typeof builder.abortSignal === 'function') {
-        builder = builder.abortSignal(signal);
-      }
-      const { data, error, count: total } = await builder.range(from, to);
       throwIfError(error, 'transbordo.listPage');
       const rows = (data || []).map(presentTransbordoVasilhame);
       return {
@@ -251,25 +302,37 @@ export function createTransbordoVasilhamesEntity() {
 
     async get(id) {
       assertConfigured('transbordo.get');
-      const { data, error } = await chemflowSupabase
-        .from(VASILHAMES_TABLE)
-        .select(VASILHAMES_SELECT_ALL)
-        .eq('id', id)
-        .maybeSingle();
-      throwIfError(error, 'transbordo.get');
+      const data = await selectQueryWithFallback(
+        (selectClause) =>
+          chemflowSupabase
+            .from(VASILHAMES_TABLE)
+            .select(selectClause)
+            .eq('id', id)
+            .maybeSingle(),
+        'transbordo.get'
+      );
       return presentTransbordoVasilhame(data);
     },
 
-    async getByIds(ids, { select = VASILHAMES_SELECT_ALL } = {}) {
+    async getByIds(ids, { select } = {}) {
       assertConfigured('transbordo.getByIds');
       const unique = [...new Set((ids || []).filter(Boolean))];
       if (unique.length === 0) return [];
       const out = [];
       for (let i = 0; i < unique.length; i += 200) {
-        const { data, error } = await chemflowSupabase
+        const chunk = unique.slice(i, i + 200);
+        let selectClause = resolveVasilhamesSelect(select || VASILHAMES_SELECT_ALL);
+        let { data, error } = await chemflowSupabase
           .from(VASILHAMES_TABLE)
-          .select(select)
-          .in('id', unique.slice(i, i + 200));
+          .select(selectClause)
+          .in('id', chunk);
+        if (error && maybeDegradeFiltracaoOmitidaSelect(error)) {
+          selectClause = resolveVasilhamesSelect(select || VASILHAMES_SELECT_ALL);
+          ({ data, error } = await chemflowSupabase
+            .from(VASILHAMES_TABLE)
+            .select(selectClause)
+            .in('id', chunk));
+        }
         throwIfError(error, 'transbordo.getByIds');
         out.push(...(data || []));
       }
@@ -300,12 +363,11 @@ export function createTransbordoVasilhamesEntity() {
     async create(payload) {
       assertConfigured('transbordo.create');
       const body = toDbTransbordoPayload(payload, { isCreate: true });
-      const { data, error } = await chemflowSupabase
-        .from(VASILHAMES_TABLE)
-        .insert(body)
-        .select(VASILHAMES_SELECT_ALL)
-        .single();
-      throwIfError(error, 'transbordo.create');
+      const data = await selectQueryWithFallback(
+        (selectClause) =>
+          chemflowSupabase.from(VASILHAMES_TABLE).insert(body).select(selectClause).single(),
+        'transbordo.create'
+      );
       return presentTransbordoVasilhame(data);
     },
 
@@ -313,24 +375,40 @@ export function createTransbordoVasilhamesEntity() {
       assertConfigured('transbordo.bulkCreate');
       if (!payloads || payloads.length === 0) return [];
       const bodies = payloads.map((p) => toDbTransbordoPayload(p, { isCreate: true }));
-      const { data, error } = await chemflowSupabase
-        .from(VASILHAMES_TABLE)
-        .insert(bodies)
-        .select(VASILHAMES_SELECT_ALL);
-      throwIfError(error, 'transbordo.bulkCreate');
+      const data = await selectQueryWithFallback(
+        (selectClause) =>
+          chemflowSupabase.from(VASILHAMES_TABLE).insert(bodies).select(selectClause),
+        'transbordo.bulkCreate'
+      );
       return (data || []).map(presentTransbordoVasilhame);
     },
 
     async update(id, payload) {
       assertConfigured('transbordo.update');
       const body = toDbTransbordoPayload(payload, { isCreate: false });
-      const { data, error } = await chemflowSupabase
-        .from(VASILHAMES_TABLE)
-        .update(body)
-        .eq('id', id)
-        .select(VASILHAMES_SELECT_ALL)
-        .single();
-      throwIfError(error, 'transbordo.update');
+      let data;
+      try {
+        data = await selectQueryWithFallback(
+          (selectClause) =>
+            chemflowSupabase
+              .from(VASILHAMES_TABLE)
+              .update(body)
+              .eq('id', id)
+              .select(selectClause)
+              .single(),
+          'transbordo.update'
+        );
+      } catch (err) {
+        // Update só de filtracao_omitida sem a coluna no banco.
+        if (
+          body.filtracao_omitida !== undefined &&
+          isMissingFiltracaoOmitidaColumn(err)
+        ) {
+          degradeFiltracaoOmitidaSelect();
+          throw err;
+        }
+        throw err;
+      }
       return presentTransbordoVasilhame(data);
     },
 
@@ -345,11 +423,20 @@ export function createTransbordoVasilhamesEntity() {
           slice.map(async ({ id, ...changes }) => {
             if (!id) return { error: { message: 'Registro sem id' } };
             const body = toDbTransbordoPayload(changes, { isCreate: false });
-            const { data, error } = await chemflowSupabase
+            let selectClause = resolveVasilhamesSelect(VASILHAMES_SELECT_ALL);
+            let { data, error } = await chemflowSupabase
               .from(VASILHAMES_TABLE)
               .update(body)
               .eq('id', id)
-              .select(VASILHAMES_SELECT_ALL);
+              .select(selectClause);
+            if (error && maybeDegradeFiltracaoOmitidaSelect(error)) {
+              selectClause = resolveVasilhamesSelect(VASILHAMES_SELECT_ALL);
+              ({ data, error } = await chemflowSupabase
+                .from(VASILHAMES_TABLE)
+                .update(body)
+                .eq('id', id)
+                .select(selectClause));
+            }
             if (error) return { error };
             const row = Array.isArray(data) ? data[0] : data;
             if (!row) return { error: { message: `Registro não encontrado (${id})` } };
@@ -418,17 +505,25 @@ export function createIndContainerEntity() {
         page,
         clampPageSize(pageSize)
       );
-      let builder = chemflowSupabase
-        .from(VASILHAMES_TABLE)
-        .select(VASILHAMES_SELECT_ALL, count ? { count: 'exact' } : undefined)
-        .eq('origem', ORIGEM)
-        .order(column, { ascending });
-      if (!filters?.validacao) {
-        builder = builder.neq('validacao', 'PENDENTE');
+      const runListPage = async (selectClause) => {
+        let builder = chemflowSupabase
+          .from(VASILHAMES_TABLE)
+          .select(selectClause, count ? { count: 'exact' } : undefined)
+          .eq('origem', ORIGEM)
+          .order(column, { ascending });
+        if (!filters?.validacao) {
+          builder = builder.neq('validacao', 'PENDENTE');
+        }
+        if (column !== 'id') builder = builder.order('id', { ascending });
+        builder = applyQueryFilters(builder, filters, mapIndFilterKey);
+        return builder.range(from, to);
+      };
+      let selectClause = resolveVasilhamesSelect(VASILHAMES_SELECT_ALL);
+      let { data, error, count: total } = await runListPage(selectClause);
+      if (error && maybeDegradeFiltracaoOmitidaSelect(error)) {
+        selectClause = resolveVasilhamesSelect(VASILHAMES_SELECT_ALL);
+        ({ data, error, count: total } = await runListPage(selectClause));
       }
-      if (column !== 'id') builder = builder.order('id', { ascending });
-      builder = applyQueryFilters(builder, filters, mapIndFilterKey);
-      const { data, error, count: total } = await builder.range(from, to);
       throwIfError(error, 'ind.Container.listPage');
       const rows = (data || []).map(presentIndContainer);
       return {
@@ -456,12 +551,15 @@ export function createIndContainerEntity() {
 
     async get(id) {
       assertConfigured('ind.Container.get');
-      const { data, error } = await chemflowSupabase
-        .from(VASILHAMES_TABLE)
-        .select(VASILHAMES_SELECT_ALL)
-        .eq('id', id)
-        .maybeSingle();
-      throwIfError(error, 'ind.Container.get');
+      const data = await selectQueryWithFallback(
+        (selectClause) =>
+          chemflowSupabase
+            .from(VASILHAMES_TABLE)
+            .select(selectClause)
+            .eq('id', id)
+            .maybeSingle(),
+        'ind.Container.get'
+      );
       return presentIndContainer(data);
     },
 
@@ -471,10 +569,19 @@ export function createIndContainerEntity() {
       if (unique.length === 0) return [];
       const out = [];
       for (let i = 0; i < unique.length; i += 200) {
-        const { data, error } = await chemflowSupabase
+        const chunk = unique.slice(i, i + 200);
+        let selectClause = resolveVasilhamesSelect(VASILHAMES_SELECT_ALL);
+        let { data, error } = await chemflowSupabase
           .from(VASILHAMES_TABLE)
-          .select(VASILHAMES_SELECT_ALL)
-          .in('id', unique.slice(i, i + 200));
+          .select(selectClause)
+          .in('id', chunk);
+        if (error && maybeDegradeFiltracaoOmitidaSelect(error)) {
+          selectClause = resolveVasilhamesSelect(VASILHAMES_SELECT_ALL);
+          ({ data, error } = await chemflowSupabase
+            .from(VASILHAMES_TABLE)
+            .select(selectClause)
+            .in('id', chunk));
+        }
         throwIfError(error, 'ind.Container.getByIds');
         out.push(...(data || []));
       }
@@ -484,25 +591,27 @@ export function createIndContainerEntity() {
     async create(payload) {
       assertConfigured('ind.Container.create');
       const body = toDbIndContainerPayload(payload, { isCreate: true });
-      const { data, error } = await chemflowSupabase
-        .from(VASILHAMES_TABLE)
-        .insert(body)
-        .select(VASILHAMES_SELECT_ALL)
-        .single();
-      throwIfError(error, 'ind.Container.create');
+      const data = await selectQueryWithFallback(
+        (selectClause) =>
+          chemflowSupabase.from(VASILHAMES_TABLE).insert(body).select(selectClause).single(),
+        'ind.Container.create'
+      );
       return presentIndContainer(data);
     },
 
     async update(id, payload) {
       assertConfigured('ind.Container.update');
       const body = toDbIndContainerPayload(payload, { isCreate: false });
-      const { data, error } = await chemflowSupabase
-        .from(VASILHAMES_TABLE)
-        .update(body)
-        .eq('id', id)
-        .select(VASILHAMES_SELECT_ALL)
-        .single();
-      throwIfError(error, 'ind.Container.update');
+      const data = await selectQueryWithFallback(
+        (selectClause) =>
+          chemflowSupabase
+            .from(VASILHAMES_TABLE)
+            .update(body)
+            .eq('id', id)
+            .select(selectClause)
+            .single(),
+        'ind.Container.update'
+      );
       return presentIndContainer(data);
     },
 
@@ -517,11 +626,11 @@ export function createIndContainerEntity() {
       assertConfigured('ind.Container.bulkCreate');
       if (!dataArray || dataArray.length === 0) return [];
       const bodies = dataArray.map((d) => toDbIndContainerPayload(d, { isCreate: true }));
-      const { data, error } = await chemflowSupabase
-        .from(VASILHAMES_TABLE)
-        .insert(bodies)
-        .select(VASILHAMES_SELECT_ALL);
-      throwIfError(error, 'ind.Container.bulkCreate');
+      const data = await selectQueryWithFallback(
+        (selectClause) =>
+          chemflowSupabase.from(VASILHAMES_TABLE).insert(bodies).select(selectClause),
+        'ind.Container.bulkCreate'
+      );
       return (data || []).map(presentIndContainer);
     },
 
@@ -535,12 +644,22 @@ export function createIndContainerEntity() {
         const batch = await Promise.all(
           slice.map(async ({ id, ...updates }) => {
             const body = toDbIndContainerPayload(updates, { isCreate: false });
-            const { data, error } = await chemflowSupabase
+            let selectClause = resolveVasilhamesSelect(VASILHAMES_SELECT_ALL);
+            let { data, error } = await chemflowSupabase
               .from(VASILHAMES_TABLE)
               .update(body)
               .eq('id', id)
-              .select(VASILHAMES_SELECT_ALL)
+              .select(selectClause)
               .maybeSingle();
+            if (error && maybeDegradeFiltracaoOmitidaSelect(error)) {
+              selectClause = resolveVasilhamesSelect(VASILHAMES_SELECT_ALL);
+              ({ data, error } = await chemflowSupabase
+                .from(VASILHAMES_TABLE)
+                .update(body)
+                .eq('id', id)
+                .select(selectClause)
+                .maybeSingle());
+            }
             throwIfError(error, 'ind.Container.bulkUpdate');
             return data ? presentIndContainer(data) : null;
           })

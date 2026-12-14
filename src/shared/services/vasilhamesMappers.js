@@ -10,7 +10,7 @@ export const VASILHAME_ORIGEM = Object.freeze({
   TRANSBORDO: 'TRANSBORDO',
 });
 
-export const VASILHAMES_SELECT_ALL =
+const VASILHAMES_SELECT_BASE =
   'id,id_registro,origem,tipo_origem_cadastro,numero_op,production_id,transbordo_id,' +
   'placa,barril,tipo,produto_id,produto_nome,produto_codigo,cliente_id,cliente_nome,lote,densidade,' +
   'volume,capacidade,tara,peso_liquido,peso_bruto,lacres,eslinga,gps,menor_teste,observacao,' +
@@ -18,7 +18,31 @@ export const VASILHAMES_SELECT_ALL =
   'package_exits,validacao,validado_por_id,validado_por_nome,validado_em,criado_por_nome,validacao_meta,' +
   'created_by_id,created_at,updated_at';
 
-export const DB_COLUMN_SET = new Set(VASILHAMES_SELECT_ALL.split(','));
+const VASILHAMES_SELECT_WITH_OMITIDA = VASILHAMES_SELECT_BASE.replace(
+  'fracionado,composicao',
+  'fracionado,filtracao_omitida,composicao'
+);
+
+/** Preferencial: inclui filtracao_omitida. Pode ser degradado se a coluna ainda não existir. */
+export let VASILHAMES_SELECT_ALL = VASILHAMES_SELECT_WITH_OMITIDA;
+
+export const DB_COLUMN_SET = new Set(VASILHAMES_SELECT_WITH_OMITIDA.split(','));
+
+let filtracaoOmitidaSelectDegraded = false;
+
+/** Remove filtracao_omitida do SELECT até a migração 100 ser aplicada. */
+export function degradeFiltracaoOmitidaSelect() {
+  if (filtracaoOmitidaSelectDegraded) return;
+  filtracaoOmitidaSelectDegraded = true;
+  VASILHAMES_SELECT_ALL = VASILHAMES_SELECT_BASE;
+  console.warn(
+    '[01_vasilhames] Coluna filtracao_omitida ausente — execute sql/100_01_vasilhames_filtracao_omitida.sql'
+  );
+}
+
+export function isFiltracaoOmitidaSelectDegraded() {
+  return filtracaoOmitidaSelectDegraded;
+}
 
 export function nullIfEmpty(val) {
   if (val === '' || val === undefined) return null;
@@ -236,6 +260,7 @@ export function toDbTransbordoPayload(payload, { isCreate = false } = {}) {
     if (out.volume === undefined || out.volume === null) out.volume = 0;
     if (!out.status) out.status = 'No Pátio';
     if (out.fracionado === undefined || out.fracionado === null) out.fracionado = false;
+    // filtracao_omitida: só envia se veio no payload — default fica no banco (migração 100).
     if (!Array.isArray(out.composicao)) out.composicao = ensureArray(out.composicao);
     if (!Array.isArray(out.package_exits)) out.package_exits = ensureArray(out.package_exits);
     out.validacao =
@@ -432,6 +457,7 @@ export function toDbIndContainerPayload(payload, { isCreate = false } = {}) {
     if (out.volume === undefined || out.volume === null) out.volume = 0;
     if (!out.status) out.status = 'No Pátio';
     if (out.fracionado === undefined || out.fracionado === null) out.fracionado = false;
+    // filtracao_omitida: só envia se veio no payload — default fica no banco (migração 100).
     if (!Array.isArray(out.composicao)) out.composicao = [];
     if (!Array.isArray(out.package_exits)) out.package_exits = [];
     out.validacao =

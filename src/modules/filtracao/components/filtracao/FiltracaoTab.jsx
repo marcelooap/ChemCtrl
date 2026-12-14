@@ -29,6 +29,7 @@ import {
   alignFiltracoesComVasilhames,
   compareFiltracaoPorResultado,
   filtracaoTemSae,
+  markFiltracaoOmitida,
 } from "@transbordo/lib/filtracao";
 import { loadFiltracaoLabelContext } from "@transbordo/lib/printSaidaAgendamento";
 import { peekScrollAnchor, scheduleScrollRestore } from "@shared/lib/preserveScroll";
@@ -187,10 +188,23 @@ export default function FiltracaoTab({ readOnly = false, lockedCliente = "" }) {
 
   const handleDelete = async () => {
     const id = deleteId;
+    const row = filtracoes.find((f) => f.id === id);
     const snap = peekScrollAnchor();
     setDeleteId(null);
     setFiltracoes((prev) => prev.filter((f) => f.id !== id));
     try {
+      // Marca omissão antes do delete para o heal/sync não recriar o registro.
+      if (row?.vasilhame_id) {
+        const omitted = await markFiltracaoOmitida(entities, row.vasilhame_id);
+        if (!omitted) {
+          toast({
+            title: "Exclusão parcial",
+            description:
+              "Registro removido, mas a trava anti-recriação não está no banco. Execute a migração 100_01_vasilhames_filtracao_omitida.sql.",
+            variant: "destructive",
+          });
+        }
+      }
       await entities.filtracoes.delete(id);
       await loadData({ silent: true });
     } catch {
@@ -513,8 +527,9 @@ export default function FiltracaoTab({ readOnly = false, lockedCliente = "" }) {
             <AlertDialogTitle>Confirmar exclusão</AlertDialogTitle>
             <AlertDialogDescription>
               Tem certeza que deseja excluir este registro de filtração? O vasilhame
-              correspondente permanece na tela de Vasilhames. Esta ação não pode ser
-              desfeita.
+              permanece em Vasilhames e não voltará automaticamente para esta tela.
+              Para reenviar, use &quot;Enviar para Filtração&quot; no tanque. Esta ação
+              não pode ser desfeita.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

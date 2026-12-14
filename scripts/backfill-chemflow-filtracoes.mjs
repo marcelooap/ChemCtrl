@@ -139,6 +139,8 @@ async function main() {
   const candidates = (vasilhames || []).filter((v) => {
     // Filtração: somente tipo Vasilhame (não Tankagem / IBC / etc.)
     if ((v.tipo || '') !== 'Vasilhame') return false;
+    // Excluídos na tela de Filtração não devem voltar via backfill.
+    if (v.filtracao_omitida === true) return false;
     if (v.produto_id && produtoIds.has(v.produto_id)) return true;
     if (!allFiltrados && normProduto(v.produto_nome) === targetNorm) return true;
     return false;

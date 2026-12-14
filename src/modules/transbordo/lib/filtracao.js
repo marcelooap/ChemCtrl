@@ -79,9 +79,50 @@ export function calcSaeFinal(particulas = {}) {
 /**
  * Filtração só registra tipo Vasilhame.
  * Tanque fracionado fica de fora até ser completado (tag removida em Vasilhames).
+ * Tanque com filtracao_omitida (excluído na tela de Filtração) não é recriado pelo sync.
  */
 export function isFiltracaoElegivel(vasilhame) {
-  return (vasilhame?.tipo || "") === "Vasilhame" && vasilhame?.fracionado !== true;
+  return (
+    (vasilhame?.tipo || "") === "Vasilhame" &&
+    vasilhame?.fracionado !== true &&
+    vasilhame?.filtracao_omitida !== true
+  );
+}
+
+function isMissingFiltracaoOmitidaColumn(err) {
+  return /filtracao_omitida/i.test(String(err?.message || err || ""));
+}
+
+/**
+ * Marca o vasilhame para não voltar automaticamente à Filtração após exclusão.
+ * Sem coluna no banco (migração pendente), falha de forma silenciosa e controlada.
+ */
+export async function markFiltracaoOmitida(entitiesApi, vasilhameId) {
+  if (!vasilhameId || !entitiesApi?.vasilhames?.update) return false;
+  try {
+    await entitiesApi.vasilhames.update(vasilhameId, { filtracao_omitida: true });
+    return true;
+  } catch (err) {
+    if (isMissingFiltracaoOmitidaColumn(err)) {
+      console.warn(
+        "[Filtração] Coluna filtracao_omitida ausente — execute sql/100_01_vasilhames_filtracao_omitida.sql"
+      );
+      return false;
+    }
+    throw err;
+  }
+}
+
+/** Reabilita sync automático (ex.: botão Enviar para Filtração). */
+export async function clearFiltracaoOmitida(entitiesApi, vasilhameId) {
+  if (!vasilhameId || !entitiesApi?.vasilhames?.update) return false;
+  try {
+    await entitiesApi.vasilhames.update(vasilhameId, { filtracao_omitida: false });
+    return true;
+  } catch (err) {
+    if (isMissingFiltracaoOmitidaColumn(err)) return false;
+    throw err;
+  }
 }
 
 /** Monta payload de filtração a partir de um vasilhame persistido. */
@@ -488,8 +529,24 @@ export function takePreservedFiltracaoAnalise(preservadas, vasilhame) {
 }
 
 /**
+ * Confirma se o tanque foi excluído da Filtração (flag pode faltar no objeto em memória).
+ */
+async function resolveFiltracaoOmitida(entities, vasilhame) {
+  if (vasilhame?.filtracao_omitida === true) return true;
+  if (vasilhame?.filtracao_omitida === false) return false;
+  if (!vasilhame?.id || !entities?.vasilhames?.get) return false;
+  try {
+    const fresh = await entities.vasilhames.get(vasilhame.id);
+    return fresh?.filtracao_omitida === true;
+  } catch (err) {
+    if (isMissingFiltracaoOmitidaColumn(err)) return false;
+    throw err;
+  }
+}
+
+/**
  * Cria ou atualiza registro de filtração ligado a um vasilhame.
- * Ignora Tankagem, outros tipos e tanque ainda fracionado.
+ * Ignora Tankagem, outros tipos, tanque fracionado e tanque omitido na Filtração.
  * Em update, nunca sobrescreve SAE / partículas / filtro já lançados.
  */
 export async function upsertFiltracaoForVasilhame(entities, vasilhame, extras = {}) {
@@ -503,6 +560,8 @@ export async function upsertFiltracaoForVasilhame(entities, vasilhame, extras = 
     }
     return entities.filtracoes.update(existing[0].id, patch);
   }
+  // Antes de recriar, confirma omissão (listagens sem a coluna chegam com undefined).
+  if (await resolveFiltracaoOmitida(entities, vasilhame)) return null;
   return entities.filtracoes.create(
     buildFiltracaoFromVasilhame(vasilhame, extras)
   );
@@ -533,6 +592,9 @@ export async function enviarVasilhameParaFiltracao(entitiesApi, vasilhame) {
   if (existing.length > 0) {
     return { ok: true, status: "already_exists", filtracao: existing[0] };
   }
+
+  // Exclusão anterior na Filtração não bloqueia reenvio manual.
+  await clearFiltracaoOmitida(entitiesApi, vasilhame.id);
 
   const filtro = await getFiltroEmUso(entitiesApi);
   const created = await entitiesApi.filtracoes.create(
