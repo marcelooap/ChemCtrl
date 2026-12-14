@@ -13,6 +13,7 @@ import {
   findFracionadoNoPatio,
   mergeComposicao,
   seedComposicaoFromVasilhame,
+  resolveVasilhameNumeroOp,
   getDominantLote,
   placaKey,
   applyAdditionalDestino,
@@ -245,6 +246,8 @@ export async function syncVasilhamesFromEntradaLotes({
         )
       );
 
+      const numeroOpPreservado =
+        resolveVasilhameNumeroOp(fracionadoPatio) || entradaCodigo || null;
       const updated = await entities.vasilhames.update(fracionadoPatio.id, {
         volume: newVol,
         peso_liquido: peso,
@@ -253,6 +256,7 @@ export async function syncVasilhamesFromEntradaLotes({
         composicao: merged,
         lote: getDominantLote(merged),
         fracionado: aindaFracionado,
+        ...(numeroOpPreservado ? { numero_op: numeroOpPreservado } : {}),
         produto_id: lote.produto_id || fracionadoPatio.produto_id,
         produto_nome: lote.produto_nome || fracionadoPatio.produto_nome,
         produto_codigo: lote.produto_codigo || fracionadoPatio.produto_codigo,
@@ -271,6 +275,9 @@ export async function syncVasilhamesFromEntradaLotes({
         volume: newVol,
         composicao: merged,
         fracionado: aindaFracionado,
+        ...(numeroOpPreservado
+          ? { numero_op: numeroOpPreservado, codigo: numeroOpPreservado }
+          : {}),
       };
       vasilhamesAtuais = vasilhamesAtuais.map((v) =>
         v.id === fracionadoPatio.id ? row : v

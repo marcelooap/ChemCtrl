@@ -47,6 +47,104 @@ const isLoteReal = (lote) => {
   return Boolean(l) && l !== LOTE_APORTE_ANTERIOR;
 };
 
+function opTimeMs(transbordo) {
+  const raw =
+    transbordo?.data ||
+    transbordo?.updated_at ||
+    transbordo?.created_at ||
+    transbordo?.created_date ||
+    0;
+  const ms = new Date(raw).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+/**
+ * Quando o cabeçalho/composição não têm ID: busca o OP do tanque nos
+ * transbordos. Preferência: último destino em que a placa ficou fracionada.
+ */
+function resolveNumeroOpFromTransbordos(vasilhame, transbordos = []) {
+  if (!vasilhame || !Array.isArray(transbordos) || transbordos.length === 0) {
+    return "";
+  }
+
+  if (vasilhame.transbordo_id) {
+    const byId = transbordos.find(
+      (t) => String(t?.id) === String(vasilhame.transbordo_id)
+    );
+    const code = String(byId?.codigo_transbordo || "").trim();
+    if (code) return code;
+  }
+
+  const hits = [];
+  const vasId = vasilhame.id != null ? String(vasilhame.id) : "";
+  for (const t of transbordos) {
+    const code = String(t?.codigo_transbordo || "").trim();
+    if (!code) continue;
+    const destinos = Array.isArray(t.destinos) ? t.destinos : [];
+    for (let i = 0; i < destinos.length; i++) {
+      const d = destinos[i];
+      if ((d?.tipo_embalagem || "Vasilhame") !== "Vasilhame") continue;
+      const byExistente =
+        vasId &&
+        d?.vasilhame_existente_id != null &&
+        String(d.vasilhame_existente_id) === vasId;
+      const byPlaca = destinoNaPlaca(d, vasilhame.placa, vasilhame.barril);
+      if (!byExistente && !byPlaca) continue;
+      hits.push({
+        code,
+        fracionado: d?.fracionado === true,
+        byExistente,
+        tMs: opTimeMs(t),
+        destIndex: i,
+      });
+    }
+  }
+  if (hits.length === 0) return "";
+
+  const byTime = (a, b) =>
+    b.tMs - a.tMs || b.destIndex - a.destIndex;
+  // Vínculo explícito tem prioridade; senão todos os destinos da placa.
+  const pool = hits.some((h) => h.byExistente)
+    ? hits.filter((h) => h.byExistente)
+    : hits;
+  // Último OP em que o tanque ficou fracionado (pedido operacional).
+  const lastFrac = pool
+    .filter((h) => h.fracionado)
+    .sort(byTime)[0];
+  if (lastFrac) return lastFrac.code;
+  return pool.slice().sort(byTime)[0].code;
+}
+
+/**
+ * ID operacional do tanque na listagem (T648, E012, …).
+ * Cabeçalho → composição → transbordo_id/placa nos OPs (último fracionado).
+ */
+export function resolveVasilhameNumeroOp(vasilhame, transbordos = []) {
+  if (!vasilhame) return "";
+  const header = String(vasilhame.numero_op || vasilhame.codigo || "").trim();
+  if (header && header.toLowerCase() !== "manual") return header;
+
+  const codes = (Array.isArray(vasilhame.composicao) ? vasilhame.composicao : [])
+    .map((c) => String(c?.transbordo_codigo || "").trim())
+    .filter((c) => c && c.toLowerCase() !== "manual");
+  if (codes.length > 0) {
+    // Último código da composição = último aporte (inclui o OP em que ficou fracionado).
+    return codes[codes.length - 1];
+  }
+
+  return resolveNumeroOpFromTransbordos(vasilhame, transbordos) || header || "";
+}
+
+/** Patch idempotente: preenche numero_op ausente (composição ou histórico de OPs). */
+export function healMissingNumeroOpPatch(vasilhame, transbordos = []) {
+  if (!vasilhame?.id) return null;
+  const current = String(vasilhame.numero_op || vasilhame.codigo || "").trim();
+  if (current && current.toLowerCase() !== "manual") return null;
+  const recovered = resolveVasilhameNumeroOp(vasilhame, transbordos);
+  if (!recovered || recovered === current) return null;
+  return { numero_op: recovered };
+}
+
 const hasAporteAnterior = (composicao = []) =>
   (composicao || []).some(
     (c) => (c.lote || "").trim() === LOTE_APORTE_ANTERIOR
@@ -1358,39 +1456,44 @@ export function scopeTransbordosToVasilhameLinks(vasilhame, transbordos = []) {
 export function expectedVolumeFromDestinos(vasilhame, transbordos = []) {
   if ((vasilhame?.tipo || "Vasilhame") === "Vasilhame" && vasilhame?.placa) {
     const scoped = scopeTransbordosToVasilhameLinks(vasilhame, transbordos);
-    // Com vínculo explícito, nunca soma a placa inteira (placa compartilhada).
-    const listForRebuild = scoped.length > 0 ? scoped : transbordos;
-    const history = rebuildComposicaoFromTransbordos(
-      vasilhame,
-      listForRebuild,
-      {
+    // Sem vínculo explícito, NÃO agrega por placa: evita órfão sem numero_op
+    // herdar 5.000 L do OP de outro registro da mesma placa (duplicata fantasma).
+    if (scoped.length > 0) {
+      const history = rebuildComposicaoFromTransbordos(vasilhame, scoped, {
         alignToVolume: false,
-      }
-    ).filter((c) => (c.lote || "").trim() !== LOTE_APORTE_ANTERIOR);
-    const volume = roundVolume(
-      history.reduce((s, c) => s + (c.quantidade_l || 0), 0)
-    );
-    if (volume > 0) {
-      const dens =
-        parseDensidade(vasilhame?.densidade) ||
-        parseDensidade(
-          listForRebuild.find((t) => parseDensidade(t?.densidade))?.densidade
-        );
-      const massaFromComp = roundMass(
-        history.reduce((s, c) => s + (c.quantidade_kg || 0), 0)
+      }).filter((c) => (c.lote || "").trim() !== LOTE_APORTE_ANTERIOR);
+      const volume = roundVolume(
+        history.reduce((s, c) => s + (c.quantidade_l || 0), 0)
       );
-      // Massa canônica dos litros operacionais (917 L → 1.000 kg, não 999,53).
-      const massa =
-        dens > 0
-          ? massaKgFromLitrosOperacionais(volume, dens, massaFromComp)
-          : massaFromComp > 0
-            ? massaFromComp
-            : 0;
-      return { volume, massa, densidade: dens };
+      if (volume > 0) {
+        const dens =
+          parseDensidade(vasilhame?.densidade) ||
+          parseDensidade(
+            scoped.find((t) => parseDensidade(t?.densidade))?.densidade
+          );
+        const massaFromComp = roundMass(
+          history.reduce((s, c) => s + (c.quantidade_kg || 0), 0)
+        );
+        // Massa canônica dos litros operacionais (917 L → 1.000 kg, não 999,53).
+        const massa =
+          dens > 0
+            ? massaKgFromLitrosOperacionais(volume, dens, massaFromComp)
+            : massaFromComp > 0
+              ? massaFromComp
+              : 0;
+        return { volume, massa, densidade: dens };
+      }
     }
   }
 
-  const hits = destinosDoVasilhame(vasilhame, transbordos);
+  // Só destinos do OP explicitamente ligado (id/numero_op/composição/existente_id).
+  // Match só por placa faria órfão sem ID herdar o volume de outro registro.
+  const hits = destinosDoVasilhame(vasilhame, transbordos).filter(
+    ({ dest, transbordo }) =>
+      sameTransbordoDoVasilhame(vasilhame, transbordo) ||
+      (dest?.vasilhame_existente_id != null &&
+        String(dest.vasilhame_existente_id) === String(vasilhame.id))
+  );
   if (hits.length === 0) return null;
 
   const dens =
@@ -1623,7 +1726,10 @@ export function repairVolumeFromDestinosPatch(vasilhame, transbordos = []) {
   if (composicaoTemLoteManual(vasilhame.composicao)) return null;
 
   const scoped = scopeTransbordosToVasilhameLinks(vasilhame, transbordos);
-  const listForRebuild = scoped.length > 0 ? scoped : transbordos;
+  // Sem vínculo (id/OP/composição), não reescreve volume a partir da placa —
+  // isso criava linhas duplicadas com 5.000 L e ID "-".
+  if (scoped.length === 0) return null;
+  const listForRebuild = scoped;
   const history = rebuildComposicaoFromTransbordos(vasilhame, listForRebuild, {
     alignToVolume: false,
   }).filter((c) => (c.lote || "").trim() !== LOTE_APORTE_ANTERIOR);
@@ -2048,13 +2154,32 @@ export function findTanquePatioParaComplemento(
  * Unifica vasilhames duplicados No Pátio (mesma placa+barril).
  */
 export async function unifyDuplicateVasilhames(vasilhames, entitiesApi) {
-  const isOperacional = (v) =>
-    (v.origem === "transbordo" || v.origem === "manual" || v.fracionado === true) &&
-    (v.status || "No Pátio") === "No Pátio" &&
-    (v.placa || v.barril) &&
-    !TIPOS_NAO_VASILHAME.has(v.tipo) &&
+  const origemCadastro = (v) =>
+    String(v?.origem || v?.tipo_origem_cadastro || "")
+      .trim()
+      .toLowerCase();
+  const isOperacional = (v) => {
+    if (!isVasilhameNoPatio(v)) return false;
+    if (!(v.placa || v.barril)) return false;
+    const tipo = v.tipo || "Vasilhame";
+    if (TIPOS_NAO_VASILHAME.has(tipo) || TIPOS_NAO_VASILHAME.has(v.tipo)) {
+      return false;
+    }
     // Embalagens unitárias (bombona/tambor/IBC) não unificam por placa sintética
-    !isDestinoEmbalagemUnitaria(v.tipo);
+    if (isDestinoEmbalagemUnitaria(tipo) || isVasilhameLegadoEmbalado(tipo)) {
+      return false;
+    }
+    const origem = origemCadastro(v);
+    // Inclui TRANSBORDO (DB), transbordo/manual/recebimento (apresentação) e
+    // qualquer fracionado — órfãos sem origem também unificam pela placa.
+    return (
+      !origem ||
+      origem === "transbordo" ||
+      origem === "manual" ||
+      origem === "recebimento" ||
+      v.fracionado === true
+    );
+  };
 
   const noPatio = (vasilhames || []).filter(isOperacional);
 
@@ -2071,11 +2196,33 @@ export async function unifyDuplicateVasilhames(vasilhames, entitiesApi) {
 
   for (const [, group] of groups) {
     if (group.length === 1) {
-      kept.push(normalizeVasilhameLote(group[0]));
+      const only = group[0];
+      const numeroPatch = healMissingNumeroOpPatch(only);
+      if (numeroPatch) {
+        const updated = await entitiesApi.vasilhames.update(only.id, numeroPatch);
+        kept.push(
+          normalizeVasilhameLote(updated || { ...only, ...numeroPatch })
+        );
+      } else {
+        kept.push(normalizeVasilhameLote(only));
+      }
       continue;
     }
 
+    const hasCodigo = (v) => Boolean(resolveVasilhameNumeroOp(v));
+    const capOf = (v) =>
+      capacidadeOperacionalDoTanque(v, roundVolume(v?.volume || 0));
+    const isFracIncompleto = (v) =>
+      v?.fracionado === true &&
+      !tanqueEstaCheio(roundVolume(v?.volume || 0), capOf(v));
+    // Prefere fracionado incompleto (estado real do pátio); depois ID; depois mais antigo.
     const sorted = [...group].sort((a, b) => {
+      const fa = isFracIncompleto(a) ? 1 : 0;
+      const fb = isFracIncompleto(b) ? 1 : 0;
+      if (fa !== fb) return fb - fa;
+      const ca = hasCodigo(a) ? 1 : 0;
+      const cb = hasCodigo(b) ? 1 : 0;
+      if (ca !== cb) return cb - ca;
       const da = new Date(a.created_at || a.created_date || 0).getTime();
       const db = new Date(b.created_at || b.created_date || 0).getTime();
       if (da !== db) return da - db;
@@ -2083,9 +2230,11 @@ export async function unifyDuplicateVasilhames(vasilhames, entitiesApi) {
     });
     const primary = sorted[0];
     const others = sorted.slice(1);
+    const primaryCap = capOf(primary);
+    const primaryWasFrac = isFracIncompleto(primary);
 
     const opKeyOf = (v) =>
-      String(v?.transbordo_id || v?.numero_op || v?.codigo || "")
+      String(v?.transbordo_id || resolveVasilhameNumeroOp(v) || "")
         .trim()
         .toUpperCase();
 
@@ -2120,39 +2269,92 @@ export async function unifyDuplicateVasilhames(vasilhames, entitiesApi) {
           .filter((c) => c && c.toLowerCase() !== "manual")
       );
     const seenCodes = codesOf(primary);
+    const sameCompSignature = (a, b) => sliceKeyOf(a) === sliceKeyOf(b);
+
+    let completedBySibling = false;
 
     for (const o of others) {
       const ok = opKeyOf(o);
       const slice = ok ? `${ok}::${sliceKeyOf(o)}` : "";
       const otherCodes = codesOf(o);
+      const otherComp = seedComposicaoFromVasilhame(o);
+      const otherVol = roundVolume(o.volume || 0);
       const alreadyInPrimary =
         otherCodes.size > 0 && [...otherCodes].every((c) => seenCodes.has(c));
-      if (alreadyInPrimary || (ok && seenSlices.has(slice))) {
-        volume = Math.max(volume, roundVolume(o.volume || 0));
-        const otherComp = seedComposicaoFromVasilhame(o);
-        if (otherComp.length > composicao.length && !alreadyInPrimary) {
-          composicao = otherComp;
+      // Mesma placa + mesma composição/volume (ex.: 2 lotes no mesmo OP) =
+      // duplicata, nunca soma 5.000+5.000.
+      const duplicateFill =
+        !ok ||
+        alreadyInPrimary ||
+        (ok && seenSlices.has(slice)) ||
+        (sameCompSignature(primary, o) &&
+          Math.abs(otherVol - volume) <= 0.01) ||
+        (otherCodes.size === 0 &&
+          Math.abs(otherVol - volume) <= 0.01 &&
+          volume > 0);
+
+      // Fracionado (T639) + completar (T649) gravado como 2ª linha: unifica.
+      // A linha de completação traz o volume final — não soma 3.124+5.000.
+      const isCompletionSibling =
+        primaryWasFrac &&
+        !duplicateFill &&
+        otherVol + 0.01 >= volume &&
+        (o.fracionado === false ||
+          tanqueEstaCheio(otherVol, capOf(o) || primaryCap));
+
+      if (isCompletionSibling) {
+        if (slice) seenSlices.add(slice);
+        for (const c of otherCodes) seenCodes.add(c);
+        volume = Math.max(volume, otherVol);
+        composicao = mergeComposicao(composicao, otherComp);
+        completedBySibling = true;
+        continue;
+      }
+
+      if (duplicateFill) {
+        volume = Math.max(volume, otherVol);
+        if (otherComp.length > 0) {
+          composicao = mergeComposicao(composicao, otherComp);
+        }
+        for (const c of otherCodes) seenCodes.add(c);
+        if (o.fracionado === false || tanqueEstaCheio(otherVol, primaryCap)) {
+          completedBySibling = true;
         }
         continue;
       }
       if (slice) seenSlices.add(slice);
       for (const c of otherCodes) seenCodes.add(c);
-      volume += roundVolume(o.volume || 0);
-      composicao = mergeComposicao(composicao, seedComposicaoFromVasilhame(o));
+      volume += otherVol;
+      composicao = mergeComposicao(composicao, otherComp);
     }
 
     volume = roundVolume(volume);
-    // O registro mais recente carrega a decisão do último destino (fracionado ou completo).
+    // Se a composição mesclada estourou o volume final (fracionado + linha cheia),
+    // realinha as fatias ao volume canônico do tanque.
+    const compSum = roundVolume(
+      composicao.reduce((s, c) => s + (Number(c.quantidade_l) || 0), 0)
+    );
+    if (compSum > volume + 0.01 && volume > 0) {
+      composicao = rescaleComposicaoToVolume(
+        composicao,
+        volume,
+        primary.densidade
+      );
+    }
+
     const latest = [...group].sort((a, b) => {
       const ta = new Date(a.updated_at || a.created_at || a.created_date || 0).getTime();
       const tb = new Date(b.updated_at || b.created_at || b.created_date || 0).getTime();
       if (ta !== tb) return tb - ta;
       return (b.fracionado === true) - (a.fracionado === true);
     })[0];
+    const fracionadoFlag = completedBySibling
+      ? false
+      : latest?.fracionado === true;
     const fracionado = fracionadoEfetivo(
-      latest?.fracionado === true,
+      fracionadoFlag,
       volume,
-      primary.capacidade || latest?.capacidade
+      primaryCap || latest?.capacidade
     );
     const dens =
       parseFloat(String(primary.densidade || "0").replace(",", ".")) || 0;
@@ -2160,6 +2362,13 @@ export async function unifyDuplicateVasilhames(vasilhames, entitiesApi) {
       dens > 0 ? roundMass(volume * dens) : roundMass(primary.peso_liquido || 0);
     const tara = roundMass(primary.tara || 0);
     const lote = getDominantLote(composicao) || primary.lote || "";
+    // Preserva o ID do último estado fracionado (não deixa "-").
+    const numeroOp =
+      resolveVasilhameNumeroOp(primary) ||
+      [...group]
+        .map((v) => resolveVasilhameNumeroOp(v))
+        .find(Boolean) ||
+      null;
 
     const updated = await entitiesApi.vasilhames.update(primary.id, {
       volume,
@@ -2168,6 +2377,7 @@ export async function unifyDuplicateVasilhames(vasilhames, entitiesApi) {
       composicao,
       lote,
       fracionado,
+      ...(numeroOp ? { numero_op: numeroOp } : {}),
     });
 
     for (const o of others) {
@@ -2178,7 +2388,14 @@ export async function unifyDuplicateVasilhames(vasilhames, entitiesApi) {
 
     kept.push(
       normalizeVasilhameLote(
-        updated || { ...primary, volume, composicao, lote, fracionado }
+        updated || {
+          ...primary,
+          volume,
+          composicao,
+          lote,
+          fracionado,
+          ...(numeroOp ? { numero_op: numeroOp, codigo: numeroOp } : {}),
+        }
       )
     );
   }

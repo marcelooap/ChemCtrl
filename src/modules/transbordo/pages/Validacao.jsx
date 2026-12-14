@@ -61,6 +61,18 @@ function formatNumero(n) {
   return String(num).padStart(2, "0");
 }
 
+/** Prioriza a coluna `validacao` (fonte de verdade); `status` só como fallback legado. */
+function resolveUiStatus(v) {
+  const raw = String(v?.validacao || "").toUpperCase();
+  if (raw === "VALIDADO") return "validado";
+  if (raw === "PENDENTE") return "pendente";
+  const legacy = String(v?.status || "").toLowerCase();
+  if (legacy === "validado" || legacy === "processando" || legacy === "pendente") {
+    return legacy;
+  }
+  return "pendente";
+}
+
 function StatusPill({ status, t }) {
   const isValidado = status === "validado";
   const isProcessando = status === "processando";
@@ -176,7 +188,7 @@ export default function Validacao() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { user } = useInternalAuth();
-  const { isNew, markAsRead, validacoesRevision, lastValidacaoChange } = useValidacaoNovas();
+  const { isNew, markAsRead, validacoesRevision } = useValidacaoNovas();
 
   const [loading, setLoading] = useState(true);
   const [validacoes, setValidacoes] = useState([]);
@@ -273,34 +285,15 @@ export default function Validacao() {
 
   const validacoesRevisionSeen = useRef(validacoesRevision);
   useEffect(() => {
-    if (validacoesRevision === validacoesRevisionSeen.current) return;
+    if (validacoesRevision === validacoesRevisionSeen.current) return undefined;
     validacoesRevisionSeen.current = validacoesRevision;
-    const change = lastValidacaoChange;
-    if (!change?.eventType) {
+    // Recarrega o ViewModel completo (evita merge de linha crua do realtime
+    // sobrescrever `status` de validação com status operacional do tanque).
+    const timer = setTimeout(() => {
       loadData({ silent: true });
-      return;
-    }
-    if (change.eventType === "DELETE") {
-      const deletedId = change.old?.id;
-      if (!deletedId) return;
-      setValidacoes((prev) => prev.filter((v) => v.id !== deletedId));
-      return;
-    }
-    const row = change.new;
-    if (!row?.id) {
-      loadData({ silent: true });
-      return;
-    }
-    setValidacoes((prev) => {
-      const idx = prev.findIndex((v) => v.id === row.id);
-      if (idx === -1) {
-        return change.eventType === "INSERT" ? [row, ...prev] : prev;
-      }
-      const next = [...prev];
-      next[idx] = { ...next[idx], ...row };
-      return next;
-    });
-  }, [validacoesRevision, lastValidacaoChange, loadData]);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [validacoesRevision, loadData]);
 
   const acknowledgeNew = (id) => {
     if (id && isNew(id)) markAsRead(id);
@@ -325,11 +318,11 @@ export default function Validacao() {
   }, [validacoes, search]);
 
   const pendentes = useMemo(
-    () => validacoes.filter((v) => v.status === "pendente").length,
+    () => validacoes.filter((v) => resolveUiStatus(v) === "pendente").length,
     [validacoes]
   );
   const validados = useMemo(
-    () => validacoes.filter((v) => v.status === "validado").length,
+    () => validacoes.filter((v) => resolveUiStatus(v) === "validado").length,
     [validacoes]
   );
 
@@ -530,6 +523,13 @@ export default function Validacao() {
       });
     } catch (err) {
       console.error("[Validacao] validar:", err);
+      // Sempre sincroniza a lista: aprovação parcial no banco deixava a UI
+      // presa em "pendente" e o próximo clique parecia inconsistente.
+      try {
+        await loadData({ silent: true });
+      } catch {
+        /* ignore reload failure */
+      }
       toast({
         title: t("transbordo.validacao.errors.validateTitle"),
         description: err?.message || t("transbordo.validacao.errors.validateDescription"),
@@ -642,7 +642,8 @@ export default function Validacao() {
                   const produtoLabel = v.produto_codigo
                     ? `${v.produto_codigo} - ${v.produto_nome || "-"}`
                     : v.produto_nome || "-";
-                  const isPendente = v.status === "pendente";
+                  const uiStatus = resolveUiStatus(v);
+                  const isPendente = uiStatus === "pendente";
                   const qtd = resumoQuantidadeValidacao(v);
                   const loteCol = formatLoteColuna(v);
                   const origemBadges = resolveOrigemBadge(v, t);
@@ -716,7 +717,7 @@ export default function Validacao() {
                         {qtdLabel}
                       </td>
                       <td className="px-3 py-3 align-middle">
-                        <StatusPill status={v.status} t={t} />
+                        <StatusPill status={uiStatus} t={t} />
                       </td>
                       <td
                         className={`px-3 py-3 align-middle sticky right-0 z-10 shadow-[-6px_0_8px_-6px_rgba(0,0,0,0.08)] ${rowBg} group-hover:bg-muted/40`}

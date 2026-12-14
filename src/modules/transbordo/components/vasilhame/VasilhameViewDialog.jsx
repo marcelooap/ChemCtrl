@@ -24,6 +24,7 @@ import {
   repairVolumeFromDestinosPatch,
   resolveFracionadoFromTransbordos,
   resolveVasilhameDisplayMetrics,
+  resolveVasilhameNumeroOp,
 } from "@transbordo/lib/vasilhameComposicao";
 import { isDestinoEmbalagemUnitaria, isVasilhameLegadoEmbalado } from "@transbordo/lib/tiposEmbalagem";
 import { entities } from "@transbordo/services/entities";
@@ -309,7 +310,10 @@ const formatDate = (d) => {
   
           <div className="space-y-6">
             <Section title="DADOS DA OP">
-              <InfoItem label="Nº OP" value={vasilhame.numero_op} />
+              <InfoItem
+                label="Nº OP"
+                value={resolveVasilhameNumeroOp(vasilhame, transbordos) || null}
+              />
               <InfoItem label="Lote (maior volume)" value={loteDominante} />
               <InfoItem label="Produto" value={vasilhame.produto_nome} />
               <InfoItem label="Cliente" value={vasilhame.cliente_nome} />

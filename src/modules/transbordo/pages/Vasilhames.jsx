@@ -68,6 +68,9 @@ import {
   applyLoteDatasToComposicao,
   rescaleComposicaoToVolume,
   applyEditedLotesToComposicao,
+  resolveVasilhameNumeroOp,
+  healMissingNumeroOpPatch,
+  unifyDuplicateVasilhames,
 } from "@transbordo/lib/vasilhameComposicao";
 import {
   upsertFiltracaoForVasilhame,
@@ -125,6 +128,7 @@ import {
   resolveVasilhameExpedidoDisplay,
 } from "@transbordo/lib/vasilhamePatio";
 import { reconcileVasilhamesFromEntradas } from "@transbordo/lib/syncVasilhamesFromEntrada";
+import { relinkSaidasVasilhameIds } from "@transbordo/lib/vasilhameSaidaLink";
 
 /**
  * Gravações simultâneas nos heals. Acima disso o Postgres estoura
@@ -753,12 +757,55 @@ export default function Vasilhames() {
         alignFracionado
       );
 
+      // Restaura ID (numero_op) ausente a partir da composição e unifica
+      // duplicatas da mesma placa (ex.: 2 lotes no mesmo OP gerando 2 linhas).
+      let patioAligned = withFracionado;
+      if (!isStale()) {
+        try {
+          const healNumeroOp = async (row) => {
+            if (isStale()) return row;
+            const patch = healMissingNumeroOpPatch(row, alignedTransbordos);
+            if (!patch) return row;
+            try {
+              const updated = await entities.vasilhames.update(row.id, patch);
+              wroteSomething = true;
+              return normalizeVasilhameLote({
+                ...row,
+                ...(updated || {}),
+                ...patch,
+                codigo: patch.numero_op,
+              });
+            } catch (err) {
+              console.error("[Transbordo] Falha ao restaurar ID do vasilhame:", err);
+              return row;
+            }
+          };
+          patioAligned = await mapInChunks(
+            withFracionado,
+            HEAL_CONCURRENCY,
+            healNumeroOp
+          );
+          const unified = await unifyDuplicateVasilhames(patioAligned, entities);
+          if (unified?.deletedIds?.length) {
+            wroteSomething = true;
+            patioAligned = unified.kept || patioAligned;
+            if (unified.replacements?.length) {
+              await relinkSaidasVasilhameIds(unified.replacements);
+            }
+          } else if (unified?.kept?.length) {
+            patioAligned = unified.kept;
+          }
+        } catch (err) {
+          console.error("[Transbordo] Falha ao unificar vasilhames duplicados:", err);
+        }
+      }
+
       let saidasAlinhadas = saidasList || [];
       if (!isStale()) {
         try {
           const volHealed = await healSaidaVolumesFromVasilhames({
             saidas: saidasAlinhadas,
-            vasilhames: withFracionado,
+            vasilhames: patioAligned,
             transbordos: alignedTransbordos,
             entitiesApi: entities,
           });
@@ -776,7 +823,7 @@ export default function Vasilhames() {
         new Map((volumes.estoque || []).filter((e) => e?.id).map((e) => [e.id, e]))
       );
       setTransbordos(alignedTransbordos);
-      setVasilhames(withFracionado);
+      setVasilhames(patioAligned);
       setSaidas(saidasAlinhadas);
     } catch (err) {
       console.error("[Transbordo] Falha na sincronização de vasilhames:", err);
@@ -816,7 +863,7 @@ export default function Vasilhames() {
 
       const matchSearch =
         !q ||
-        matchesSearchText(v.codigo, q) ||
+        matchesSearchText(resolveVasilhameNumeroOp(v, transbordos) || v.codigo, q) ||
         matchesSearchText(v.placa, q) ||
         matchesSearchText(v.barril, q) ||
         matchesSearchText(v.produto_codigo, q) ||
@@ -1834,7 +1881,9 @@ export default function Vasilhames() {
                           }
                         />
                       </td>
-                      <td className="px-4 py-3 font-medium text-primary">{v.codigo || "-"}</td>
+                      <td className="px-4 py-3 font-medium text-primary">
+                        {resolveVasilhameNumeroOp(v, transbordos) || "-"}
+                      </td>
                       <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
                         {formatDate(resolveVasilhameData(v, transbordos))}
                       </td>

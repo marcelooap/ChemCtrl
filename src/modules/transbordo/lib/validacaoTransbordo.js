@@ -44,9 +44,9 @@ import { isOrigemEmbaladoMassa } from "@transbordo/lib/vasilhameComposicao";
  * o sistema roda os fluxos existentes (createGranelEntrada / persistTransbordo).
  *
  * Idempotência:
- *   Antes de efetivar, movemos o status "pendente" → "processando" em UM
- *   único UPDATE atômico. Se nenhuma linha for afetada (duplo-clique,
- *   reload, outra aba), rejeitamos a segunda tentativa.
+ *   A aprovação atômica (`PENDENTE` → `VALIDADO`) é o claim. Se a materialização
+ *   do transbordo falhar depois da aprovação, um novo clique retoma só a
+ *   persistência (não trata como erro de "já validado").
  */
 
 const PLACEHOLDER_PREFIX = "__PENDING_GRANEL__";
@@ -1128,6 +1128,7 @@ export async function persistOperacaoFromValidacao({
   granelPayload = null,
   transbordoPayload = null,
   existingMpRows = null,
+  excludeValidacaoId = null,
 }) {
   let entradaId = null;
   let estoqueProdutosIds = [];
@@ -1187,6 +1188,7 @@ export async function persistOperacaoFromValidacao({
     produtos,
     isotanques,
     vasilhames,
+    excludeValidacaoId,
     validacoesPendentes: (validacoesPendentes || []).filter(
       (v) => String(v?.status || "").toLowerCase() === "pendente"
     ),
@@ -1221,6 +1223,57 @@ async function soltarEstoqueDaListagemDeValidacao(ids) {
   }
 }
 
+function precisaMaterializarTransbordo(row) {
+  return (
+    row?._sourceTable === VALIDACAO_TABELA.VASILHAME &&
+    (row.tipo === "granel_transbordo" || row.tipo === "transbordo") &&
+    !row.transbordo_id &&
+    Boolean(row.transbordo_payload)
+  );
+}
+
+function isAlreadyValidatedError(err) {
+  return /já foi validado anteriormente/i.test(String(err?.message || ""));
+}
+
+/**
+ * Materializa entrada/transbordo após a aprovação atômica e grava o vínculo
+ * de volta no registro de validação (01_vasilhames).
+ */
+async function materializarOperacaoAposAprovacao(atual) {
+  const opResult = await persistOperacaoFromValidacao({
+    tipo: atual.tipo,
+    granelPayload: atual.granel_payload,
+    transbordoPayload: atual.transbordo_payload,
+    excludeValidacaoId: atual._recordId || atual.id || null,
+  });
+
+  const nextMeta = {
+    ...(atual.validacao_meta || {}),
+    entrada_id: opResult.entradaId || null,
+    transbordo_id: opResult.transbordoId || null,
+  };
+
+  await chemflowSupabase
+    .from(VALIDACAO_TABELA.VASILHAME)
+    .update({
+      transbordo_id: opResult.transbordoId || null,
+      validacao_meta: nextMeta,
+    })
+    .eq("id", atual._recordId);
+
+  await soltarEstoqueDaListagemDeValidacao(opResult.estoqueProdutosIds);
+  return opResult;
+}
+
+async function refreshValidacaoRow(atual) {
+  return getValidacaoUnificadaById({
+    id: atual._recordId,
+    tabela: atual._sourceTable,
+    modulo: VALIDACAO_MODULO.TRANSBORDO,
+  });
+}
+
 /**
  * Aprova o registro pendente DIRETAMENTE na tabela definitiva (`01_estoque_produtos`
  * ou `01_vasilhames`) de forma atômica, sem duplicar registros.
@@ -1228,6 +1281,8 @@ async function soltarEstoqueDaListagemDeValidacao(ids) {
  * - Atualiza `validacao` de `'PENDENTE'` para `'VALIDADO'` via RPC atômica
  * - Registra `validado_por_id`, `validado_por_nome` e `validado_em`
  * - Impede aprovação duplicada ou concorrente
+ * - Se a aprovação já ocorreu mas o transbordo ainda não foi materializado,
+ *   retoma só a persistência (idempotente; não lança "já validado")
  *
  * @param {object} params
  * @param {string} params.id
@@ -1246,54 +1301,57 @@ export async function efetivarValidacao({ id, tabela = null, validadoPor = null 
   if (!atual) {
     throw new Error("Registro de validação não encontrado.");
   }
+
+  // Já aprovado: ou retoma materialização incompleta, ou trata como sucesso
+  // idempotente (duplo-clique / retry após falha parcial).
   if (atual.validacao === VALIDACAO_STATUS.VALIDADO) {
-    throw new Error("Este registro já foi validado anteriormente.");
+    if (precisaMaterializarTransbordo(atual)) {
+      await materializarOperacaoAposAprovacao(atual);
+      return (await refreshValidacaoRow(atual)) || {
+        ...atual,
+        status: "validado",
+      };
+    }
+    return {
+      ...atual,
+      status: "validado",
+    };
   }
 
-  const result = await aprovarRegistroValidacaoAtomico({
-    tabela: atual._sourceTable,
-    id: atual._recordId,
-    modulo: VALIDACAO_MODULO.TRANSBORDO,
-    validadoPor,
-  });
+  let result;
+  try {
+    result = await aprovarRegistroValidacaoAtomico({
+      tabela: atual._sourceTable,
+      id: atual._recordId,
+      modulo: VALIDACAO_MODULO.TRANSBORDO,
+      validadoPor,
+    });
+  } catch (err) {
+    // Corrida entre abas/cliques: a outra tentativa já aprovou.
+    if (!isAlreadyValidatedError(err)) throw err;
+    const again = await refreshValidacaoRow(atual);
+    if (!again) throw err;
+    if (precisaMaterializarTransbordo(again)) {
+      await materializarOperacaoAposAprovacao(again);
+      return (await refreshValidacaoRow(again)) || {
+        ...again,
+        status: "validado",
+      };
+    }
+    return {
+      ...again,
+      status: "validado",
+    };
+  }
 
   // Quando a validação em 01_vasilhames representa uma operação completa
   // (`granel_transbordo` ou `transbordo`) ainda sem transbordo efetivado,
   // cria a entrada em 01_estoque_produtos (se granel_transbordo) e o transbordo em 01_transbordos.
-  if (
-    atual._sourceTable === VALIDACAO_TABELA.VASILHAME &&
-    (atual.tipo === "granel_transbordo" || atual.tipo === "transbordo") &&
-    !atual.transbordo_id &&
-    atual.transbordo_payload
-  ) {
-    const opResult = await persistOperacaoFromValidacao({
-      tipo: atual.tipo,
-      granelPayload: atual.granel_payload,
-      transbordoPayload: atual.transbordo_payload,
-    });
-
-    const nextMeta = {
-      ...(atual.validacao_meta || {}),
-      entrada_id: opResult.entradaId || null,
-      transbordo_id: opResult.transbordoId || null,
-    };
-
-    await chemflowSupabase
-      .from(VALIDACAO_TABELA.VASILHAME)
-      .update({
-        transbordo_id: opResult.transbordoId || null,
-        validacao_meta: nextMeta,
-      })
-      .eq("id", atual._recordId);
-
-    await soltarEstoqueDaListagemDeValidacao(opResult.estoqueProdutosIds);
+  if (precisaMaterializarTransbordo(atual)) {
+    await materializarOperacaoAposAprovacao(atual);
   }
 
-  const refreshed = await getValidacaoUnificadaById({
-    id: atual._recordId,
-    tabela: atual._sourceTable,
-    modulo: VALIDACAO_MODULO.TRANSBORDO,
-  });
+  const refreshed = await refreshValidacaoRow(atual);
 
   return (
     refreshed || {

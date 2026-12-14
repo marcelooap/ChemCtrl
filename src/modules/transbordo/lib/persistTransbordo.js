@@ -15,6 +15,7 @@ import {
 import { calculateFIFOAllocation, expandOrigensForFifo } from '@transbordo/lib/fifo';
 import {
   findTanquePatioParaComplemento,
+  findTanqueNoPatioDuplicado,
   mergeComposicao,
   getDominantLote,
   removeComposicaoByTransbordo,
@@ -28,6 +29,7 @@ import {
   fracionadoEfetivo,
   capacidadeOperacionalDoTanque,
   isOrigemEmbaladoMassa,
+  resolveVasilhameNumeroOp,
 } from '@transbordo/lib/vasilhameComposicao';
 import { syncTankaVasilhamesAfterOrigem } from '@transbordo/lib/tankaVolume';
 import { relinkSaidasVasilhameIds } from '@transbordo/lib/vasilhameSaidaLink';
@@ -1027,6 +1029,12 @@ export async function persistTransbordo({
                   placa: d.placa,
                   barril: d.barril,
                   id: d.vasilhame_existente_id,
+                }) ||
+                // Nunca cria 2ª linha No Pátio na mesma placa (ex.: T649 5.000 L
+                // ao lado de T639 fracionado 3.124 L).
+                findTanqueNoPatioDuplicado(vasilhamesAtuais, {
+                  placa: d.placa,
+                  barril: d.barril,
                 });
 
           if (existing) {
@@ -1042,11 +1050,15 @@ export async function persistTransbordo({
             const sharedTank =
               existing.transbordo_id &&
               existing.transbordo_id !== savedTransbordo.id;
+            // Ao completar fracionado, mantém o ID do tanque fracionado
+            // (último registro com número OP), nunca troca por "-" nem pelo OP novo.
+            const numeroOpPreservado =
+              resolveVasilhameNumeroOp(existing) || codigo;
             let updatedTopUp;
             try {
               updatedTopUp = await entities.vasilhames.update(existing.id, {
                 ...next,
-                numero_op: codigo,
+                numero_op: numeroOpPreservado,
                 ...(sharedTank ? { transbordo_id: null } : {}),
                 produto_id:
                   nullIfInvalidUuid(payload.produto_id) ||
@@ -1074,6 +1086,8 @@ export async function persistTransbordo({
               ...existing,
               ...next,
               ...(updatedTopUp || {}),
+              numero_op: numeroOpPreservado,
+              codigo: numeroOpPreservado,
               ...(sharedTank ? { transbordo_id: null } : {}),
             };
             sessionByPlaca.set(key, { kind: "existing", row });
