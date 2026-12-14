@@ -107,6 +107,8 @@ CREATE TRIGGER trg_01_vasilhames_audit_lote
 
 -- ---------------------------------------------------------------------------
 -- 2. Proteção contra DELETE físico de vasilhame referenciado em saídas/expedição
+--    01_expedicao não tem coluna vasilhame_id: o vínculo fica em origens/destinos
+--    (container_id, tanka_id, vasilhame_id, vasilhame_existente_id).
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.trg_fn_01_vasilhames_prevent_orphan_delete()
 RETURNS trigger
@@ -114,12 +116,45 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public
 AS $$
+DECLARE
+  v_expedicao text;
 BEGIN
-  IF EXISTS (
-    SELECT 1 FROM public."01_expedicao" e
-    WHERE e.vasilhame_id = OLD.id
-  ) THEN
-    RAISE EXCEPTION 'Exclusão bloqueada: vasilhame % (%) possui registro em 01_expedicao.', OLD.id, OLD.placa
+  SELECT coalesce(nullif(btrim(e.codigo_expedicao), ''), e.id::text)
+    INTO v_expedicao
+  FROM public."01_expedicao" e
+  WHERE nullif(btrim(to_jsonb(e) ->> 'vasilhame_id'), '') = OLD.id::text
+     OR EXISTS (
+       SELECT 1
+       FROM jsonb_array_elements(
+         CASE
+           WHEN jsonb_typeof(coalesce(e.origens, '[]'::jsonb)) = 'array'
+             THEN coalesce(e.origens, '[]'::jsonb)
+           ELSE '[]'::jsonb
+         END
+       ) o
+       WHERE nullif(btrim(o ->> 'container_id'), '') = OLD.id::text
+          OR nullif(btrim(o ->> 'vasilhame_id'), '') = OLD.id::text
+          OR nullif(btrim(o ->> 'tanka_id'), '') = OLD.id::text
+          OR nullif(btrim(o ->> 'vasilhame_existente_id'), '') = OLD.id::text
+     )
+     OR EXISTS (
+       SELECT 1
+       FROM jsonb_array_elements(
+         CASE
+           WHEN jsonb_typeof(coalesce(e.destinos, '[]'::jsonb)) = 'array'
+             THEN coalesce(e.destinos, '[]'::jsonb)
+           ELSE '[]'::jsonb
+         END
+       ) d
+       WHERE nullif(btrim(d ->> 'container_id'), '') = OLD.id::text
+          OR nullif(btrim(d ->> 'vasilhame_id'), '') = OLD.id::text
+          OR nullif(btrim(d ->> 'tanka_id'), '') = OLD.id::text
+          OR nullif(btrim(d ->> 'vasilhame_existente_id'), '') = OLD.id::text
+     )
+  LIMIT 1;
+
+  IF v_expedicao IS NOT NULL THEN
+    RAISE EXCEPTION 'Exclusão bloqueada: vasilhame % (%) está referenciado na expedição %.', OLD.id, OLD.placa, v_expedicao
       USING ERRCODE = '23503';
   END IF;
 

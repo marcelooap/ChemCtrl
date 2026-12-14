@@ -71,6 +71,7 @@ import {
   resolveVasilhameNumeroOp,
   healMissingNumeroOpPatch,
   unifyDuplicateVasilhames,
+  previewUnifiedVasilhames,
 } from "@transbordo/lib/vasilhameComposicao";
 import {
   upsertFiltracaoForVasilhame,
@@ -129,6 +130,13 @@ import {
 } from "@transbordo/lib/vasilhamePatio";
 import { reconcileVasilhamesFromEntradas } from "@transbordo/lib/syncVasilhamesFromEntrada";
 import { relinkSaidasVasilhameIds } from "@transbordo/lib/vasilhameSaidaLink";
+import { relinkReservasVasilhamesTransbordo } from "@painel/lib/vasilhameReservas";
+
+/** Aponta saídas e reservas para o vasilhame que permanece após unificar. */
+async function relinkVasilhameRefs(replacements) {
+  await relinkSaidasVasilhameIds(replacements);
+  await relinkReservasVasilhamesTransbordo(replacements);
+}
 
 /**
  * Gravações simultâneas nos heals. Acima disso o Postgres estoura
@@ -542,6 +550,35 @@ export default function Vasilhames() {
       let { vasilhames: vas, transbordos: trans, estoque: ests, saidas: saidasList } =
         workspace;
 
+      // Uma linha por tanque físico no pátio (fracionado + completação = 1 linha).
+      // Roda antes dos heals: eles são longos e a execução pode ficar obsoleta.
+      try {
+        const preview = await previewUnifiedVasilhames(vas);
+        if (preview.deletedIds.length > 0 && !isStale()) {
+          setVasilhames(preview.kept);
+        }
+        const unified = await unifyDuplicateVasilhames(vas, entities, {
+          beforeDelete: relinkVasilhameRefs,
+        });
+        if (unified.failedDeletes?.length && !isStale()) {
+          const first = unified.failedDeletes[0];
+          toast({
+            title: `Não foi possível unificar o tanque ${first.placa}`,
+            description: first.message.replace(/^\[[^\]]+\]\s*/, ""),
+            variant: "destructive",
+          });
+        }
+        if (unified.deletedIds.length > 0) {
+          wroteSomething = true;
+          invalidateTransbordoWorkspaceCache();
+          vas = unified.kept;
+          if (!isStale()) setVasilhames(vas);
+        }
+      } catch (err) {
+        console.error("[Transbordo] Falha ao unificar tanques duplicados:", err);
+      }
+      if (isStale()) return;
+
       // Consolida bombonas/IBC/tambores No Pátio do mesmo OP em 1 linha (1x por sessão)
       // e desfaz mesclagem indevida quando os volumes por unidade diferem (ex.: 1.000 L + 411 L).
       if (!Vasilhames._unitConsolidationRan) {
@@ -785,13 +822,12 @@ export default function Vasilhames() {
             HEAL_CONCURRENCY,
             healNumeroOp
           );
-          const unified = await unifyDuplicateVasilhames(patioAligned, entities);
+          const unified = await unifyDuplicateVasilhames(patioAligned, entities, {
+            beforeDelete: relinkVasilhameRefs,
+          });
           if (unified?.deletedIds?.length) {
             wroteSomething = true;
             patioAligned = unified.kept || patioAligned;
-            if (unified.replacements?.length) {
-              await relinkSaidasVasilhameIds(unified.replacements);
-            }
           } else if (unified?.kept?.length) {
             patioAligned = unified.kept;
           }

@@ -2153,32 +2153,25 @@ export function findTanquePatioParaComplemento(
 /**
  * Unifica vasilhames duplicados No Pátio (mesma placa+barril).
  */
-export async function unifyDuplicateVasilhames(vasilhames, entitiesApi) {
-  const origemCadastro = (v) =>
-    String(v?.origem || v?.tipo_origem_cadastro || "")
-      .trim()
-      .toLowerCase();
+export async function unifyDuplicateVasilhames(
+  vasilhames,
+  entitiesApi,
+  { beforeDelete = null } = {}
+) {
+  // Um tanque físico (placa+barril) só pode ter uma linha No Pátio,
+  // independente da origem do cadastro (transbordo, envase, recebimento…).
   const isOperacional = (v) => {
     if (!isVasilhameNoPatio(v)) return false;
-    if (!(v.placa || v.barril)) return false;
-    const tipo = v.tipo || "Vasilhame";
-    if (TIPOS_NAO_VASILHAME.has(tipo) || TIPOS_NAO_VASILHAME.has(v.tipo)) {
+    if (!(String(v.placa || "").trim() || String(v.barril || "").trim())) {
       return false;
     }
+    const tipo = v.tipo || "Vasilhame";
+    if (TIPOS_NAO_VASILHAME.has(tipo)) return false;
     // Embalagens unitárias (bombona/tambor/IBC) não unificam por placa sintética
     if (isDestinoEmbalagemUnitaria(tipo) || isVasilhameLegadoEmbalado(tipo)) {
       return false;
     }
-    const origem = origemCadastro(v);
-    // Inclui TRANSBORDO (DB), transbordo/manual/recebimento (apresentação) e
-    // qualquer fracionado — órfãos sem origem também unificam pela placa.
-    return (
-      !origem ||
-      origem === "transbordo" ||
-      origem === "manual" ||
-      origem === "recebimento" ||
-      v.fracionado === true
-    );
+    return true;
   };
 
   const noPatio = (vasilhames || []).filter(isOperacional);
@@ -2193,6 +2186,7 @@ export async function unifyDuplicateVasilhames(vasilhames, entitiesApi) {
   const deletedIds = [];
   const replacements = [];
   const kept = [];
+  const failedDeletes = [];
 
   for (const [, group] of groups) {
     if (group.length === 1) {
@@ -2370,6 +2364,43 @@ export async function unifyDuplicateVasilhames(vasilhames, entitiesApi) {
         .find(Boolean) ||
       null;
 
+    // O banco bloqueia DELETE de vasilhame referenciado em saída ativa
+    // (trigger 091): as referências precisam apontar para o primário antes.
+    if (typeof beforeDelete === "function") {
+      try {
+        await beforeDelete(others.map((o) => ({ from: o.id, to: primary.id })));
+      } catch (err) {
+        console.error("[Vasilhames] Falha ao revincular saídas antes de unificar:", err);
+      }
+    }
+
+    // Remove as linhas extras antes de gravar o volume final: se um delete
+    // falhar, o primário não fica com 5.000 L ao lado de outra linha de 5.000 L.
+    const removed = [];
+    let deleteFailed = false;
+    for (const o of others) {
+      try {
+        await entitiesApi.vasilhames.delete(o.id);
+        removed.push(o.id);
+      } catch (err) {
+        deleteFailed = true;
+        failedDeletes.push({
+          id: o.id,
+          placa: o.placa || o.barril || "",
+          message: String(err?.message || err || ""),
+        });
+        console.error("[Vasilhames] Falha ao remover linha duplicada:", o.id, err);
+      }
+    }
+    for (const id of removed) {
+      deletedIds.push(id);
+      replacements.push({ from: id, to: primary.id });
+    }
+    if (deleteFailed && removed.length === 0) {
+      for (const v of group) kept.push(normalizeVasilhameLote(v));
+      continue;
+    }
+
     const updated = await entitiesApi.vasilhames.update(primary.id, {
       volume,
       peso_liquido,
@@ -2379,12 +2410,6 @@ export async function unifyDuplicateVasilhames(vasilhames, entitiesApi) {
       fracionado,
       ...(numeroOp ? { numero_op: numeroOp } : {}),
     });
-
-    for (const o of others) {
-      await entitiesApi.vasilhames.delete(o.id);
-      deletedIds.push(o.id);
-      replacements.push({ from: o.id, to: primary.id });
-    }
 
     kept.push(
       normalizeVasilhameLote(
@@ -2400,17 +2425,27 @@ export async function unifyDuplicateVasilhames(vasilhames, entitiesApi) {
     );
   }
 
-  const processedIds = new Set([
-    ...kept.map((v) => v.id),
-    ...deletedIds,
-  ]);
+  // Mantém a ordem original da lista (a tela ordena por data de criação).
+  const keptById = new Map(kept.map((v) => [v.id, v]));
+  const deletedSet = new Set(deletedIds);
+  const ordered = [];
   for (const v of vasilhames || []) {
-    if (!processedIds.has(v.id)) {
-      kept.push(normalizeVasilhameLote(v));
-    }
+    if (deletedSet.has(v.id)) continue;
+    ordered.push(keptById.get(v.id) || normalizeVasilhameLote(v));
   }
 
-  return { kept, deletedIds, replacements };
+  return { kept: ordered, deletedIds, replacements, failedDeletes };
+}
+
+/** Mesma unificação sem gravar: para pintar a tela já com uma linha por tanque. */
+export async function previewUnifiedVasilhames(vasilhames) {
+  const dryApi = {
+    vasilhames: {
+      update: async () => null,
+      delete: async () => {},
+    },
+  };
+  return unifyDuplicateVasilhames(vasilhames, dryApi);
 }
 
 /**

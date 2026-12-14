@@ -385,13 +385,11 @@ export default function EstoqueEnvio() {
           EstoqueEnvio._vasilhameRepairRan = true;
           void (async () => {
             try {
-              const { kept, deletedIds, replacements } = await unifyDuplicateVasilhames(
+              const { kept, deletedIds } = await unifyDuplicateVasilhames(
                 vasilhamesInitial,
-                entities
+                entities,
+                { beforeDelete: relinkSaidasVasilhameIds }
               );
-              if (replacements?.length) {
-                await relinkSaidasVasilhameIds(replacements);
-              }
               let vasilhamesOk = deletedIds.length > 0 ? kept : vasilhamesInitial;
               let changed = deletedIds.length > 0;
               const repaired = [...vasilhamesOk];

@@ -1211,10 +1211,12 @@ export async function persistTransbordo({
 
       // Unifica tanques duplicados no pátio (mesma placa)
       const afterSave = await entities.vasilhames.list();
-      const unified = await unifyDuplicateVasilhames(afterSave, entities);
-      if (unified?.replacements?.length) {
-        await relinkSaidasVasilhameIds(unified.replacements);
-      }
+      await unifyDuplicateVasilhames(afterSave, entities, {
+        beforeDelete: async (pairs) => {
+          await relinkSaidasVasilhameIds(pairs);
+          await relinkReservasVasilhamesTransbordo(pairs);
+        },
+      });
       await syncFracionadoDosDestinos(destinosOperacionais, {
         produtoFiltrado,
         filtroExtras,
