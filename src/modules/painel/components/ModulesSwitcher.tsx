@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import {
   ArrowRightLeft,
   Factory,
+  Filter,
   LayoutDashboard,
   LayoutGrid,
   LayoutList,
@@ -11,7 +12,7 @@ import {
 import { useInternalAuth } from '@/lib/InternalAuthContext';
 import { isAdminUser } from '@industrializacao/lib/permissions';
 import { getAccessibleModules, resolveModuleEntryRoute } from '@/lib/modules/access';
-import { MODULE_IDS } from '@/lib/modules/catalog';
+import { getModuleByRoute, MODULE_IDS } from '@/lib/modules/catalog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -29,8 +30,10 @@ import { cn } from '@shared/lib/utils';
 const ICONS = {
   Factory,
   ArrowRightLeft,
+  Filter,
   [MODULE_IDS.INDUSTRIALIZACAO]: Factory,
   [MODULE_IDS.TRANSBORDO]: ArrowRightLeft,
+  [MODULE_IDS.FILTRACAO]: Filter,
 };
 
 /**
@@ -75,13 +78,7 @@ export function ModulesSwitcher() {
         <DropdownMenuSeparator />
         {accessible.map((mod) => {
           const Icon = ICONS[mod.icon] || ICONS[mod.id] || LayoutGrid;
-          const active =
-            mod.id === MODULE_IDS.TRANSBORDO
-              ? pathname.startsWith('/chemflow')
-              : pathname === '/' || (
-                !pathname.startsWith('/chemflow')
-                && !pathname.startsWith('/painel')
-              );
+          const active = getModuleByRoute(pathname)?.id === mod.id;
           return (
             <DropdownMenuItem key={mod.id} asChild>
               <Link

@@ -39,10 +39,13 @@ const ROUTE_LOADERS = {
   '/chemflow/transbordo': () => import('@transbordo/pages/Transbordo'),
   '/chemflow/validacao': () => import('@transbordo/pages/Validacao'),
   '/chemflow/vasilhames': () => import('@transbordo/pages/Vasilhames'),
-  '/chemflow/filtracao': () => import('@transbordo/pages/Filtracao'),
   '/chemflow/estoque': () => import('@transbordo/pages/Estoque'),
   '/chemflow/estoque-envio': () => import('@transbordo/pages/EstoqueEnvio'),
   '/chemflow/tankagem': () => import('@transbordo/pages/Tankagem'),
+
+  // Filtração
+  '/filtracao': () => import('@filtracao/pages/Filtracao'),
+  '/filtracao/insumos': () => import('@filtracao/pages/Insumos'),
 
   // Painel (/painel)
   '/painel/dashboard': () => import('@painel/pages/Dashboard'),

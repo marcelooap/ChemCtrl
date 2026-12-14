@@ -290,14 +290,15 @@
     "lockedTooltip": "Sem acesso para seu nível",
     "moduleName": "ChemCtrl",
     "appSubtitle": "Controle de Produção",
-    "chemflowSubtitle": "Transbordo",
+    "chemflowSubtitle": "Convencional",
+    "filtracaoSubtitle": "Filtração",
     "footer": {
       "expand": "Expandir sidebar",
       "collapse": "Recolher sidebar",
       "logout": "Sair",
       "backToModules": "Voltar",
       "backToChemCtrl": "Voltar",
-      "openChemFlow": "Transbordo"
+      "openChemFlow": "Convencional"
     }
   },
   "userPermissions": {
@@ -328,6 +329,12 @@
       "title": "Alterações não salvas",
       "message": "Há alterações pendentes. Deseja descartá-las?",
       "confirm": "Descartar"
+    }
+  },
+  "filtracao": {
+    "nav": {
+      "filtracao": "Filtração",
+      "insumos": "Insumos"
     }
   },
   "transbordo": {
@@ -525,7 +532,8 @@
       "subtitle": "Defina quais módulos de aplicativo este perfil pode abrir",
       "hints": {
         "industrializacao": "Produção, estoque, receitas e qualidade",
-        "transbordo": "Recebimento, filtração e transferência a granel"
+        "transbordo": "Recebimento e transferência a granel",
+        "filtracao": "Controle de filtrações e elementos filtrantes"
       }
     },
     "columns": {
@@ -573,12 +581,14 @@
       "clients": "Clientes",
       "administration": "Administração",
       "painel": "Painel",
-      "transbordo": "Transbordo"
+      "transbordo": "Convencional",
+      "filtracao": "Filtração"
     },
     "appModules": {
       "painel": "Painel",
       "industrializacao": "Industrialização",
-      "transbordo": "Transbordo"
+      "transbordo": "Convencional",
+      "filtracao": "Filtração"
     },
     "resources": {
       "home": "Home",
@@ -635,6 +645,7 @@
       "indValidacao": "Validação",
       "tbVasilhames": "Vasilhames",
       "tbFiltracao": "Filtração",
+      "tbInsumos": "Insumos",
       "tbEstoque": "Estoque",
       "tbEstoqueEnvio": "Estoque Envio",
       "tbTankagem": "Tankagem"
@@ -707,8 +718,12 @@
         "description": "Transforme matérias-primas em produtos acabados com controle de receitas, produção, envase e estoque."
       },
       "transbordo": {
-        "title": "Transbordo",
+        "title": "Convencional",
         "description": "Controle toda a movimentação de produtos a granel, do recebimento à transferência entre tanques e destinos."
+      },
+      "filtracao": {
+        "title": "Filtração",
+        "description": "Controle de filtrações e elementos filtrantes em estoque."
       }
     }
   },
@@ -790,14 +805,19 @@
     "modules": {
       "switch": "Trocar módulo",
       "industrializacao": "Industrialização",
-      "transbordo": "Transbordo",
+      "transbordo": "Convencional",
+      "filtracao": "Filtração",
       "painel": "Painel"
     },
     "home": {
       "title": "Painel",
       "subtitle": "Acesse os módulos do ChemCtrl",
       "preparedForData": "Área preparada para dados consolidados",
-      "openModule": "Acessar módulo"
+      "openModule": "Acessar módulo",
+      "filtracaoPendentes": "+{{count}} tanque",
+      "filtracaoPendentes_plural": "+{{count}} tanques",
+      "filtracaoPendentesHint": "{{count}} tanque pendente de análise SAE",
+      "filtracaoPendentesHint_plural": "{{count}} tanques pendentes de análise SAE"
     },
     "configuracao": {
       "title": "Configuração",

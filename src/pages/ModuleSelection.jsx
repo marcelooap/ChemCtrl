@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Factory, ArrowRightLeft, ArrowRight, LogOut, LayoutGrid } from 'lucide-react';
+import { Factory, ArrowRightLeft, Filter, ArrowRight, LogOut, LayoutGrid } from 'lucide-react';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
 import { getAccessibleModules } from '@/lib/modules/access';
 import { MODULE_IDS } from '@/lib/modules/catalog';
@@ -17,8 +17,10 @@ import { Button } from '@shared/components/ui/button';
 const ICONS = {
   Factory,
   ArrowRightLeft,
+  Filter,
   [MODULE_IDS.INDUSTRIALIZACAO]: Factory,
   [MODULE_IDS.TRANSBORDO]: ArrowRightLeft,
+  [MODULE_IDS.FILTRACAO]: Filter,
 };
 
 function resolveIcon(mod) {

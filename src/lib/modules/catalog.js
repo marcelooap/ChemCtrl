@@ -6,6 +6,7 @@
 export const MODULE_IDS = Object.freeze({
   INDUSTRIALIZACAO: 'industrializacao',
   TRANSBORDO: 'transbordo',
+  FILTRACAO: 'filtracao',
 });
 
 /** @typedef {{ id: string, route: string, routePrefixes: string[], accent: string, icon: string, titleKey: string, descriptionKey: string }} AppModule */
@@ -30,6 +31,15 @@ export const APP_MODULES = [
     titleKey: 'moduleSelection.modules.transbordo.title',
     descriptionKey: 'moduleSelection.modules.transbordo.description',
   },
+  {
+    id: MODULE_IDS.FILTRACAO,
+    route: '/filtracao',
+    routePrefixes: ['/filtracao'],
+    accent: '#EA580C',
+    icon: 'Filter',
+    titleKey: 'moduleSelection.modules.filtracao.title',
+    descriptionKey: 'moduleSelection.modules.filtracao.description',
+  },
 ];
 
 export function getModuleById(moduleId) {
@@ -40,8 +50,9 @@ export function getModuleById(moduleId) {
 export function getModuleHeaderLabel(pathname) {
   const mod = getModuleByRoute(pathname);
   if (!mod) return null;
-  if (mod.id === MODULE_IDS.TRANSBORDO) return 'Armazenagem';
+  if (mod.id === MODULE_IDS.TRANSBORDO) return 'Convencional';
   if (mod.id === MODULE_IDS.INDUSTRIALIZACAO) return 'Industrialização';
+  if (mod.id === MODULE_IDS.FILTRACAO) return 'Filtração';
   return null;
 }
 
@@ -61,6 +72,7 @@ export function getModuleByRoute(pathname) {
   // Rotas raiz do ChemCtrl (industrialização) — exclui shells de outros módulos
   if (
     !pathname.startsWith('/chemflow')
+    && !pathname.startsWith('/filtracao')
     && !pathname.startsWith('/painel')
     && !pathname.startsWith('/selecionar-modulo')
     && !pathname.startsWith('/login')

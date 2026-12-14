@@ -15,8 +15,8 @@ import {
   AlertDialogTitle,
 } from "@shared/components/ui/alert-dialog";
 import SearchableSelect from "@transbordo/components/cadastro/SearchableSelect";
-import FiltracaoEditModal from "@transbordo/components/filtracao/FiltracaoEditModal";
-import FiltracaoViewDialog from "@transbordo/components/filtracao/FiltracaoViewDialog";
+import FiltracaoEditModal from "@filtracao/components/filtracao/FiltracaoEditModal";
+import FiltracaoViewDialog from "@filtracao/components/filtracao/FiltracaoViewDialog";
 import PrintContainerLabelDialog from "@industrializacao/components/vasilhames/PrintContainerLabelDialog";
 import { formatVolume } from "@transbordo/lib/format";
 import {

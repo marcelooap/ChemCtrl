@@ -290,14 +290,15 @@
     "lockedTooltip": "No access for your role",
     "moduleName": "ChemCtrl",
     "appSubtitle": "Production Control",
-    "chemflowSubtitle": "Transshipment",
+    "chemflowSubtitle": "Conventional",
+    "filtracaoSubtitle": "Filtration",
     "footer": {
       "expand": "Expand sidebar",
       "collapse": "Collapse sidebar",
       "logout": "Log out",
       "backToModules": "Back",
       "backToChemCtrl": "Back",
-      "openChemFlow": "Transshipment"
+      "openChemFlow": "Conventional"
     }
   },
   "userPermissions": {
@@ -328,6 +329,12 @@
       "title": "Unsaved changes",
       "message": "There are pending changes. Discard them?",
       "confirm": "Discard"
+    }
+  },
+  "filtracao": {
+    "nav": {
+      "filtracao": "Filtration",
+      "insumos": "Supplies"
     }
   },
   "transbordo": {
@@ -524,7 +531,8 @@
       "subtitle": "Choose which application modules this profile can open",
       "hints": {
         "industrializacao": "Production, inventory, recipes, and quality",
-        "transbordo": "Bulk receiving, filtration, and transfer"
+        "transbordo": "Bulk receiving and transfer",
+        "filtracao": "Filtration control and filter elements inventory"
       }
     },
     "columns": {
@@ -572,12 +580,14 @@
       "clients": "Clients",
       "administration": "Administration",
       "painel": "Dashboard",
-      "transbordo": "Transshipment"
+      "transbordo": "Conventional",
+      "filtracao": "Filtration"
     },
     "appModules": {
       "painel": "Hub",
       "industrializacao": "Manufacturing",
-      "transbordo": "Transshipment"
+      "transbordo": "Conventional",
+      "filtracao": "Filtration"
     },
     "resources": {
       "home": "Home",
@@ -633,6 +643,7 @@
       "indValidacao": "Validation",
       "tbVasilhames": "Containers",
       "tbFiltracao": "Filtration",
+      "tbInsumos": "Supplies",
       "tbEstoque": "Stock",
       "tbEstoqueEnvio": "Shipping Stock",
       "tbTankagem": "Tank Storage"
@@ -705,8 +716,12 @@
         "description": "Turn raw materials into finished products with recipe, production, filling, and inventory control."
       },
       "transbordo": {
-        "title": "Transshipment",
+        "title": "Conventional",
         "description": "Control all bulk product movement, from receiving to transfers between tanks and destinations."
+      },
+      "filtracao": {
+        "title": "Filtration",
+        "description": "Filtration control and filter elements inventory."
       }
     }
   },
@@ -787,14 +802,19 @@
     "modules": {
       "switch": "Switch module",
       "industrializacao": "Industrialization",
-      "transbordo": "Transshipment",
+      "transbordo": "Conventional",
+      "filtracao": "Filtration",
       "painel": "Panel"
     },
     "home": {
       "title": "Panel",
       "subtitle": "Access ChemCtrl modules",
       "preparedForData": "Area prepared for consolidated data",
-      "openModule": "Open module"
+      "openModule": "Open module",
+      "filtracaoPendentes": "+{{count}} tank",
+      "filtracaoPendentes_plural": "+{{count}} tanks",
+      "filtracaoPendentesHint": "{{count}} tank pending SAE analysis",
+      "filtracaoPendentesHint_plural": "{{count}} tanks pending SAE analysis"
     },
     "configuracao": {
       "title": "Settings",

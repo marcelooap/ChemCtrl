@@ -18,6 +18,19 @@ function normalizeModules(raw) {
 }
 
 /**
+ * Após o split Filtração ← Convencional, quem já tinha Convencional
+ * continua enxergando Filtração enquanto o RPC `_resolve_user_authz`
+ * (branch usuario_permissoes) ainda não reconhece `module.filtracao`.
+ */
+function withFiltracaoCompat(modules) {
+  const list = Array.isArray(modules) ? [...modules] : [];
+  if (list.includes(MODULE_IDS.TRANSBORDO) && !list.includes(MODULE_IDS.FILTRACAO)) {
+    list.push(MODULE_IDS.FILTRACAO);
+  }
+  return list;
+}
+
+/**
  * Módulos permitidos do usuário (do perfil).
  * Fallback pré-migration: admin → ambos; externo → []; demais → industrializacao.
  */
@@ -27,12 +40,12 @@ export function getUserModules(user) {
 
   const fromSession = normalizeModules(user.modules);
   if (fromSession !== null) {
-    return fromSession;
+    return withFiltracaoCompat(fromSession);
   }
 
   // Compatibilidade até aplicar migration_perfil_modulos.sql
   if (isAdminUser(user)) {
-    return [MODULE_IDS.INDUSTRIALIZACAO, MODULE_IDS.TRANSBORDO];
+    return [MODULE_IDS.INDUSTRIALIZACAO, MODULE_IDS.TRANSBORDO, MODULE_IDS.FILTRACAO];
   }
   return [MODULE_IDS.INDUSTRIALIZACAO];
 }
@@ -80,6 +93,9 @@ export function resolveModuleEntryRoute(user, moduleId) {
   }
   if (moduleId === MODULE_IDS.TRANSBORDO) {
     return getDefaultRoute(user, APP_MODULE_IDS.TRANSBORDO);
+  }
+  if (moduleId === MODULE_IDS.FILTRACAO) {
+    return getDefaultRoute(user, APP_MODULE_IDS.FILTRACAO);
   }
   const mod = getModuleById(moduleId);
   return mod?.route || PAINEL_HOME_ROUTE;

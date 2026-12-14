@@ -4,6 +4,7 @@
       "@/*": ["./src/*"],
       "@industrializacao/*": ["./src/modules/industrializacao/*"],
       "@transbordo/*": ["./src/modules/transbordo/*"],
+      "@filtracao/*": ["./src/modules/filtracao/*"],
       "@painel/*": ["./src/modules/painel/*"],
       "@shared/*": ["./src/shared/*"]
     },

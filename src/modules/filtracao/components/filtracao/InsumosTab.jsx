@@ -13,8 +13,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@shared/components/ui/alert-dialog";
-import EntradaElementosModal from "@transbordo/components/filtracao/EntradaElementosModal";
-import ElementoEditModal from "@transbordo/components/filtracao/ElementoEditModal";
+import EntradaElementosModal from "@filtracao/components/filtracao/EntradaElementosModal";
+import ElementoEditModal from "@filtracao/components/filtracao/ElementoEditModal";
 import { formatVolume } from "@transbordo/lib/format";
 import {
   generateProximosCodigosFiltro,

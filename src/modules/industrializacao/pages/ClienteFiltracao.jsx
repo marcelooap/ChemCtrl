@@ -1,5 +1,5 @@
 import { useOutletContext } from 'react-router-dom';
-import Filtracao from '@transbordo/pages/Filtracao';
+import Filtracao from '@filtracao/pages/Filtracao';
 import { getUserClient } from '@industrializacao/lib/permissions';
 
 export default function ClienteFiltracao() {

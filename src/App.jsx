@@ -27,6 +27,7 @@ import PlatformLayout from '@/layouts/PlatformLayout';
 // Módulos (lazy) — industrialização também lazy (Onda 3 / bundle)
 const ChemCtrlRoutes = lazy(() => import('@industrializacao/routes'));
 const ChemFlowRoutes = lazy(() => import('@transbordo/routes'));
+const FiltracaoRoutes = lazy(() => import('@filtracao/routes'));
 const PainelRoutes = lazy(() => import('@painel/routes'));
 const ConsultaPublica = lazy(() => import('@industrializacao/pages/ConsultaPublica'));
 const ConsultaPublicaProduto = lazy(() => import('@transbordo/pages/ConsultaPublicaProduto'));
@@ -129,14 +130,31 @@ const AuthenticatedApp = () => {
         <Route path="/apps" element={<Navigate to="/painel/home" replace />} />
         <Route path="/chemblend/*" element={<LegacyChemblendPrefixRedirect />} />
 
-        {/* Transbordo — acesso por módulo do perfil */}
+        {/* Bookmark legado: Filtração saiu do Convencional */}
+        <Route path="/chemflow/filtracao" element={<Navigate to="/filtracao" replace />} />
+
+        {/* Convencional (legado: Transbordo) — acesso por módulo do perfil */}
         <Route element={<ModuleAccessRoute moduleId={MODULE_IDS.TRANSBORDO} />}>
           <Route
             path="/chemflow/*"
             element={
-              <ModuleErrorBoundary title="Não foi possível abrir o Transbordo" homeTo="/painel/home">
+              <ModuleErrorBoundary title="Não foi possível abrir o Convencional" homeTo="/painel/home">
                 <Suspense fallback={<ModuleLoadingFallback />}>
                   <ChemFlowRoutes />
+                </Suspense>
+              </ModuleErrorBoundary>
+            }
+          />
+        </Route>
+
+        {/* Filtração — acesso por módulo do perfil */}
+        <Route element={<ModuleAccessRoute moduleId={MODULE_IDS.FILTRACAO} />}>
+          <Route
+            path="/filtracao/*"
+            element={
+              <ModuleErrorBoundary title="Não foi possível abrir a Filtração" homeTo="/painel/home">
+                <Suspense fallback={<ModuleLoadingFallback />}>
+                  <FiltracaoRoutes />
                 </Suspense>
               </ModuleErrorBoundary>
             }

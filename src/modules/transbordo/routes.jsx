@@ -16,8 +16,6 @@ const SaidaForm = lazy(() => import('@transbordo/pages/SaidaForm'));
 const SaidaView = lazy(() => import('@transbordo/pages/SaidaView'));
 const Estoque = lazy(() => import('@transbordo/pages/Estoque'));
 const EstoqueEnvio = lazy(() => import('@transbordo/pages/EstoqueEnvio'));
-const Filtracao = lazy(() => import('@transbordo/pages/Filtracao'));
-
 /**
  * Rotas internas do ChemFlow, montadas em `/chemflow/*`.
  * Paths relativos (sem `/` inicial) e `index` para a Home — padrão correto
@@ -27,6 +25,8 @@ const Filtracao = lazy(() => import('@transbordo/pages/Filtracao'));
 export default function ChemFlowRoutes() {
   return (
     <Routes>
+      {/* Bookmark legado — fora do MainLayout (sem checagem de rota antiga) */}
+      <Route path="filtracao" element={<Navigate to="/filtracao" replace />} />
       <Route element={<MainLayout />}>
           <Route path="acesso-negado" element={<AcessoNegado />} />
           <Route index element={<Home />} />
@@ -40,7 +40,6 @@ export default function ChemFlowRoutes() {
           <Route path="transbordo" element={<Transbordo />} />
           <Route path="validacao" element={<Validacao />} />
           <Route path="vasilhames" element={<Vasilhames />} />
-          <Route path="filtracao" element={<Filtracao />} />
           <Route path="estoque" element={<Estoque />} />
           <Route path="estoque-envio" element={<EstoqueEnvio />} />
           <Route path="tankagem" element={<Tankagem />} />

@@ -31,12 +31,14 @@ export const APP_MODULE_IDS = Object.freeze({
   PAINEL: 'painel',
   INDUSTRIALIZACAO: 'industrializacao',
   TRANSBORDO: 'transbordo',
+  FILTRACAO: 'filtracao',
 });
 
 export const MODULE_ACCESS_KEYS = Object.freeze({
   painel: 'module.painel',
   industrializacao: 'module.industrializacao',
   transbordo: 'module.transbordo',
+  filtracao: 'module.filtracao',
 });
 
 /**
@@ -929,24 +931,11 @@ export const permissionModules = [
         ],
       },
       {
-        id: 'tb_filtracao',
-        labelKey: 'rbac.resources.tbFiltracao',
-        icon: 'Filter',
-        route: '/chemflow/filtracao',
-        nav: { showInSidebar: true, order: 8 },
-        actions: [
-          { key: 'view', labelKey: 'rbac.actions.view' },
-          { key: 'create', labelKey: 'rbac.actions.create' },
-          { key: 'edit', labelKey: 'rbac.actions.edit' },
-          { key: 'delete', labelKey: 'rbac.actions.delete' },
-        ],
-      },
-      {
         id: 'tb_estoque',
         labelKey: 'rbac.resources.tbEstoque',
         icon: 'Boxes',
         route: '/chemflow/estoque',
-        nav: { showInSidebar: true, order: 9 },
+        nav: { showInSidebar: true, order: 8 },
         actions: [
           { key: 'view', labelKey: 'rbac.actions.view' },
           { key: 'create', labelKey: 'rbac.actions.create' },
@@ -959,7 +948,7 @@ export const permissionModules = [
         labelKey: 'rbac.resources.tbEstoqueEnvio',
         icon: 'PackageSearch',
         route: '/chemflow/estoque-envio',
-        nav: { showInSidebar: true, order: 10 },
+        nav: { showInSidebar: true, order: 9 },
         actions: [
           { key: 'view', labelKey: 'rbac.actions.view' },
           { key: 'export', labelKey: 'rbac.actions.exportExcel' },
@@ -970,8 +959,42 @@ export const permissionModules = [
         labelKey: 'rbac.resources.tbTankagem',
         icon: 'Cylinder',
         route: '/chemflow/tankagem',
-        nav: { showInSidebar: true, order: 11 },
+        nav: { showInSidebar: true, order: 10 },
         actions: [{ key: 'view', labelKey: 'rbac.actions.view' }],
+      },
+    ],
+  },
+  {
+    id: 'filtracao',
+    labelKey: 'rbac.modules.filtracao',
+    appModuleId: APP_MODULE_IDS.FILTRACAO,
+    order: 90,
+    resources: [
+      {
+        id: 'tb_filtracao',
+        labelKey: 'rbac.resources.tbFiltracao',
+        icon: 'Filter',
+        route: '/filtracao',
+        nav: { showInSidebar: true, order: 1 },
+        actions: [
+          { key: 'view', labelKey: 'rbac.actions.view' },
+          { key: 'create', labelKey: 'rbac.actions.create' },
+          { key: 'edit', labelKey: 'rbac.actions.edit' },
+          { key: 'delete', labelKey: 'rbac.actions.delete' },
+        ],
+      },
+      {
+        id: 'tb_insumos',
+        labelKey: 'rbac.resources.tbInsumos',
+        icon: 'Package',
+        route: '/filtracao/insumos',
+        nav: { showInSidebar: true, order: 2 },
+        actions: [
+          { key: 'view', labelKey: 'rbac.actions.view' },
+          { key: 'create', labelKey: 'rbac.actions.create' },
+          { key: 'edit', labelKey: 'rbac.actions.edit' },
+          { key: 'delete', labelKey: 'rbac.actions.delete' },
+        ],
       },
     ],
   },
@@ -1066,6 +1089,12 @@ export function getPermissionTree() {
       moduleAccessKey: MODULE_ACCESS_KEYS.transbordo,
       required: false,
     },
+    {
+      id: APP_MODULE_IDS.FILTRACAO,
+      labelKey: 'rbac.appModules.filtracao',
+      moduleAccessKey: MODULE_ACCESS_KEYS.filtracao,
+      required: false,
+    },
   ];
 
   return appOrder.map((app) => ({
@@ -1137,6 +1166,13 @@ export function getPermissionHierarchy() {
       moduleAccessKey: MODULE_ACCESS_KEYS.transbordo,
       required: false,
       icon: 'Truck',
+    },
+    {
+      id: APP_MODULE_IDS.FILTRACAO,
+      labelKey: 'rbac.appModules.filtracao',
+      moduleAccessKey: MODULE_ACCESS_KEYS.filtracao,
+      required: false,
+      icon: 'Filter',
     },
   ];
 
@@ -1326,7 +1362,8 @@ function mapResourceToSidebarLabel(resourceId) {
     tb_transbordo: 'transbordo.nav.transbordo',
     tb_validacao: 'transbordo.nav.validacao',
     tb_vasilhames: 'transbordo.nav.vasilhames',
-    tb_filtracao: 'transbordo.nav.filtracao',
+    tb_filtracao: 'filtracao.nav.filtracao',
+    tb_insumos: 'filtracao.nav.insumos',
     tb_estoque: 'transbordo.nav.estoque',
     tb_estoque_envio: 'transbordo.nav.estoqueEnvio',
     tb_tankagem: 'transbordo.nav.tankagem',
@@ -1425,6 +1462,7 @@ export function getDefaultRouteFromPermissions(
   }
 
   if (moduleId === APP_MODULE_IDS.TRANSBORDO) return '/chemflow';
+  if (moduleId === APP_MODULE_IDS.FILTRACAO) return '/filtracao';
   if (moduleId === APP_MODULE_IDS.PAINEL) return '/painel/home';
   return '/';
 }

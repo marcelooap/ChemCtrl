@@ -26,11 +26,14 @@ export function resolvePermissions(user) {
   const base = Array.isArray(user.permissions) && user.permissions.length > 0
     ? user.permissions
     : getLegacyPermissionsForUser(user);
-  return augmentTransbordoPermissions(
-    augmentConfiguracaoPermissions(
-      augmentProgrammingPermissions(
-        augmentLogisticaPermissions(augmentQualityAnalysesPermissions(base))
-      )
+  return augmentFiltracaoPermissions(
+    augmentTransbordoPermissions(
+      augmentConfiguracaoPermissions(
+        augmentProgrammingPermissions(
+          augmentLogisticaPermissions(augmentQualityAnalysesPermissions(base))
+        )
+      ),
+      user
     ),
     user
   );
@@ -68,6 +71,43 @@ export function augmentTransbordoPermissions(permissions, user) {
   for (const key of keysToGrant) {
     set.add(key);
   }
+  return Array.from(set);
+}
+
+/**
+ * Bridge: usuários com acesso ao módulo Filtração (`module.filtracao` ou
+ * `user.modules` contendo `filtracao`) mas sem chave granular `tb_filtracao.*`
+ * recebem as permissões do catálogo da Filtração.
+ */
+export function augmentFiltracaoPermissions(permissions, user) {
+  const set = new Set(permissions || []);
+  const filtracaoKeys = getKeysForAppModule(APP_MODULE_IDS.FILTRACAO);
+  const filtracaoScreenKeys = filtracaoKeys.filter((k) => k !== MODULE_ACCESS_KEYS.filtracao);
+
+  const userModules = Array.isArray(user?.modules) ? user.modules : [];
+  // Compat: sessão/RPC antigo pode listar só `transbordo` após o split do módulo.
+  const hasFiltracaoModule =
+    set.has(MODULE_ACCESS_KEYS.filtracao) ||
+    userModules.includes(APP_MODULE_IDS.FILTRACAO) ||
+    userModules.includes(APP_MODULE_IDS.TRANSBORDO) ||
+    (user && user.tipo !== 'externo' && user.modules == null && isAdminUser(user));
+
+  if (!filtracaoScreenKeys.some((k) => set.has(k)) && hasFiltracaoModule) {
+    const keysToGrant =
+      normalizeNivel(user) === 'visualizacao'
+        ? [MODULE_ACCESS_KEYS.filtracao, ...getScreenViewKeys(APP_MODULE_IDS.FILTRACAO)]
+        : filtracaoKeys;
+
+    for (const key of keysToGrant) {
+      set.add(key);
+    }
+  }
+
+  // Insumos herda as mesmas ações de Filtração (tela movida para a sidebar).
+  for (const action of ['view', 'create', 'edit', 'delete']) {
+    if (set.has(`tb_filtracao.${action}`)) set.add(`tb_insumos.${action}`);
+  }
+
   return Array.from(set);
 }
 
