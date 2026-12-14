@@ -351,6 +351,8 @@ export function buildTransbordoRelatorioViewModel(transbordo) {
       produto_nome: asText(transbordo.produto_nome),
       produto_codigo: asText(transbordo.produto_codigo),
       cliente_nome: asText(transbordo.cliente_nome),
+      hr_inicia: asText(transbordo.hr_inicia) || null,
+      hr_final: asText(transbordo.hr_final) || null,
       origens: parseArr(transbordo.origens),
       destinos: parseArr(transbordo.destinos),
       operadores: parseArr(transbordo.operadores),

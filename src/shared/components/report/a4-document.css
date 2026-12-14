@@ -81,6 +81,28 @@
   color: #828c9b;
 }
 
+.a4-horarios-operacao {
+  color: #1c355b;
+  font-size: 8.5pt;
+  line-height: 1.35;
+}
+
+.a4-horarios-operacao__label {
+  font-weight: 600;
+  color: #475569;
+}
+
+.a4-horarios-operacao__value {
+  font-size: 10.5pt;
+  font-weight: 700;
+  color: #1c355b;
+}
+
+.a4-horarios-operacao__sep {
+  color: #94a3b8;
+  font-weight: 500;
+}
+
 .a4-header__subtitle-aside {
   margin: 0;
   white-space: nowrap;

@@ -59,6 +59,7 @@ import {
   isQuitacaoRelatorioDestino,
   loadQuitacaoRelatorioValidacao,
 } from "@painel/lib/ordemTransbordoRelatorioFromQuitacao";
+import { computeOperationDuration } from "@shared/lib/operationHours";
 
 const LOGO_SRC = "/icons/chemctrl-logo.svg";
 
@@ -785,7 +786,6 @@ export default function OrdemTransbordoRelatorio() {
   const [produtoFiltrado, setProdutoFiltrado] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [emissao] = useState(() => new Date());
 
   useEffect(() => {
     let active = true;
@@ -1238,6 +1238,17 @@ export default function OrdemTransbordoRelatorio() {
   const qtdOperacoes = countOperacoesDestino(destinos);
   const qtdOperacoesLabel = String(qtdOperacoes).padStart(2, "0");
 
+  const hrInicia = String(
+    transbordo?.hr_inicia || validacao?.hr_inicia || ""
+  )
+    .trim()
+    .slice(0, 5);
+  const hrFinal = String(transbordo?.hr_final || validacao?.hr_final || "")
+    .trim()
+    .slice(0, 5);
+  const tempoOperacao =
+    computeOperationDuration(hrInicia, hrFinal).label || DASH;
+
   const operacaoLabel = t(
     OPERACAO_LABEL_KEY[operacao] || OPERACAO_LABEL_KEY[OPERACAO.CONVENCIONAL]
   );
@@ -1273,14 +1284,30 @@ export default function OrdemTransbordoRelatorio() {
           organization={t("painel.operacional.ordemTransbordo.relatorio.organization")}
           title={reportTitle}
           subtitle={
-            <>
-              {t("painel.operacional.ordemTransbordo.relatorio.subtitle", {
-                data: fmtDateTime(emissao),
-              })}
-              <span aria-hidden="true">{" · "}</span>
-              {t("painel.operacional.ordemTransbordo.relatorio.otNumber")}
-              <span className="a4-ot-blank" aria-hidden="true" />
-            </>
+            <span className="a4-horarios-operacao">
+              <span className="a4-horarios-operacao__label">
+                {t("painel.operacional.ordemTransbordo.relatorio.startTime")}:
+              </span>{" "}
+              <span className="a4-horarios-operacao__value">
+                {hrInicia || DASH}
+              </span>
+              <span className="a4-horarios-operacao__sep" aria-hidden="true">
+                {" · "}
+              </span>
+              <span className="a4-horarios-operacao__label">
+                {t("painel.operacional.ordemTransbordo.relatorio.endTime")}:
+              </span>{" "}
+              <span className="a4-horarios-operacao__value">
+                {hrFinal || DASH}
+              </span>
+              <span className="a4-horarios-operacao__sep" aria-hidden="true">
+                {" · "}
+              </span>
+              <span className="a4-horarios-operacao__label">
+                {t("painel.operacional.ordemTransbordo.relatorio.operationTime")}:
+              </span>{" "}
+              <span className="a4-horarios-operacao__value">{tempoOperacao}</span>
+            </span>
           }
           subtitleAside={
             <span className="a4-operacoes-destaque">
