@@ -129,7 +129,7 @@ export function VolumeKpiCard({
           </div>
 
           {/* Weekly level bar chart */}
-          <div className="flex items-end justify-between gap-1.5 pt-1" role="img" aria-label="Volume produzido por dia da semana">
+          <div className="flex items-end justify-start gap-1 pt-1" role="img" aria-label="Volume produzido por dia da semana">
             {(weekVolumeByDay || []).map((day) => {
               const ratio = hidden ? 0 : (day.volume || 0) / maxDayVolume;
               const heightPct = day.volume > 0 && !hidden ? Math.max(12, Math.round(ratio * 100)) : 0;
@@ -138,7 +138,7 @@ export function VolumeKpiCard({
               return (
                 <div
                   key={day.label}
-                  className="group relative flex flex-col items-center gap-1.5 flex-1 min-w-0 cursor-default"
+                  className="group relative flex flex-col items-center gap-1.5 w-7 shrink-0 cursor-default"
                 >
                   {!hidden && (
                     <div
@@ -149,7 +149,7 @@ export function VolumeKpiCard({
                       <span className="font-semibold text-cyan-600 dark:text-cyan-400">{formattedVol}</span>
                     </div>
                   )}
-                  <div className="w-full max-w-[18px] h-14 rounded-t-sm bg-muted/80 dark:bg-slate-800/80 flex items-end overflow-hidden transition-colors group-hover:bg-muted dark:group-hover:bg-slate-700/80">
+                  <div className="w-[18px] h-14 rounded-t-sm bg-muted/80 dark:bg-slate-800/80 flex items-end overflow-hidden transition-colors group-hover:bg-muted dark:group-hover:bg-slate-700/80">
                     <div
                       className="w-full rounded-t-sm bg-cyan-500 dark:bg-cyan-400 transition-all duration-500 ease-out group-hover:brightness-110"
                       style={{ height: `${heightPct}%` }}
