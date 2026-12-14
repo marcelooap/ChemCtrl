@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
 import { entities } from '@transbordo/services/entities';
 import { Search, Eye, Pencil, Trash2, Scale, Lock, Unlock } from "lucide-react";
 import { Input } from "@shared/components/ui/input";
@@ -130,9 +131,20 @@ function SaldoBadge({ children, tone }) {
   );
 }
 
+function statusFilterFromSearchParams(searchParams) {
+  const raw = String(searchParams.get("status_wms") || "")
+    .trim()
+    .toLowerCase();
+  if (raw === "nok") return "NOK";
+  if (raw === "ok") return "OK";
+  if (raw === "all" || raw === "todos") return "Todos";
+  return "";
+}
+
 export default function Estoque() {
   const { user } = useAuth();
   const { toast } = useToast();
+  const [searchParams] = useSearchParams();
   const isAdmin = isAdminUser(user);
   const [estoque, setEstoque] = useState([]);
   const [clientes, setClientes] = useState([]);
@@ -143,7 +155,9 @@ export default function Estoque() {
   const [ajustesManuais, setAjustesManuais] = useState([]);
   const [bloqueiosAtivos, setBloqueiosAtivos] = useState(() => peekBloqueiosAtivos() || []);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState(() =>
+    statusFilterFromSearchParams(searchParams)
+  );
   const [clienteFilter, setClienteFilter] = useState("");
   const [saldoFilter, setSaldoFilter] = useState("");
   const [editOpen, setEditOpen] = useState(false);
@@ -306,6 +320,11 @@ export default function Estoque() {
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    const next = statusFilterFromSearchParams(searchParams);
+    if (next) setStatusFilter(next);
+  }, [searchParams]);
 
   /** Código da entrada (E001…), para rastrear a origem. */
   const entradaIdMap = useMemo(() => buildEntradaCodigoById(entradas), [entradas]);

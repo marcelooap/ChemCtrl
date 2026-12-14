@@ -33,9 +33,12 @@ const cache = {
  * @property {Array} vasilhames
  */
 
-/** Colunas mínimas da Home — evita baixar origens/destinos (JSON pesado). */
+/**
+ * Colunas da Home. Inclui origens/destinos só para o resumo De→Para
+ * do card "Transbordo do dia" (tipos, sem expandir UI).
+ */
 const HOME_TRANSBORDOS_SELECT =
-  'id,created_at,origem_modulo,codigo_transbordo,data,produto_nome,cliente_nome,volume_total,operadores';
+  'id,created_at,origem_modulo,codigo_transbordo,data,produto_nome,cliente_nome,volume_total,operadores,origens,destinos';
 
 async function fetchWorkspace() {
   // As 4 listas em paralelo: o estoque é hidratado com os vasilhames em memória
