@@ -54,5 +54,5 @@ export const LIST_PROJECTIONS = {
   // Colunas reais de t_agendamentos_carregamento (saida_id singular; destino vem de t_saidas).
   // checklist_respostas (JSONB pesado) é carregado sob demanda ao abrir os detalhes.
   t_agendamentos_carregamento:
-    'id,created_at,updated_at,data,horario,hora_carregamento,data_carregamento,status,saida_id,saida_codigo,cliente_nome,placa,motorista,transportadora,grupo_conclusao_id,operador_conclusao_nome,usuario_nome,justificativa_atraso_responsavel,justificativa_atraso_motivo',
+    'id,created_at,updated_at,data,horario,hora_carregamento,data_carregamento,status,saida_id,saida_codigo,cliente_id,cliente_nome,placa,motorista,transportadora,grupo_conclusao_id,operador_conclusao_nome,usuario_nome,justificativa_atraso_responsavel,justificativa_atraso_motivo',
 };

@@ -333,8 +333,20 @@
   },
   "filtracao": {
     "nav": {
+      "home": "Home",
       "filtracao": "Filtração",
       "insumos": "Insumos"
+    },
+    "home": {
+      "title": "Home",
+      "subtitle": "Resumo operacional de filtração — {{date}}",
+      "volumeMonth": "Volume filtrado no mês",
+      "volumeWeek": "Volume semanal realizado",
+      "saeAverage": "Média SAE e partículas",
+      "pendingVolume": "{{volume}} pendentes ({{count}} tanque)",
+      "pendingVolume_plural": "{{volume}} pendentes ({{count}} tanques)",
+      "weekPeriod": "Período: {{start}} – {{end}} (segunda a sábado)",
+      "weekOperations": "Operações realizadas na semana"
     }
   },
   "transbordo": {
@@ -644,6 +656,7 @@
       "tbValidacao": "Validação",
       "indValidacao": "Validação",
       "tbVasilhames": "Vasilhames",
+      "tbFiltracaoHome": "Home Filtração",
       "tbFiltracao": "Filtração",
       "tbInsumos": "Insumos",
       "tbEstoque": "Estoque",
@@ -1171,6 +1184,19 @@
         "comingSoon": "Visualização em desenvolvimento",
         "emptyYear": "Nenhum carregamento concluído neste ano.",
         "emptyLate": "Nenhum atraso no período selecionado.",
+        "filters": {
+          "cliente": "Cliente",
+          "clienteAll": "Todos os clientes",
+          "clientePlaceholder": "Pesquisar cliente…"
+        },
+        "report": {
+          "generate": "Gerar relatório PDF",
+          "generating": "Gerando PDF…",
+          "successTitle": "Relatório gerado",
+          "successDescription": "O PDF de desempenho logístico foi baixado.",
+          "errorTitle": "Falha ao gerar relatório",
+          "errorDescription": "Não foi possível gerar o PDF. Tente novamente."
+        },
         "kpis": {
           "total": "Total de carregamentos",
           "totalHint": "Operações concluídas no período",
@@ -4125,6 +4151,7 @@
     "messages": {
       "productRequired": "Informe o nome do produto",
       "noItemsExport": "Nenhuma receita para exportar",
+      "mpCodeNameRequired": "Informe ao menos uma matéria-prima com código e nome",
       "duplicateMpCode": "Código de MP duplicado: {{code}}",
       "duplicateMpDesc": "Não é permitido cadastrar matérias primas com o mesmo código.",
       "mpOrganRequired": "Selecione o órgão regulamentador da MP controlada {{mp}}",

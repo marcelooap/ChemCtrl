@@ -6,8 +6,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   collectContextosProdutoTanka,
+  isClienteReda,
+  mapIndContainersAsFracionadoVasilhames,
+  mergeVasilhamesComIndFracionados,
   matchesProdutoOperacionalTanka,
   normCodigoProduto,
+  resolveProdutoFracionadoDestino,
 } from "./produtoMatch.js";
 
 describe("normCodigoProduto", () => {
@@ -87,5 +91,140 @@ describe("matchesProdutoOperacionalTanka", () => {
       }),
       false
     );
+  });
+});
+
+describe("resolveProdutoFracionadoDestino (Reda)", () => {
+  it("reconhece cliente Reda Energy", () => {
+    assert.equal(isClienteReda("REDA ENERGY"), true);
+    assert.equal(isClienteReda("Reda"), true);
+    assert.equal(isClienteReda("BAKER HUGHES"), false);
+  });
+
+  it("DOWSIL 9902 + Reda → RO SC F656", () => {
+    const ctx = resolveProdutoFracionadoDestino({
+      produtoCodigo: "017490",
+      produtoNome: "DOWSIL 9902",
+      clienteNome: "REDA ENERGY",
+    });
+    assert.equal(ctx.remappedFromMp, true);
+    assert.ok(String(ctx.produtoNome).includes("F656"));
+    assert.equal(normCodigoProduto(ctx.produtoCodigo), "18068");
+  });
+
+  it("DOWSIL 9945 + Reda → RO SC F611", () => {
+    const ctx = resolveProdutoFracionadoDestino({
+      produtoCodigo: "017489",
+      produtoNome: "DOWSIL 9945",
+      clienteNome: "REDA ENERGY",
+    });
+    assert.equal(ctx.remappedFromMp, true);
+    assert.ok(String(ctx.produtoNome).includes("F611"));
+    assert.equal(normCodigoProduto(ctx.produtoCodigo), "18066");
+  });
+
+  it("não remapeia DOWSIL para outro cliente", () => {
+    const ctx = resolveProdutoFracionadoDestino({
+      produtoCodigo: "017490",
+      produtoNome: "DOWSIL 9902",
+      clienteNome: "BAKER HUGHES",
+    });
+    assert.equal(ctx.remappedFromMp, undefined);
+    assert.equal(ctx.produtoNome, "DOWSIL 9902");
+  });
+
+  it("mapeia containers Ind fracionados como vasilhames", () => {
+    const rows = mapIndContainersAsFracionadoVasilhames([
+      {
+        id: "c1",
+        status: "No Pátio",
+        is_fractional: true,
+        container_number: "T-F656",
+        barril_number: "1",
+        product: "RO SC F656 (Baixo Teor)",
+        client: "REDA ENERGY",
+        volume: 1200,
+        tare: 850,
+      },
+      {
+        id: "c2",
+        status: "No Pátio",
+        is_fractional: false,
+        container_number: "T-CHEIO",
+        product: "RO SC F656 (Baixo Teor)",
+      },
+    ]);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].placa, "T-F656");
+    assert.equal(rows[0]._fromIndustrializacao, true);
+    assert.equal(rows[0].id, null);
+  });
+
+  it("detecta fracionado por OP com complemento pendente (sem is_fractional)", () => {
+    const rows = mapIndContainersAsFracionadoVasilhames(
+      [
+        {
+          id: "c-28303",
+          status: "No Pátio",
+          is_fractional: false,
+          container_number: "28303-3",
+          barril_number: "-",
+          product: "RO SC F656 (Baixo Teor)",
+          client: "REDA ENERGY",
+          volume: 5000,
+          op_number: "OP-100",
+          production_id: "prod-1",
+        },
+      ],
+      {
+        productions: [
+          {
+            id: "prod-1",
+            op_number: "OP-100",
+            fractional_supply: true,
+            complement_status: "Pendente",
+            volume_pendente: 1010,
+            volume_apontado: 3990,
+            volume: 5000,
+          },
+        ],
+      }
+    );
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].placa, "28303-3");
+    assert.equal(rows[0].barril, "");
+    assert.equal(rows[0].volume, 3990);
+    assert.equal(rows[0].fracionado, true);
+  });
+
+  it("promove gêmeo do pátio sem fracionado quando Ind diz fracionado", () => {
+    const merged = mergeVasilhamesComIndFracionados(
+      [
+        {
+          id: "v1",
+          placa: "28303-3",
+          barril: "",
+          fracionado: false,
+          status: "No Pátio",
+          volume: 5000,
+          produto_nome: "RO SC F656 (Baixo Teor)",
+        },
+      ],
+      [
+        {
+          id: null,
+          _indContainerId: "c-28303",
+          placa: "28303-3",
+          barril: "",
+          fracionado: true,
+          volume: 3990,
+          produto_nome: "RO SC F656 (Baixo Teor)",
+        },
+      ]
+    );
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].id, "v1");
+    assert.equal(merged[0].fracionado, true);
+    assert.equal(merged[0].volume, 3990);
   });
 });

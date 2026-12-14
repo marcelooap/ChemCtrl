@@ -44,7 +44,8 @@ const ROUTE_LOADERS = {
   '/chemflow/tankagem': () => import('@transbordo/pages/Tankagem'),
 
   // Filtração
-  '/filtracao': () => import('@filtracao/pages/Filtracao'),
+  '/filtracao': () => import('@filtracao/pages/Home'),
+  '/filtracao/operacoes': () => import('@filtracao/pages/Filtracao'),
   '/filtracao/insumos': () => import('@filtracao/pages/Insumos'),
 
   // Painel (/painel)

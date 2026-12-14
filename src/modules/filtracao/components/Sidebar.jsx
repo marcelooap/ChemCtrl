@@ -1,12 +1,13 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Filter, Package } from 'lucide-react';
+import { Filter, LayoutDashboard, Package } from 'lucide-react';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
 import { canAccessRoute } from '@industrializacao/lib/permissions';
 import { APP_MODULE_IDS, getSidebarNavSpec } from '@industrializacao/lib/rbac/permissionCatalog';
 import ModuleSidebar from '@shared/components/layout/ModuleSidebar';
 
 const ICONS = {
+  LayoutDashboard,
   Filter,
   Package,
 };

@@ -198,7 +198,7 @@ export default function DashboardLogisticaView({ data, loading, error }) {
 
   useEffect(() => {
     setSaidasDrill(null);
-  }, [data?.year, data?.month]);
+  }, [data?.year, data?.month, data?.clienteId, data?.clienteNome]);
 
   const totals = data?.totals || {
     total: 0,

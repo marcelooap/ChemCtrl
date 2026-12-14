@@ -158,6 +158,8 @@ export default function ValidacaoOrdemEnvaseEditor({
   entradas = [],
   recipes = [],
   indContainers = [],
+  indProductions = [],
+  indTransfers = [],
   indStock = [],
   validacoesPendentes = [],
   externalError = "",
@@ -694,6 +696,8 @@ export default function ValidacaoOrdemEnvaseEditor({
         produtoCodigo={baseModel.produtoCodigo}
         recipes={recipes}
         indContainers={indContainers}
+        indProductions={indProductions}
+        indTransfers={indTransfers}
         indStock={indStock}
         lote={lote}
         quantidade={quantidade}

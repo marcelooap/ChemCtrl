@@ -314,25 +314,30 @@ export function closeTableCard(doc, top, bottom, width = CW) {
   doc.setLineWidth(0.2);
 }
 
-function fitWidths(widths, count) {
+function fitWidths(widths, count, contentWidth = CW) {
   const list =
     widths && widths.length === count
       ? widths.map((w) => Math.max(8, Number(w) || 0))
-      : Array.from({ length: count }, () => CW / Math.max(1, count));
+      : Array.from({ length: count }, () => contentWidth / Math.max(1, count));
   const sum = list.reduce((a, b) => a + b, 0) || 1;
-  const scaled = list.map((w) => (w / sum) * CW);
-  scaled[scaled.length - 1] += CW - scaled.reduce((a, b) => a + b, 0);
+  const scaled = list.map((w) => (w / sum) * contentWidth);
+  scaled[scaled.length - 1] += contentWidth - scaled.reduce((a, b) => a + b, 0);
   return scaled;
 }
 
 /**
  * Tabela em card com cabeçalho suave, no mesmo desenho do PDF de transbordo/checklist.
  * `rows` é matriz de textos. Não altera os valores recebidos.
+ * `contentWidth` opcional para páginas em paisagem.
  */
 export function drawSoftTable(doc, y, options = {}) {
   const headers = options.headers || [];
   const rows = options.rows || [];
-  const widths = fitWidths(options.widths, headers.length);
+  const tableW =
+    Number(options.contentWidth) > 0
+      ? Number(options.contentWidth)
+      : Math.max(40, pageWidth(doc) - 2 * M);
+  const widths = fitWidths(options.widths, headers.length, tableW);
   const aligns = options.aligns || headers.map(() => "center");
   const dataFs = options.fontSize ?? 8;
   const hdrFs = options.headerSize ?? 6.5;
@@ -341,6 +346,8 @@ export function drawSoftTable(doc, y, options = {}) {
   const emptyText = options.emptyText ?? "—";
   const darkHeader = options.headerTone === "dark";
   const stripeRow = (ri) => (darkHeader ? ri % 2 === 1 : ri % 2 === 0);
+  const onPageBreak =
+    typeof options.onPageBreak === "function" ? options.onPageBreak : null;
 
   const textX = (x, w, align) => {
     if (align === "left") return x + cellPadX;
@@ -368,14 +375,14 @@ export function drawSoftTable(doc, y, options = {}) {
       const r = Math.min(CARD_R, headerH / 2);
       setFill(doc, BLUE_DARK);
       if (segmentStart) {
-        doc.roundedRect(M, yy, CW, headerH, r, r, "F");
-        if (headerH > r) doc.rect(M, yy + headerH - r, CW, r, "F");
+        doc.roundedRect(M, yy, tableW, headerH, r, r, "F");
+        if (headerH > r) doc.rect(M, yy + headerH - r, tableW, r, "F");
       } else {
-        doc.rect(M, yy, CW, headerH, "F");
+        doc.rect(M, yy, tableW, headerH, "F");
       }
       setColor(doc, WHITE);
     } else {
-      paintHeaderBand(doc, yy, headerH);
+      paintHeaderBand(doc, yy, headerH, tableW);
       setColor(doc, MUTED);
     }
     doc.setFont("helvetica", "bold");
@@ -393,7 +400,7 @@ export function drawSoftTable(doc, y, options = {}) {
     });
     setDraw(doc, BORDER);
     doc.setLineWidth(0.2);
-    doc.line(M + 1.2, yy + headerH, M + CW - 1.2, yy + headerH);
+    doc.line(M + 1.2, yy + headerH, M + tableW - 1.2, yy + headerH);
     setColor(doc, TEXT);
     return yy + headerH;
   };
@@ -401,14 +408,14 @@ export function drawSoftTable(doc, y, options = {}) {
   let segmentTop = y;
   y = drawHeader(y, true);
 
-  const close = (bottom) => closeTableCard(doc, segmentTop, bottom);
+  const close = (bottom) => closeTableCard(doc, segmentTop, bottom, tableW);
 
   if (!rows.length) {
     const rowH = 8;
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     setColor(doc, MUTED);
-    doc.text(emptyText, M + CW / 2, y + rowH / 2, {
+    doc.text(emptyText, M + tableW / 2, y + rowH / 2, {
       align: "center",
       baseline: "middle",
     });
@@ -426,14 +433,14 @@ export function drawSoftTable(doc, y, options = {}) {
     const limit = contentLimit(doc);
     if (y + rowH > limit && y > segmentTop + headerH + 1) {
       close(y);
-      y = nextPage(doc);
+      y = onPageBreak ? onPageBreak(doc) : nextPage(doc);
       segmentTop = y;
       y = drawHeader(y, true);
     }
 
     if (stripeRow(ri)) {
       setFill(doc, BG_SOFT);
-      doc.rect(M + 0.45, y, CW - 0.9, rowH, "F");
+      doc.rect(M + 0.45, y, tableW - 0.9, rowH, "F");
     }
 
     let x = M;
@@ -456,7 +463,7 @@ export function drawSoftTable(doc, y, options = {}) {
     if (ri < rows.length - 1) {
       setDraw(doc, BORDER);
       doc.setLineWidth(0.15);
-      doc.line(M + 1.5, y, M + CW - 1.5, y);
+      doc.line(M + 1.5, y, M + tableW - 1.5, y);
     }
   });
 

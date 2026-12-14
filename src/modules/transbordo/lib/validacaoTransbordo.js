@@ -379,25 +379,85 @@ function tanqueKeyFracionado(placa, barril) {
     .toUpperCase()}`;
 }
 
-function matchesProdutoFracionado(rowProdutoId, rowProdutoNome, produtoId, produtoNome) {
+function normNomeFracionado(value) {
+  return String(value || "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
+function normCodigoFracionado(value) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  if (/[a-zA-Z]/.test(raw)) return normNomeFracionado(raw);
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return "";
+  return digits.replace(/^0+/, "") || "0";
+}
+
+function matchesProdutoFracionado(
+  rowProdutoId,
+  rowProdutoNome,
+  produtoId,
+  produtoNome,
+  {
+    produtoNomes = [],
+    produtoCodigos = [],
+    rowProdutoCodigo = "",
+  } = {}
+) {
   if (produtoId && rowProdutoId) {
     return String(rowProdutoId) === String(produtoId);
   }
-  if (
-    produtoNome &&
-    rowProdutoNome &&
-    String(rowProdutoNome).toLowerCase() === String(produtoNome).toLowerCase()
-  ) {
-    return true;
+
+  const acceptedNomes = [
+    produtoNome,
+    ...(Array.isArray(produtoNomes) ? produtoNomes : []),
+  ]
+    .map(normNomeFracionado)
+    .filter(Boolean);
+  const rowNome = normNomeFracionado(rowProdutoNome);
+  if (rowNome && acceptedNomes.includes(rowNome)) return true;
+  // Variantes de PA Reda (ex.: "RO SC F656 BAIXO TEOR" vs alias canônico).
+  if (rowNome) {
+    for (const accepted of acceptedNomes) {
+      const token = accepted.match(/\bf(?:656|611)\b/)?.[0];
+      if (token && rowNome.includes(token)) return true;
+    }
   }
+
+  const acceptedCodigos = [
+    ...(Array.isArray(produtoCodigos) ? produtoCodigos : []),
+  ]
+    .map(normCodigoFracionado)
+    .filter(Boolean);
+  const rowCod = normCodigoFracionado(rowProdutoCodigo);
+  if (rowCod && acceptedCodigos.includes(rowCod)) return true;
+
   return false;
 }
 
-function isFracionadoPatioRow(v, produtoId, produtoNome) {
+function isFracionadoPatioRow(
+  v,
+  produtoId,
+  produtoNome,
+  { produtoNomes = [], produtoCodigos = [] } = {}
+) {
   return (
     v?.fracionado === true &&
     (v?.status || "No Pátio") === "No Pátio" &&
-    matchesProdutoFracionado(v?.produto_id, v?.produto_nome, produtoId, produtoNome)
+    matchesProdutoFracionado(
+      v?.produto_id,
+      v?.produto_nome,
+      produtoId,
+      produtoNome,
+      {
+        produtoNomes,
+        produtoCodigos,
+        rowProdutoCodigo: v?.produto_codigo || v?.codigo || "",
+      }
+    )
   );
 }
 
@@ -414,6 +474,8 @@ function isFracionadoPatioRow(v, produtoId, produtoNome) {
  * @param {object[]} [params.validacoesPendentes]
  * @param {string} [params.produtoId]
  * @param {string} [params.produtoNome]
+ * @param {string[]} [params.produtoNomes] aliases adicionais (ex.: PA Reda)
+ * @param {string[]} [params.produtoCodigos] códigos aceitos (ex.: 18068 / 018066)
  * @param {string|null} [params.excludeValidacaoId]  ignora a validação em edição
  */
 export function resolveFracionadosParaEnvase({
@@ -421,12 +483,15 @@ export function resolveFracionadosParaEnvase({
   validacoesPendentes = [],
   produtoId,
   produtoNome,
+  produtoNomes = [],
+  produtoCodigos = [],
   excludeValidacaoId = null,
 } = {}) {
+  const produtoMatchOpts = { produtoNomes, produtoCodigos };
   const byKey = new Map();
 
   for (const v of vasilhames || []) {
-    if (!isFracionadoPatioRow(v, produtoId, produtoNome)) continue;
+    if (!isFracionadoPatioRow(v, produtoId, produtoNome, produtoMatchOpts)) continue;
     const key = tanqueKeyFracionado(v.placa, v.barril);
     if (key === "|") continue;
     byKey.set(key, {
@@ -453,7 +518,15 @@ export function resolveFracionadosParaEnvase({
     const payload = asPayloadObject(val.transbordo_payload) || {};
     const pId = payload.produto_id || val.produto_id;
     const pNome = payload.produto_nome || val.produto_nome;
-    if (!matchesProdutoFracionado(pId, pNome, produtoId, produtoNome)) continue;
+    const pCod = payload.produto_codigo || val.produto_codigo || "";
+    if (
+      !matchesProdutoFracionado(pId, pNome, produtoId, produtoNome, {
+        ...produtoMatchOpts,
+        rowProdutoCodigo: pCod,
+      })
+    ) {
+      continue;
+    }
 
     const destinos = Array.isArray(payload.destinos) ? payload.destinos : [];
     destinos.forEach((d, idx) => {

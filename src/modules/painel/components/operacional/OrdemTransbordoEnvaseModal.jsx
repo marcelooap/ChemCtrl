@@ -233,6 +233,9 @@ export default function OrdemTransbordoEnvaseModal({
   recipes = [],
   /** Containers Ind (vasilhame tankagem No Pátio) — volume ocupado real. */
   indContainers = [],
+  /** Produções/transfers Ind — detecção de tanque fracionado (Home). */
+  indProductions = [],
+  indTransfers = [],
   /** Estoque MP Ind com tank_storage — fallback de volume ocupado. */
   indStock = [],
   /** Observação da operação (Nova ordem) — gravada em 01_transbordos.observacoes. */
@@ -1648,8 +1651,14 @@ export default function OrdemTransbordoEnvaseModal({
                   destino={destino}
                   isotanques={filteredIsotanques}
                   vasilhames={vasilhames}
+                  indContainers={indContainers}
+                  indProductions={indProductions}
+                  indTransfers={indTransfers}
                   produtoId={produtoId}
                   produtoNome={produtoNome}
+                  produtoCodigo={produtoCodigo}
+                  clienteId={clienteId}
+                  clienteNome={clienteNome}
                   densidade={dens}
                   onChange={(data) => updateDestino(idx, data)}
                   onRemove={() => removeDestino(idx)}

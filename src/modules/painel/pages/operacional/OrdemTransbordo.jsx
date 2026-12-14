@@ -284,6 +284,8 @@ export default function OrdemTransbordo() {
   const [isotanques, setIsotanques] = useState([]);
   const [vasilhames, setVasilhames] = useState([]);
   const [containers, setContainers] = useState([]);
+  const [indProductions, setIndProductions] = useState([]);
+  const [indTransfers, setIndTransfers] = useState([]);
   const [validacoesPendentes, setValidacoesPendentes] = useState([]);
   const [pendingGranelPayload, setPendingGranelPayload] = useState(null);
 
@@ -406,6 +408,8 @@ export default function OrdemTransbordo() {
         stocks,
         valsInd,
         conts,
+        prodsInd,
+        transfersInd,
       ] = await Promise.all([
         entities.transbordos.list("-created_date"),
         listProdutos(),
@@ -418,6 +422,8 @@ export default function OrdemTransbordo() {
         base44.entities.RawMaterialStock.list("-created_date", 2000),
         listValidacoesUnificadas({ modulo: VALIDACAO_MODULO.INDUSTRIALIZACAO, onlyPending: true }).catch(() => []),
         base44.entities.Container.list("-created_date", 500).catch(() => []),
+        base44.entities.Production.list("-created_date", 500).catch(() => []),
+        base44.entities.Transfer.list("-created_date", 500).catch(() => []),
       ]);
       setTransbordos(trans || []);
       setProdutosTb(filterProdutosArmazenagem(prods || []));
@@ -426,8 +432,9 @@ export default function OrdemTransbordo() {
       setIsotanques(isos || []);
       setVasilhames(vascs || []);
       setContainers(conts || []);
-      setIndStock(stocks || []);
-      const recipesGrouped = groupRecipeRows(recipes || []);
+      setIndProductions(prodsInd || []);
+      setIndTransfers(transfersInd || []);
+      setIndStock(stocks || []);      const recipesGrouped = groupRecipeRows(recipes || []);
       setRecipes(recipesGrouped);
       setProdutosMp(
         buildMpProdutos(recipesGrouped, stocks || [], prods || [])
@@ -3145,6 +3152,8 @@ export default function OrdemTransbordo() {
         entradas={entradas}
         recipes={recipes}
         indContainers={containers}
+        indProductions={indProductions}
+        indTransfers={indTransfers}
         indStock={indStock}
         validacoesPendentes={validacoesPendentes}
         externalError={editViewError}
@@ -3166,6 +3175,8 @@ export default function OrdemTransbordo() {
         produtoCodigo={produtoCodigo}
         recipes={recipes}
         indContainers={containers}
+        indProductions={indProductions}
+        indTransfers={indTransfers}
         indStock={indStock}
         observacoes={observacao}
         lote={granel.lote}

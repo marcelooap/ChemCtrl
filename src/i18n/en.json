@@ -333,8 +333,20 @@
   },
   "filtracao": {
     "nav": {
+      "home": "Home",
       "filtracao": "Filtration",
       "insumos": "Supplies"
+    },
+    "home": {
+      "title": "Home",
+      "subtitle": "Filtration operations overview — {{date}}",
+      "volumeMonth": "Monthly filtered volume",
+      "volumeWeek": "Weekly volume completed",
+      "saeAverage": "Average SAE and particles",
+      "pendingVolume": "{{volume}} pending ({{count}} tank)",
+      "pendingVolume_plural": "{{volume}} pending ({{count}} tanks)",
+      "weekPeriod": "Period: {{start}} – {{end}} (Monday to Saturday)",
+      "weekOperations": "Operations completed this week"
     }
   },
   "transbordo": {
@@ -642,6 +654,7 @@
       "tbValidacao": "Validation",
       "indValidacao": "Validation",
       "tbVasilhames": "Containers",
+      "tbFiltracaoHome": "Filtration Home",
       "tbFiltracao": "Filtration",
       "tbInsumos": "Supplies",
       "tbEstoque": "Stock",
@@ -1166,6 +1179,19 @@
         "comingSoon": "View under development",
         "emptyYear": "No completed loadings this year.",
         "emptyLate": "No delays in the selected period.",
+        "filters": {
+          "cliente": "Customer",
+          "clienteAll": "All customers",
+          "clientePlaceholder": "Search customer…"
+        },
+        "report": {
+          "generate": "Generate PDF report",
+          "generating": "Generating PDF…",
+          "successTitle": "Report generated",
+          "successDescription": "The logistics performance PDF was downloaded.",
+          "errorTitle": "Failed to generate report",
+          "errorDescription": "Could not generate the PDF. Please try again."
+        },
         "kpis": {
           "total": "Total loadings",
           "totalHint": "Completed operations in the period",
@@ -4201,6 +4227,7 @@
     "messages": {
       "productRequired": "Enter product name",
       "noItemsExport": "No recipes to export",
+      "mpCodeNameRequired": "Enter at least one raw material with code and name",
       "duplicateMpCode": "Duplicate RM code: {{code}}",
       "duplicateMpDesc": "Raw materials with the same code are not allowed.",
       "mpOrganRequired": "Select the regulatory agency for the controlled RM {{mp}}",

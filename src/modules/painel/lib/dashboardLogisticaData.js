@@ -19,6 +19,7 @@ const SELECT_COLS = [
   'status',
   'hora_carregamento',
   'data_carregamento',
+  'cliente_id',
   'cliente_nome',
   'justificativa_atraso_responsavel',
   'justificativa_atraso_motivo',
@@ -28,9 +29,12 @@ const SELECT_COLS = [
   'placa',
   'operador_conclusao_nome',
   'usuario_nome',
+  'saida_id',
   'saida_codigo',
   'updated_at',
 ].join(', ');
+
+const SAIDA_ID_BATCH = 100;
 
 function assertConfigured(context) {
   if (!isChemFlowConfigured || !chemflowSupabase) {
@@ -112,10 +116,63 @@ export async function loadPainelLogisticaDashboard(year) {
   };
 }
 
-export function buildPainelLogisticaDashboardView(payload, { year, month, t } = {}) {
+export function buildPainelLogisticaDashboardView(
+  payload,
+  { year, month, t, clienteId = null, clienteNome = null } = {}
+) {
   return computePainelLogisticaDashboard(payload?.agendamentos || [], {
     year: Number(year ?? payload?.year),
     month,
     t,
+    clienteId,
+    clienteNome,
+  });
+}
+
+/**
+ * Busca pedido_cliente em t_saidas para enriquecer as tabelas do relatório.
+ * @param {string[]} saidaIds
+ * @returns {Promise<Map<string, string>>}
+ */
+export async function fetchPedidosClienteBySaidaIds(saidaIds = []) {
+  assertConfigured('saidas.pedido_cliente');
+  const unique = [
+    ...new Set(
+      (saidaIds || [])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    ),
+  ];
+  const map = new Map();
+  if (unique.length === 0) return map;
+
+  for (let i = 0; i < unique.length; i += SAIDA_ID_BATCH) {
+    const batch = unique.slice(i, i + SAIDA_ID_BATCH);
+    const { data, error } = await chemflowSupabase
+      .from('t_saidas')
+      .select('id,pedido_cliente')
+      .in('id', batch);
+    if (error) {
+      throw new Error(
+        `[PainelDashboardLogistica:saidas.pedido_cliente] ${error.message || 'Erro Supabase'}`
+      );
+    }
+    for (const row of data || []) {
+      if (!row?.id) continue;
+      map.set(String(row.id), String(row.pedido_cliente || '').trim());
+    }
+  }
+  return map;
+}
+
+/** Aplica pedido_cliente nas linhas detalhadas do relatório. */
+export function enrichRelatorioRowsWithPedidos(rows = [], pedidosBySaidaId = new Map()) {
+  return (rows || []).map((row) => {
+    const key = row?.saidaId ? String(row.saidaId) : '';
+    const pedido = key ? pedidosBySaidaId.get(key) : '';
+    return {
+      ...row,
+      pedidoCliente: pedido || row.pedidoCliente || '—',
+    };
   });
 }

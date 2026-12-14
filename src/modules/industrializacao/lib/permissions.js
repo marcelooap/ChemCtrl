@@ -103,7 +103,8 @@ export function augmentFiltracaoPermissions(permissions, user) {
     }
   }
 
-  // Insumos herda as mesmas ações de Filtração (tela movida para a sidebar).
+  // Home/Insumos herdam o acesso operacional de Filtração (telas do mesmo módulo).
+  if (set.has('tb_filtracao.view')) set.add('tb_filtracao_home.view');
   for (const action of ['view', 'create', 'edit', 'delete']) {
     if (set.has(`tb_filtracao.${action}`)) set.add(`tb_insumos.${action}`);
   }

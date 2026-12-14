@@ -2089,6 +2089,9 @@ export default function TransbordoModal({
                           vasilhames={vasilhames}
                           produtoId={produtoId}
                           produtoNome={produtoNome}
+                          produtoCodigo={produtoCodigo}
+                          clienteId={clienteId}
+                          clienteNome={clienteNome}
                           densidade={densidade}
                           preserveEntryMass={false}
                           unidadeEntrada="L"

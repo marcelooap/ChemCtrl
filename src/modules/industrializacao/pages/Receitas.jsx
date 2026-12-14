@@ -406,42 +406,12 @@ export default function Receitas() {
     );
   }, [catalogProdutos, form.client, recipes, stocks]);
 
+  // Só atualiza o cliente. Não limpa MPs já preenchidas: o Combobox dispara
+  // onValueChange a cada tecla e a limpeza por catálogo apagava código/nome
+  // mantendo %/kg — o save falhava no RPC com P0001.
+  // As opções de MP já são filtradas por cliente em mpCodeOptions.
   const handleClientChange = (nextClient) => {
-    const clientKey = (nextClient || '').trim().toLowerCase();
-    setForm((prev) => {
-      const allowed = new Set(
-        buildIndMpSelectOptions({
-          produtos: catalogProdutos,
-          clienteNome: nextClient,
-        }).map((o) => String(o.value).toLowerCase())
-      );
-      // Mantém códigos ainda válidos no fallback receita/estoque do novo cliente
-      recipes.forEach((r) => {
-        if ((r.client || '').trim().toLowerCase() !== clientKey) return;
-        (r.raw_materials || []).forEach((mp) => {
-          const c = (mp.mp_code || '').trim().toLowerCase();
-          if (c) allowed.add(c);
-        });
-      });
-      stocks.forEach((s) => {
-        if ((s.client || '').trim().toLowerCase() !== clientKey) return;
-        const c = (s.mp_code || '').trim().toLowerCase();
-        if (c) allowed.add(c);
-      });
-      const raw_materials = (prev.raw_materials || []).map((mp) => {
-        const code = (mp.mp_code || '').trim().toLowerCase();
-        if (!code || !clientKey || allowed.has(code)) return mp;
-        return {
-          ...mp,
-          mp_code: '',
-          mp_name: '',
-          mp_density: 1,
-          controlado: false,
-          orgao_regulamentador: null,
-        };
-      });
-      return { ...prev, client: nextClient, raw_materials };
-    });
+    setForm((prev) => ({ ...prev, client: nextClient }));
   };
 
   const filtered = latestRecipes.filter(r => {
@@ -561,10 +531,6 @@ export default function Receitas() {
     });
   };
 
-  const handleMpCodeChange = (idx, code) => {
-    updateMP(idx, 'mp_code', code);
-  };
-
   const handleMpCodeSelect = (idx, selected) => {
     if (!selected) return;
     const match = {
@@ -598,6 +564,17 @@ export default function Receitas() {
     });
   };
 
+  const handleMpCodeChange = (idx, code) => {
+    const match = mpCodeOptions.find(
+      (o) => String(o.value || o.mp_code || '').trim().toLowerCase() === String(code || '').trim().toLowerCase()
+    );
+    if (match) {
+      handleMpCodeSelect(idx, match);
+      return;
+    }
+    updateMP(idx, 'mp_code', code);
+  };
+
   const addMP = () => setForm({ ...form, raw_materials: [...form.raw_materials, emptyMP()] });
   const removeMP = (idx) => setForm({ ...form, raw_materials: form.raw_materials.filter((_, i) => i !== idx) });
 
@@ -626,6 +603,15 @@ export default function Receitas() {
 
   const save = async () => {
     if (!form.product_name) { toast({ title: t('recipes.messages.productRequired'), variant: 'destructive' }); return; }
+
+    const hasValidMp = form.raw_materials.some(
+      (m) => (m.mp_code || '').trim() && (m.mp_name || '').trim()
+    );
+    if (!hasValidMp) {
+      toast({ title: t('recipes.messages.mpCodeNameRequired'), variant: 'destructive' });
+      return;
+    }
+
     const codes = form.raw_materials.map(m => (m.mp_code || '').trim()).filter(Boolean);
     const dupCode = codes.find((c, i) => codes.indexOf(c) !== i);
     if (dupCode) { toast({ title: t('recipes.messages.duplicateMpCode', { code: dupCode }), description: t('recipes.messages.duplicateMpDesc'), variant: 'destructive' }); return; }

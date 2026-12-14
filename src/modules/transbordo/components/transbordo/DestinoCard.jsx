@@ -8,12 +8,18 @@ import SearchableSelect from "@transbordo/components/cadastro/SearchableSelect";
 import NumberInputBr from "@transbordo/components/NumberInputBr";
 import {
   formatVolume,
+  formatNum,
   formatMass,
   formatQuantidade,
   roundVolume,
   roundMass,
   qtdEmbalagensFromVolume,
 } from "@transbordo/lib/format";
+
+/** Volume do tanque fracionado na UI: inteiro PT-BR (3.990 L). */
+function formatVolumeFracionadoAtual(volume) {
+  return formatNum(volume, 0);
+}
 import {
   TIPOS_EMBALAGEM_DESTINO,
   VOLUME_PADRAO_EMBALAGEM,
@@ -28,6 +34,11 @@ import {
   volumeAcumuladoDoTanque,
 } from "@transbordo/lib/vasilhameComposicao";
 import { resolveFracionadosParaEnvase } from "@transbordo/lib/validacaoTransbordo";
+import {
+  mapIndContainersAsFracionadoVasilhames,
+  mergeVasilhamesComIndFracionados,
+  resolveProdutoFracionadoDestino,
+} from "@transbordo/lib/produtoMatch";
 
 const INPUT_EDITABLE = "bg-card";
 
@@ -205,8 +216,16 @@ export default function DestinoCard({
   destino,
   isotanques,
   vasilhames = [],
+  /** Containers Industrialização (tanques fracionados de PA, ex.: RO SC F656/F611). */
+  indContainers = [],
+  /** Produções/transfers Ind — mesma regra de fracionado da Home. */
+  indProductions = [],
+  indTransfers = [],
   produtoId,
   produtoNome,
+  produtoCodigo = "",
+  clienteId = "",
+  clienteNome = "",
   densidade,
   preserveEntryMass = false,
   unidadeEntrada = "L",
@@ -226,12 +245,31 @@ export default function DestinoCard({
   const tipo = destino.tipo_embalagem || "";
   const tipoLabel = labelTipoEmbalagem(tipo) || tipo;
 
-  // Inclui tanques fracionados do pátio + destinos fracionados de OPs ainda não validados.
-  const fracionadoVasilhames = resolveFracionadosParaEnvase({
-    vasilhames,
-    validacoesPendentes,
+  // Reda + DOWSIL 9902/9945 → busca fracionado do PA Industrialização (F656/F611).
+  const produtoFracionadoCtx = resolveProdutoFracionadoDestino({
     produtoId,
     produtoNome,
+    produtoCodigo,
+    clienteNome,
+  });
+
+  const vasilhamesParaFracionado = mergeVasilhamesComIndFracionados(
+    vasilhames,
+    mapIndContainersAsFracionadoVasilhames(indContainers, {
+      productions: indProductions,
+      transfers: indTransfers,
+    })
+  );
+
+  // Inclui tanques fracionados do pátio + destinos fracionados de OPs ainda não validados.
+  // Em Reda+DOWSIL o contexto já vem remapeado para o PA (F656/F611) — não cair no MP.
+  const fracionadoVasilhames = resolveFracionadosParaEnvase({
+    vasilhames: vasilhamesParaFracionado,
+    validacoesPendentes,
+    produtoId: produtoFracionadoCtx.produtoId,
+    produtoNome: produtoFracionadoCtx.produtoNome,
+    produtoNomes: produtoFracionadoCtx.produtoNomes || [],
+    produtoCodigos: produtoFracionadoCtx.produtoCodigos || [],
     excludeValidacaoId,
   });
 
@@ -271,8 +309,8 @@ export default function DestinoCard({
           ...v,
           _isFracionado: true,
           displayLabel: placa
-            ? `${placa}${barril ? ` - ${barril}` : ""} (Fracionado · ${formatVolume(v.volume)} L)`
-            : `${barril} (Fracionado · ${formatVolume(v.volume)} L)`,
+            ? `${placa}${barril ? ` - ${barril}` : ""} (Fracionado · ${formatVolumeFracionadoAtual(v.volume)} L)`
+            : `${barril} (Fracionado · ${formatVolumeFracionadoAtual(v.volume)} L)`,
         });
       }
     }
@@ -616,14 +654,32 @@ export default function DestinoCard({
                   const matched =
                     item || findVasilhameCadastro(placaText, vasilhames);
 
+                  const fracionadoCtxNome =
+                    produtoFracionadoCtx.produtoNome || produtoNome;
+                  const fracionadoCtxNomes = [
+                    fracionadoCtxNome,
+                    ...(produtoFracionadoCtx.produtoNomes || []),
+                  ]
+                    .map((n) => String(n || "").trim().toLowerCase())
+                    .filter(Boolean);
+                  const matchedProdutoNome = String(
+                    matched?.produto_nome || ""
+                  )
+                    .trim()
+                    .toLowerCase();
                   const isFracionadoPatio =
                     matched?.fracionado === true &&
                     (matched?.status || "No Pátio") === "No Pátio" &&
-                    (matched?.produto_id === produtoId ||
+                    (matched?._isFracionado === true ||
+                      matched?._fromIndustrializacao === true ||
                       matched?._fromValidacaoPendente ||
-                      (produtoNome &&
-                        String(matched?.produto_nome || "").toLowerCase() ===
-                          String(produtoNome).toLowerCase()));
+                      (produtoFracionadoCtx.produtoId &&
+                        matched?.produto_id ===
+                          produtoFracionadoCtx.produtoId) ||
+                      (!produtoFracionadoCtx.remappedFromMp &&
+                        matched?.produto_id === produtoId) ||
+                      (matchedProdutoNome &&
+                        fracionadoCtxNomes.includes(matchedProdutoNome)));
 
                   const sameTank =
                     destino.vasilhame_existente_id === matched?.id;
@@ -682,7 +738,7 @@ export default function DestinoCard({
                   {selectedFracionado._fromValidacaoPendente
                     ? "Tanque fracionado em OP pendente de validação"
                     : "Tanque no pátio (fracionado)"}{" "}
-                  — volume atual: {formatVolume(selectedFracionado.volume)} L. O
+                  — volume atual: {formatVolumeFracionadoAtual(selectedFracionado.volume)} L. O
                   volume informado será somado a este registro. Deixe &quot;Destino
                   fracionado&quot; desmarcado se o tanque estiver sendo completado.
                 </p>
@@ -726,11 +782,11 @@ export default function DestinoCard({
               readOnly={readOnly}
             />
             <IntegerField
-              label={
+                  label={
                 selectedFracionado
                   ? preserveEntryMass
-                    ? `Quantidade (${unidadeLabel}) * · atual ${formatVolume(selectedFracionado.volume)} L`
-                    : `Volume (L) * · atual ${formatVolume(selectedFracionado.volume)} L`
+                    ? `Quantidade (${unidadeLabel}) * · atual ${formatVolumeFracionadoAtual(selectedFracionado.volume)} L`
+                    : `Volume (L) * · atual ${formatVolumeFracionadoAtual(selectedFracionado.volume)} L`
                   : preserveEntryMass
                     ? `Quantidade (${unidadeLabel}) *`
                     : "Volume (L) *"

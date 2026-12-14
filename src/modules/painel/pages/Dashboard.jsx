@@ -4,6 +4,7 @@ import {
   ArrowRightLeft,
   BarChart3,
   Factory,
+  FileText,
   Filter,
   Layers,
 } from 'lucide-react';
@@ -36,7 +37,9 @@ import {
   CardHeader,
   CardTitle,
 } from '@shared/components/ui/card';
+import { Button } from '@shared/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@shared/components/ui/toggle-group';
+import SearchableSelect from '@transbordo/components/cadastro/SearchableSelect';
 import { formatNum, formatPercent } from '@transbordo/lib/format';
 import {
   buildPainelTransbordoDashboardView,
@@ -44,11 +47,15 @@ import {
 } from '@painel/lib/dashboardTransbordoData';
 import {
   buildPainelLogisticaDashboardView,
+  enrichRelatorioRowsWithPedidos,
+  fetchPedidosClienteBySaidaIds,
   loadPainelLogisticaDashboard,
 } from '@painel/lib/dashboardLogisticaData';
 import DashboardLogisticaView from '@painel/components/dashboard/DashboardLogisticaView';
 import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
 import { PAINEL_RT } from '@painel/lib/realtimeSources';
+import { entities } from '@transbordo/services/entities';
+import { useToast } from '@shared/components/ui/use-toast';
 
 const VIEW = Object.freeze({
   TRANSBORDO: 'transbordo',
@@ -303,6 +310,7 @@ function renderLegend(props, t) {
 
 export default function Dashboard() {
   const { t } = useTranslation();
+  const { toast } = useToast();
   const now = useMemo(() => new Date(), []);
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth();
@@ -313,12 +321,21 @@ export default function Dashboard() {
   const [error, setError] = useState(null);
   const [yearPayload, setYearPayload] = useState(null);
   const [logisticaPayload, setLogisticaPayload] = useState(null);
+  const [clientes, setClientes] = useState([]);
+  const [selectedClienteId, setSelectedClienteId] = useState('');
+  const [selectedClienteNome, setSelectedClienteNome] = useState('');
+  const [generatingPdf, setGeneratingPdf] = useState(false);
 
   const yearOptions = useMemo(() => {
     const years = new Set([currentYear, selectedYear]);
     for (let y = currentYear; y >= currentYear - 5; y -= 1) years.add(y);
     return Array.from(years).sort((a, b) => b - a);
   }, [currentYear, selectedYear]);
+
+  const clienteOptions = useMemo(() => {
+    const allLabel = t('painel.dashboard.logistics.filters.clienteAll');
+    return [{ id: '', nome: allLabel }, ...(clientes || [])];
+  }, [clientes, t]);
 
   const load = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -344,6 +361,32 @@ export default function Dashboard() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    let cancelled = false;
+    entities.clientes
+      .list('nome', { select: 'id,nome' })
+      .then((rows) => {
+        if (cancelled) return;
+        const list = (rows || [])
+          .map((row) => ({
+            id: String(row?.id || ''),
+            nome: String(row?.nome || '').trim(),
+          }))
+          .filter((row) => row.id && row.nome)
+          .sort((a, b) =>
+            a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' })
+          );
+        setClientes(list);
+      })
+      .catch((err) => {
+        console.warn('[Painel Dashboard] clientes:', err?.message || err);
+        if (!cancelled) setClientes([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const rtSource =
     view === VIEW.LOGISTICA
@@ -385,8 +428,85 @@ export default function Dashboard() {
       year: selectedYear,
       month: selectedMonth,
       t,
+      clienteId: selectedClienteId || null,
+      clienteNome: selectedClienteNome || null,
     });
-  }, [logisticaPayload, selectedYear, selectedMonth, t]);
+  }, [
+    logisticaPayload,
+    selectedYear,
+    selectedMonth,
+    selectedClienteId,
+    selectedClienteNome,
+    t,
+  ]);
+
+  const handleClienteFilterChange = useCallback((label, option) => {
+    const id = option?.id != null ? String(option.id) : '';
+    if (!id) {
+      setSelectedClienteId('');
+      setSelectedClienteNome('');
+      return;
+    }
+    setSelectedClienteId(id);
+    setSelectedClienteNome(String(option?.nome || label || '').trim());
+  }, []);
+
+  const handleGeneratePdf = useCallback(async () => {
+    if (!logisticaDashboard || generatingPdf) return;
+    setGeneratingPdf(true);
+    try {
+      const saidaIds = [
+        ...(logisticaDashboard.atrasosIntertankDetail || []),
+        ...(logisticaDashboard.atrasosClienteDetail || []),
+      ]
+        .map((row) => row.saidaId)
+        .filter(Boolean);
+
+      let report = logisticaDashboard;
+      if (saidaIds.length > 0) {
+        const pedidos = await fetchPedidosClienteBySaidaIds(saidaIds);
+        report = {
+          ...logisticaDashboard,
+          atrasosIntertankDetail: enrichRelatorioRowsWithPedidos(
+            logisticaDashboard.atrasosIntertankDetail,
+            pedidos
+          ),
+          atrasosClienteDetail: enrichRelatorioRowsWithPedidos(
+            logisticaDashboard.atrasosClienteDetail,
+            pedidos
+          ),
+        };
+      }
+
+      const { downloadRelatorioLogisticaPdf } = await import(
+        '@painel/lib/pdfRelatorioLogistica'
+      );
+      const clienteNome =
+        selectedClienteNome ||
+        t('painel.dashboard.logistics.filters.clienteAll');
+      downloadRelatorioLogisticaPdf(report, { clienteNome });
+      toast({
+        title: t('painel.dashboard.logistics.report.successTitle'),
+        description: t('painel.dashboard.logistics.report.successDescription'),
+      });
+    } catch (err) {
+      console.error('[Painel Dashboard] PDF logística:', err);
+      toast({
+        variant: 'destructive',
+        title: t('painel.dashboard.logistics.report.errorTitle'),
+        description:
+          err?.message || t('painel.dashboard.logistics.report.errorDescription'),
+      });
+    } finally {
+      setGeneratingPdf(false);
+    }
+  }, [
+    logisticaDashboard,
+    generatingPdf,
+    selectedClienteNome,
+    t,
+    toast,
+  ]);
 
   const pieData = useMemo(
     () =>
@@ -464,46 +584,87 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <div className="flex flex-col items-stretch gap-2.5 w-[140px]">
-          <div>
-            <label className="text-xs font-medium text-muted-foreground">
-              {t('painel.dashboard.yearLabel')}
-            </label>
-            <Select
-              value={String(selectedYear)}
-              onValueChange={(v) => setSelectedYear(Number(v))}
-            >
-              <SelectTrigger className="h-8 text-xs mt-0.5 w-full bg-card">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {yearOptions.map((year) => (
-                  <SelectItem key={year} value={String(year)} className="text-xs">
-                    {year}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div>
-            <label className="text-xs font-medium text-muted-foreground">
-              {t('painel.dashboard.monthLabel')}
-            </label>
-            <Select
-              value={String(selectedMonth)}
-              onValueChange={(v) => setSelectedMonth(Number(v))}
-            >
-              <SelectTrigger className="h-8 text-xs mt-0.5 w-full bg-card">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {MONTH_KEYS.map((key, index) => (
-                  <SelectItem key={key} value={String(index)} className="text-xs">
-                    {t(`painel.dashboard.months.${key}`)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+        <div className="flex flex-col items-stretch gap-2.5 sm:items-end">
+          {view === VIEW.LOGISTICA ? (
+            <div className="flex flex-col sm:flex-row sm:items-end gap-2.5 w-full sm:w-auto">
+              <div className="w-full sm:w-[240px]">
+                <label className="text-xs font-medium text-muted-foreground">
+                  {t('painel.dashboard.logistics.filters.cliente')}
+                </label>
+                <div className="mt-0.5">
+                  <SearchableSelect
+                    value={
+                      selectedClienteNome ||
+                      t('painel.dashboard.logistics.filters.clienteAll')
+                    }
+                    onChange={handleClienteFilterChange}
+                    options={clienteOptions}
+                    getOptionLabel={(c) => c.nome}
+                    getOptionValue={(c) => c.id || '__all__'}
+                    placeholder={t(
+                      'painel.dashboard.logistics.filters.clientePlaceholder'
+                    )}
+                    typeToSearch
+                    inputClassName="h-8 text-xs bg-card"
+                  />
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                className="h-8 gap-1.5 bg-[#2575D1] hover:bg-[#1d5fad] text-white"
+                disabled={loading || generatingPdf || !logisticaDashboard}
+                onClick={handleGeneratePdf}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                {generatingPdf
+                  ? t('painel.dashboard.logistics.report.generating')
+                  : t('painel.dashboard.logistics.report.generate')}
+              </Button>
+            </div>
+          ) : null}
+
+          <div className="flex flex-col sm:flex-row gap-2.5 w-full sm:w-auto">
+            <div className="w-full sm:w-[140px]">
+              <label className="text-xs font-medium text-muted-foreground">
+                {t('painel.dashboard.yearLabel')}
+              </label>
+              <Select
+                value={String(selectedYear)}
+                onValueChange={(v) => setSelectedYear(Number(v))}
+              >
+                <SelectTrigger className="h-8 text-xs mt-0.5 w-full bg-card">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {yearOptions.map((year) => (
+                    <SelectItem key={year} value={String(year)} className="text-xs">
+                      {year}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="w-full sm:w-[140px]">
+              <label className="text-xs font-medium text-muted-foreground">
+                {t('painel.dashboard.monthLabel')}
+              </label>
+              <Select
+                value={String(selectedMonth)}
+                onValueChange={(v) => setSelectedMonth(Number(v))}
+              >
+                <SelectTrigger className="h-8 text-xs mt-0.5 w-full bg-card">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {MONTH_KEYS.map((key, index) => (
+                    <SelectItem key={key} value={String(index)} className="text-xs">
+                      {t(`painel.dashboard.months.${key}`)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
         </div>
       </div>

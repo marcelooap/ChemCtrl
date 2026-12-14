@@ -127,7 +127,58 @@ function enrichGroup(group) {
     atrasoMinutos,
     atrasoLabel: formatAtrasoDuration(atrasoMinutos),
     periodDate: periodKeyOfGroup(group),
+    noPrazoSplit: classifyNoPrazoSplit(group),
   };
+}
+
+function normalizeClienteKey(value) {
+  return String(value || '')
+    .trim()
+    .toLocaleUpperCase('pt-BR');
+}
+
+/**
+ * Filtro por cliente cadastrado (id e/ou nome).
+ * Grupo entra se algum booking do carregamento corresponder.
+ */
+export function groupMatchesCliente(group, { clienteId = null, clienteNome = null } = {}) {
+  const id = String(clienteId || '').trim();
+  const nome = normalizeClienteKey(clienteNome);
+  if (!id && !nome) return true;
+
+  const bookings =
+    Array.isArray(group?.bookings) && group.bookings.length > 0
+      ? group.bookings
+      : [null];
+
+  return bookings.some((booking) => {
+    if (!booking) {
+      return Boolean(nome && normalizeClienteKey(group?.clientesLabel) === nome);
+    }
+    if (id && String(booking.cliente_id || '') === id) return true;
+    if (nome && normalizeClienteKey(booking.cliente_nome) === nome) return true;
+    return false;
+  });
+}
+
+/**
+ * Dentro do conjunto "No Prazo" (pontualidade oficial = dentro):
+ * - Adiantado: realizado antes do horário agendado
+ * - Na Tolerância: no horário ou até o limite da janela oficial (+29 min)
+ * Encaixe sem horário fixo: conta como Na Tolerância quando pontual.
+ */
+function classifyNoPrazoSplit(group) {
+  if (!group || group.pontualidade !== 'dentro') return null;
+  if (group.horario === ENCAIXE_HORARIO) return 'tolerancia';
+
+  const scheduled = combineDateAndTime(group.data, group.horario);
+  const actual = combineDateAndTime(
+    group.data_carregamento || group.data,
+    group.hora_carregamento
+  );
+  if (!scheduled || !actual) return 'tolerancia';
+  if (actual.getTime() < scheduled.getTime()) return 'adiantado';
+  return 'tolerancia';
 }
 
 function filterGroupsByPeriod(groups, year, month) {
@@ -137,6 +188,11 @@ function filterGroupsByPeriod(groups, year, month) {
     if (month == null || Number.isNaN(Number(month))) return true;
     return parts.month === Number(month);
   });
+}
+
+function filterGroupsByCliente(groups, clienteFilter) {
+  if (!clienteFilter?.clienteId && !clienteFilter?.clienteNome) return groups;
+  return groups.filter((g) => groupMatchesCliente(g, clienteFilter));
 }
 
 function buildPeriodTotals(groups) {
@@ -237,7 +293,96 @@ function buildMonthlySeries(groups, year) {
       b.agendados > 0
         ? Math.round((100 - pct(b.atrasosIntertankAgendados, b.agendados)) * 10) / 10
         : null,
+    // Relatório gerencial: % sem atraso INTK / Cliente sobre elegíveis do mês.
+    // Meses sem movimentação permanecem null (não 0%).
+    desempenhoIntkPct:
+      b.total > 0 ? pct(b.total - b.atrasosIntertank, b.total) : null,
+    desempenhoClientePct:
+      b.total > 0 ? pct(b.total - b.atrasosCliente, b.total) : null,
   }));
+}
+
+function buildNoPrazoDistribution(groups) {
+  let adiantado = 0;
+  let tolerancia = 0;
+  for (const g of groups) {
+    if (g.pontualidade !== 'dentro') continue;
+    if (g.noPrazoSplit === 'adiantado') adiantado += 1;
+    else tolerancia += 1;
+  }
+  const total = adiantado + tolerancia;
+  return [
+    {
+      key: 'adiantado',
+      name: 'Adiantado',
+      value: adiantado,
+      percent: pct(adiantado, total),
+      color: '#0d9488',
+    },
+    {
+      key: 'tolerancia',
+      name: 'Na Tolerância',
+      value: tolerancia,
+      percent: pct(tolerancia, total),
+      color: '#059669',
+    },
+  ];
+}
+
+function buildAgendamentoDistribution(totals) {
+  const total = (totals.agendados || 0) + (totals.encaixes || 0);
+  return [
+    {
+      key: 'agendados',
+      name: 'Carregamentos Agendados',
+      value: totals.agendados || 0,
+      percent: pct(totals.agendados || 0, total),
+      color: '#1d4ed8',
+    },
+    {
+      key: 'encaixes',
+      name: 'Carregamentos Encaixados',
+      value: totals.encaixes || 0,
+      percent: pct(totals.encaixes || 0, total),
+      color: '#7c3aed',
+    },
+  ];
+}
+
+function buildClassificacaoDistribution(totals) {
+  const items = [
+    {
+      key: 'no_prazo',
+      name: 'No Prazo',
+      value: totals.pontuais || 0,
+      percent: pct(totals.pontuais || 0, totals.total || 0),
+      color: '#059669',
+    },
+    {
+      key: 'intertank',
+      name: 'Atraso INTK',
+      value: totals.atrasosIntertank || 0,
+      percent: pct(totals.atrasosIntertank || 0, totals.total || 0),
+      color: '#f59e0b',
+    },
+    {
+      key: 'cliente',
+      name: 'Atraso Cliente',
+      value: totals.atrasosCliente || 0,
+      percent: pct(totals.atrasosCliente || 0, totals.total || 0),
+      color: '#2563eb',
+    },
+  ];
+  if ((totals.atrasosNaoInformado || 0) > 0) {
+    items.push({
+      key: 'nao_informado',
+      name: 'Não informado',
+      value: totals.atrasosNaoInformado,
+      percent: pct(totals.atrasosNaoInformado, totals.total || 0),
+      color: '#94a3b8',
+    });
+  }
+  return items;
 }
 
 /** Agrega atrasos por justificativa (eixo do gráfico horizontal). */
@@ -349,13 +494,23 @@ function monthDeltaPct(current, previous) {
 /**
  * Consolida indicadores logísticos.
  * @param {object[]} agendamentosConcluidos linhas status=concluido
- * @param {{ year: number, month?: number|null, t?: Function }} opts
+ * @param {{ year: number, month?: number|null, t?: Function, clienteId?: string|null, clienteNome?: string|null }} opts
  */
 export function computePainelLogisticaDashboard(
   agendamentosConcluidos = [],
-  { year, month = null, t = (k) => k } = {}
+  {
+    year,
+    month = null,
+    t = (k) => k,
+    clienteId = null,
+    clienteNome = null,
+  } = {}
 ) {
-  const enriched = groupCarregamentosConcluidos(agendamentosConcluidos).map(enrichGroup);
+  const clienteFilter = { clienteId, clienteNome };
+  const enriched = filterGroupsByCliente(
+    groupCarregamentosConcluidos(agendamentosConcluidos).map(enrichGroup),
+    clienteFilter
+  );
   const monthIndex =
     month == null || Number.isNaN(Number(month)) ? null : Number(month);
 
@@ -364,6 +519,10 @@ export function computePainelLogisticaDashboard(
   const monthly = buildMonthlySeries(enriched, year);
   const atrasos = buildAtrasosRows(periodGroups, t);
   const motivosResumo = buildMotivosResumo(atrasos);
+  const atrasosIntertank = atrasos.filter((r) => r.responsavel === 'intertank');
+  const atrasosCliente = atrasos.filter((r) => r.responsavel === 'cliente');
+  const motivosIntk = buildMotivosResumo(atrasosIntertank);
+  const motivosCliente = buildMotivosResumo(atrasosCliente);
 
   // Comparação com mês anterior (estrutura pronta)
   let previousComparison = null;
@@ -411,9 +570,13 @@ export function computePainelLogisticaDashboard(
     },
   ];
 
+  const detailRows = buildRelatorioDetailRows(periodGroups, t, clienteFilter);
+
   return {
     year,
     month: monthIndex,
+    clienteId: clienteId || null,
+    clienteNome: clienteNome || null,
     totals,
     previousComparison,
     monthly,
@@ -432,12 +595,95 @@ export function computePainelLogisticaDashboard(
       naoInformado: m.atrasosNaoInformado,
       total: m.fora,
     })),
+    monthlyDesempenhoIntk: monthly.map((m) => ({
+      monthIndex: m.monthIndex,
+      monthLabel: m.monthLabel,
+      value: m.desempenhoIntkPct,
+      total: m.total,
+      atrasos: m.atrasosIntertank,
+    })),
+    monthlyDesempenhoCliente: monthly.map((m) => ({
+      monthIndex: m.monthIndex,
+      monthLabel: m.monthLabel,
+      value: m.desempenhoClientePct,
+      total: m.total,
+      atrasos: m.atrasosCliente,
+    })),
     responsibilityDistribution,
+    agendamentoDistribution: buildAgendamentoDistribution(totals),
+    classificacaoDistribution: buildClassificacaoDistribution(totals),
+    noPrazoDistribution: buildNoPrazoDistribution(periodGroups),
     atrasos,
+    atrasosIntertankDetail: detailRows.filter((r) => r.responsavel === 'intertank'),
+    atrasosClienteDetail: detailRows.filter((r) => r.responsavel === 'cliente'),
     motivosResumo,
+    motivosIntk,
+    motivosCliente,
     meta: {
       groups: periodGroups.length,
       windowMinutes: SLOT_WINDOW_MINUTES,
     },
   };
+}
+
+function bookingMatchesCliente(booking, group, clienteFilter) {
+  const id = String(clienteFilter?.clienteId || '').trim();
+  const nome = normalizeClienteKey(clienteFilter?.clienteNome);
+  if (!id && !nome) return true;
+  if (!booking) {
+    return Boolean(nome && normalizeClienteKey(group?.clientesLabel) === nome);
+  }
+  if (id && String(booking.cliente_id || '') === id) return true;
+  if (nome && normalizeClienteKey(booking.cliente_nome) === nome) return true;
+  return false;
+}
+
+/**
+ * Linhas detalhadas (1 por saída) para tabelas do relatório PDF.
+ * Ordenação: data programada crescente.
+ */
+function buildRelatorioDetailRows(groups, t, clienteFilter = null) {
+  const rows = [];
+  for (const g of groups || []) {
+    if (g.pontualidade !== 'fora') continue;
+    const horarioProgramado =
+      g.horario === ENCAIXE_HORARIO ? 'Encaixe' : g.horario || '—';
+    const motivoKey =
+      normalizeMotivoAtraso(g.motivoRaw) || 'SEM JUSTIFICATIVA INFORMADA';
+    const justificativa = g.motivoRaw
+      ? formatJustificativaAtrasoMotivo(g.motivoRaw, t)
+      : '—';
+    const bookings =
+      Array.isArray(g.bookings) && g.bookings.length > 0 ? g.bookings : [null];
+
+    bookings.forEach((booking, index) => {
+      if (!bookingMatchesCliente(booking, g, clienteFilter)) return;
+      const saidaCodigo =
+        booking?.saida_codigo ||
+        (g.codesLabel && g.codesLabel !== '—' ? g.codesLabel : null) ||
+        '—';
+      rows.push({
+        id: `${g.id}::${booking?.id || booking?.saida_id || saidaCodigo || index}`,
+        saidaId: booking?.saida_id || null,
+        saidaCodigo,
+        dataProgramada: g.data || g.periodDate || '',
+        dataProgramadaLabel: formatDateBR(g.data || g.periodDate),
+        horaProgramada: horarioProgramado,
+        pedidoCliente: '',
+        dataCarregada: g.data_carregamento || g.periodDate || '',
+        dataCarregadaLabel: formatDateBR(g.data_carregamento || g.periodDate),
+        horaCarregada: g.hora_carregamento || '—',
+        justificativa,
+        motivoKey,
+        responsavel: g.responsavelKey,
+        cliente: booking?.cliente_nome || g.clientesLabel || '—',
+      });
+    });
+  }
+
+  return rows.sort((a, b) => {
+    const dc = String(a.dataProgramada).localeCompare(String(b.dataProgramada));
+    if (dc !== 0) return dc;
+    return String(a.horaProgramada).localeCompare(String(b.horaProgramada));
+  });
 }

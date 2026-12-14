@@ -971,11 +971,19 @@ export const permissionModules = [
     order: 90,
     resources: [
       {
+        id: 'tb_filtracao_home',
+        labelKey: 'rbac.resources.tbFiltracaoHome',
+        icon: 'LayoutDashboard',
+        route: '/filtracao',
+        nav: { showInSidebar: true, order: 1 },
+        actions: [{ key: 'view', labelKey: 'rbac.actions.view' }],
+      },
+      {
         id: 'tb_filtracao',
         labelKey: 'rbac.resources.tbFiltracao',
         icon: 'Filter',
-        route: '/filtracao',
-        nav: { showInSidebar: true, order: 1 },
+        route: '/filtracao/operacoes',
+        nav: { showInSidebar: true, order: 2 },
         actions: [
           { key: 'view', labelKey: 'rbac.actions.view' },
           { key: 'create', labelKey: 'rbac.actions.create' },
@@ -988,7 +996,7 @@ export const permissionModules = [
         labelKey: 'rbac.resources.tbInsumos',
         icon: 'Package',
         route: '/filtracao/insumos',
-        nav: { showInSidebar: true, order: 2 },
+        nav: { showInSidebar: true, order: 3 },
         actions: [
           { key: 'view', labelKey: 'rbac.actions.view' },
           { key: 'create', labelKey: 'rbac.actions.create' },
@@ -1362,6 +1370,7 @@ function mapResourceToSidebarLabel(resourceId) {
     tb_transbordo: 'transbordo.nav.transbordo',
     tb_validacao: 'transbordo.nav.validacao',
     tb_vasilhames: 'transbordo.nav.vasilhames',
+    tb_filtracao_home: 'filtracao.nav.home',
     tb_filtracao: 'filtracao.nav.filtracao',
     tb_insumos: 'filtracao.nav.insumos',
     tb_estoque: 'transbordo.nav.estoque',
