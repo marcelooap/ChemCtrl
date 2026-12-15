@@ -5195,6 +5195,7 @@
       "gps": "GPS",
       "fillDate": "DATE",
       "fillDateHint": "Filling date",
+      "yardDays": "Yard days",
       "departureDate": "Departure Date",
       "originPackaging": "Origin Packaging",
       "destinations": "Destination(s)",

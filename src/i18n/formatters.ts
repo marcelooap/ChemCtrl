@@ -123,6 +123,26 @@ export function todayDateInputValue(): string {
   return `${y}-${m}-${day}`;
 }
 
+/**
+ * Dias de calendário inclusivos entre início e fim
+ * (ex.: 10/12 → 15/12 = 6). Sem `end`, usa a data de hoje.
+ */
+export function calcInclusiveCalendarDays(
+  start: Date | string | number | null | undefined,
+  end?: Date | string | number | null | undefined
+): number | null {
+  const startDate = toCalendarDate(start);
+  const endRaw = end == null || end === '' ? todayDateInputValue() : end;
+  const endDate = toCalendarDate(endRaw);
+  if (!startDate || !endDate) return null;
+
+  const ms =
+    Date.UTC(endDate.getFullYear(), endDate.getMonth(), endDate.getDate()) -
+    Date.UTC(startDate.getFullYear(), startDate.getMonth(), startDate.getDate());
+  const days = Math.round(ms / 86400000) + 1;
+  return days >= 1 ? days : null;
+}
+
 export function fmtDateTime(
   value: Date | string | number | null | undefined,
   options?: Intl.DateTimeFormatOptions,

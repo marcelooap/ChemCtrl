@@ -719,9 +719,8 @@ export default function Vasilhames() {
             <table className="w-full chemctrl-table">
               <thead className="sticky top-0 z-10"><tr className="border-b border-border bg-muted/50/50">
                 <th className="px-3 py-3 text-center w-10"><Checkbox checked={allFilteredSelected} onCheckedChange={toggleSelectAll} aria-label={t('containers.vasilhames.selectAll')} /></th>
-                <th className="px-4 py-3 text-left">{t('quality.ensaios.table.id')}</th>
-                <th className="px-4 py-3 text-left whitespace-nowrap" title={t('containers.vasilhames.fillDateHint')}>{t('containers.vasilhames.fillDate')}</th>
                 <th className="px-4 py-3 text-left">{t('production.opNumber')}</th>
+                <th className="px-4 py-3 text-left whitespace-nowrap" title={t('containers.vasilhames.fillDateHint')}>{t('containers.vasilhames.fillDate')}</th>
                 <th className="px-4 py-3 text-left">{t('containers.fields.plateNumber')}</th>
                 <th className="px-4 py-3 text-left">{t('containers.fields.barrelNumber')}</th>
                 <th className="px-4 py-3 text-left">{t('containers.fields.product')}</th>
@@ -729,6 +728,7 @@ export default function Vasilhames() {
                 <th className="px-4 py-3 text-left">{t('quality.fields.lot')}</th>
                 <th className="px-4 py-3 text-right">{t('containers.fields.volume')} (L)</th>
                 <th className="px-4 py-3 text-center">{t('containers.fields.status')}</th>
+                <th className="px-4 py-3 text-center whitespace-nowrap">{t('containers.vasilhames.yardDays')}</th>
                 <th className="px-4 py-3 text-left">{t('containers.vasilhames.departureDate')}</th>
                 <th className="px-4 py-3 text-center">{t('common.actions')}</th>
               </tr></thead>

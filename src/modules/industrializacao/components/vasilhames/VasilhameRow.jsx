@@ -5,7 +5,13 @@ import { Checkbox } from '@shared/components/ui/checkbox';
 import FractionalBadge from '@industrializacao/components/production/FractionalBadge';
 import { isAggregatedUnitContainer } from '@industrializacao/lib/packagingTypes';
 import { containerDisplayVolume } from '@industrializacao/lib/fractionalSupply';
-import { fmtDate, fmtNumber, todayDateInputValue, toDateInputValue } from '@/i18n/formatters';
+import {
+  calcInclusiveCalendarDays,
+  fmtDate,
+  fmtNumber,
+  todayDateInputValue,
+  toDateInputValue,
+} from '@/i18n/formatters';
 
 const CONTAINER_STATUS_KEYS = {
   'No Pátio': 'containers.status.yard',
@@ -23,6 +29,15 @@ export function ContainerStatusBadge({ status }) {
   return (
     <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${STATUS_CLASSES[status] || 'bg-muted'}`}>
       {key ? t(key) : status}
+    </span>
+  );
+}
+
+export function PatioDaysBadge({ days }) {
+  if (days == null) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-sky-100 text-sky-700">
+      {days}
     </span>
   );
 }
@@ -68,12 +83,6 @@ function VasilhameRowImpl({
           aria-label={t('containers.vasilhames.selectItem', { label: c.container_number || c.id })}
         />
       </td>
-      <td className="px-4 py-2.5 text-sm font-bold text-muted-foreground">
-        {c.registration_id != null ? String(c.registration_id).padStart(2, '0') : na}
-      </td>
-      <td className="px-4 py-2.5 text-sm whitespace-nowrap">
-        {c.created_date ? fmtDate(c.created_date, undefined, lang) : na}
-      </td>
       <td className="px-4 py-2.5 font-semibold text-sm" style={{ color: '#2575D1' }}>
         {(c.op_number || rowMeta?.primaryOpNumber) ? (
           <span className="inline-flex items-center gap-1">
@@ -87,6 +96,9 @@ function VasilhameRowImpl({
         ) : (
           <span className="text-muted-foreground">{t('containers.vasilhames.manual')}</span>
         )}
+      </td>
+      <td className="px-4 py-2.5 text-sm whitespace-nowrap">
+        {c.created_date ? fmtDate(c.created_date, undefined, lang) : na}
       </td>
       <td className="px-4 py-2.5 text-sm font-medium">
         <span className="inline-flex items-center gap-1">
@@ -121,6 +133,11 @@ function VasilhameRowImpl({
         </span>
       </td>
       <td className="px-4 py-2.5 text-center"><ContainerStatusBadge status={c.status} /></td>
+      <td className="px-4 py-2.5 text-center">
+        <PatioDaysBadge
+          days={calcInclusiveCalendarDays(c.created_date, c.departure_date)}
+        />
+      </td>
       <td className="px-4 py-2.5 text-sm">
         {c.departure_date ? fmtDate(c.departure_date, undefined, lang) : na}
       </td>

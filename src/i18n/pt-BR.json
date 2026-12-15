@@ -5123,6 +5123,7 @@
       "gps": "GPS",
       "fillDate": "DATA",
       "fillDateHint": "Data de envase",
+      "yardDays": "Dias pátio",
       "departureDate": "Data Saída",
       "originPackaging": "Embalagens de Origem",
       "destinations": "Destino(s)",

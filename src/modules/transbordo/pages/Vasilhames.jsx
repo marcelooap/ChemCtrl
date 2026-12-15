@@ -81,6 +81,7 @@ import {
   pickChangedVasilhameFields,
   resolveVasilhameData,
 } from "@transbordo/lib/vasilhameData";
+import { calcInclusiveCalendarDays } from "@/i18n/formatters";
 import {
   syncEstoqueSaldos,
   resolveEstoqueIdsFromVasilhame,
@@ -1857,6 +1858,7 @@ export default function Vasilhames() {
                 <th className="px-4 py-3 font-medium">Volume</th>
                 <th className="px-4 py-3 font-medium">Quantidade</th>
                 <th className="px-4 py-3 font-medium">Status</th>
+                <th className="px-4 py-3 font-medium whitespace-nowrap">Dias pátio</th>
                 <th className="px-4 py-3 font-medium">Data Saída</th>
                 <th className="px-4 py-3 font-medium">Ações</th>
               </tr>
@@ -1864,13 +1866,13 @@ export default function Vasilhames() {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={14} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={15} className="px-4 py-8 text-center text-muted-foreground">
                     Carregando vasilhames...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={14} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={15} className="px-4 py-8 text-center text-muted-foreground">
                     Nenhum vasilhame encontrado.
                   </td>
                 </tr>
@@ -1879,6 +1881,10 @@ export default function Vasilhames() {
                   const status = v.status || (v.data_saida ? "Expedido" : "No Pátio");
                   const bloqueioVas = getBloqueioVasilhame(bloqueiosIndex, v);
                   const medida = resolveVasilhameMedida(v, transbordos, estoqueById);
+                  const diasPatio = calcInclusiveCalendarDays(
+                    resolveVasilhameData(v, transbordos),
+                    v.data_saida
+                  );
                   const { volume: volumeCell, quantidade: quantidadeCell } =
                     renderVolumeQuantidadeCells(
                       resolveVasilhameExpedidoDisplay(v, {
@@ -1995,6 +2001,15 @@ export default function Vasilhames() {
                             </span>
                           ) : null}
                         </div>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        {diasPatio == null ? (
+                          <span className="text-muted-foreground">—</span>
+                        ) : (
+                          <span className="inline-flex px-2 py-0.5 rounded-full text-xs font-semibold bg-sky-100 text-sky-700">
+                            {diasPatio}
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">{formatDate(v.data_saida)}</td>
                       <td className="px-4 py-3">
