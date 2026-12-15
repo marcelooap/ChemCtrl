@@ -2704,20 +2704,38 @@ export function listSaidasHistoricoForEstoque(
   );
 }
 
-/** Estoque IDs afetados por itens convencionais de uma saída (OP, cadeia tanka ou entrada direta). */
-export function resolveEstoqueIdsFromSaidaConvencional(
-  itens = [],
+/**
+ * Índices reutilizáveis para resolver estoque de itens convencionais em lote
+ * (evita remontar Map + FIFO tanka a cada item/saída).
+ */
+export function buildSaidaConvencionalEstoqueIndex(
   vasilhames = [],
-  transbordos = [],
-  estoqueList = []
+  transbordos = []
 ) {
   const vasilhameById = new Map(
-    (vasilhames || []).filter((v) => v?.id != null).map((v) => [String(v.id), v])
+    (vasilhames || [])
+      .filter((v) => v?.id != null)
+      .map((v) => [String(v.id), v])
   );
   const tankaFifoByVasId =
     transbordos && transbordos.length > 0
       ? indexTankaFifoVasilhameShares(transbordos, vasilhames).byVasilhameId
       : null;
+  return { vasilhameById, tankaFifoByVasId };
+}
+
+/** Estoque IDs afetados por itens convencionais de uma saída (OP, cadeia tanka ou entrada direta). */
+export function resolveEstoqueIdsFromSaidaConvencional(
+  itens = [],
+  vasilhames = [],
+  transbordos = [],
+  estoqueList = [],
+  index = null
+) {
+  const { vasilhameById, tankaFifoByVasId } =
+    index?.vasilhameById != null
+      ? index
+      : buildSaidaConvencionalEstoqueIndex(vasilhames, transbordos);
   const ids = new Set();
   itens.forEach((item) => {
     if (isTanqueVazioItem(item)) return;

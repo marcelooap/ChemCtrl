@@ -6,6 +6,10 @@ let installed = false;
 let locked = false;
 /** @type {{ el: Element, top: number, left: number }[]} */
 let anchor = [];
+/** @type {number} */
+let scrollRaf = 0;
+/** @type {Element | Document | null} */
+let pendingScrollTarget = null;
 
 function isScrollable(el) {
   if (!(el instanceof HTMLElement)) return false;
@@ -18,6 +22,50 @@ function isScrollable(el) {
     OVERFLOW_SCROLL.test(style.overflowX) ||
     OVERFLOW_SCROLL.test(style.overflow)
   );
+}
+
+function resolveScrollElement(target) {
+  if (!target) return null;
+  if (target === document || target === document.documentElement) {
+    return document.scrollingElement || document.documentElement;
+  }
+  if (target instanceof Element) return target;
+  return null;
+}
+
+function upsertAnchorEntry(el, top, left) {
+  if (!el) return;
+  const idx = anchor.findIndex((item) => item.el === el);
+  if (top === 0 && left === 0) {
+    if (idx >= 0) anchor.splice(idx, 1);
+    return;
+  }
+  const next = { el, top, left };
+  if (idx >= 0) anchor[idx] = next;
+  else anchor.push(next);
+}
+
+/**
+ * Atualiza só o container que rolou (barato).
+ * Evita querySelectorAll("body *") + getComputedStyle em cada wheel.
+ */
+function rememberScrolledElement(target) {
+  if (locked) return;
+  const el = resolveScrollElement(target);
+  if (!el) return;
+  upsertAnchorEntry(el, el.scrollTop || 0, el.scrollLeft || 0);
+}
+
+function onScrollCapture(event) {
+  if (locked) return;
+  pendingScrollTarget = event.target;
+  if (scrollRaf) return;
+  scrollRaf = requestAnimationFrame(() => {
+    scrollRaf = 0;
+    const target = pendingScrollTarget;
+    pendingScrollTarget = null;
+    rememberScrolledElement(target);
+  });
 }
 
 export function captureScrollPositions() {
@@ -64,7 +112,8 @@ export function installScrollAnchor() {
   installed = true;
   document.addEventListener("pointerdown", rememberAnchor, true);
   document.addEventListener("keydown", rememberAnchor, true);
-  document.addEventListener("scroll", rememberAnchor, true);
+  // Scroll: atualização incremental (não reescanear o DOM inteiro a cada wheel).
+  document.addEventListener("scroll", onScrollCapture, { capture: true, passive: true });
 }
 
 export function peekScrollAnchor() {

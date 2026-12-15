@@ -1,4 +1,13 @@
-import { Fragment, useState, useEffect, useMemo, useRef, useCallback } from "react";
+import {
+  Fragment,
+  useState,
+  useEffect,
+  useMemo,
+  useRef,
+  useCallback,
+  startTransition,
+  memo,
+} from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { entities } from '@transbordo/services/entities';
@@ -43,10 +52,8 @@ import {
 } from "@transbordo/lib/saidaFiscal";
 import {
   applyEstoqueStatusWmsPatch,
+  buildSaidaWmsNokMetaById,
   ESTOQUE_STATUS_WMS_EVENT,
-  formatWmsNokAlertMessage,
-  listSaidaWmsNokOrigins,
-  saidaTemItemWmsNok,
 } from "@transbordo/lib/saidaStatusWms";
 import {
   saidaHasIndustrializacaoItems,
@@ -72,9 +79,10 @@ import {
   listSaidaIdsExpedidas,
 } from "@transbordo/lib/saidaExpedicao";
 import {
-  findAgendamentoDisplayBySaida,
   formatSlotRef,
+  getAgendamentoDisplayFromIndex,
   hasTransporte,
+  indexAgendamentosDisplayBySaidaId,
   saidaTemProdutoInformado,
   updateTransporte,
 } from "@painel/lib/agendamentosCarregamento";
@@ -122,6 +130,29 @@ const STATUS_OPTIONS_TRANSPORTE = [
 ];
 
 const DEFAULT_BASE_PATH = "/chemflow/saida";
+
+/** Busca local: evita re-render da tabela a cada tecla. */
+const SaidaSearchInput = memo(function SaidaSearchInput({
+  onDebouncedChange,
+  placeholder,
+}) {
+  const [value, setValue] = useState("");
+  const debounced = useDebouncedValue(value, 300);
+  useEffect(() => {
+    onDebouncedChange(debounced);
+  }, [debounced, onDebouncedChange]);
+  return (
+    <div className="relative flex-1 min-w-[220px] max-w-md">
+      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+      <Input
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder={placeholder}
+        className="pl-10 bg-card"
+      />
+    </div>
+  );
+});
 
 /** Diferença em dias entre a data programada (YYYY-MM-DD) e hoje. */
 function calcDias(dataProgramada) {
@@ -225,8 +256,10 @@ export default function Saida({
   const [transbordos, setTransbordos] = useState([]);
   const [expedidasIds, setExpedidasIds] = useState(() => new Set());
   const [agendamentos, setAgendamentos] = useState([]);
-  const [search, setSearch] = useState("");
-  const debouncedSearch = useDebouncedValue(search, 300);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const handleDebouncedSearch = useCallback((value) => {
+    setDebouncedSearch(value);
+  }, []);
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState("");
   const [clienteFilter, setClienteFilter] = useState("");
@@ -370,9 +403,12 @@ export default function Saida({
             err
           );
         }
-        setSaidas(applySaidaVisibility(nextList));
-        setVasilhames(vasilhamesAlinhados);
-        setTransbordos(transbordosAlinhados);
+        // Heals não devem competir com scroll/interação — defer para transição.
+        startTransition(() => {
+          setSaidas(applySaidaVisibility(nextList));
+          setVasilhames(vasilhamesAlinhados);
+          setTransbordos(transbordosAlinhados);
+        });
       } finally {
         setSyncing(false);
       }
@@ -455,10 +491,12 @@ export default function Saida({
             });
             void persistDeclaredVolumeDecimals(volumes);
 
-            setSaidas(applySaidaVisibility(saics));
-            setEntradas(volumes.estoque);
-            setVasilhames(volumes.vasilhames);
-            setTransbordos(volumes.transbordos);
+            startTransition(() => {
+              setSaidas(applySaidaVisibility(saics));
+              setEntradas(volumes.estoque);
+              setVasilhames(volumes.vasilhames);
+              setTransbordos(volumes.transbordos);
+            });
 
             void runHealsInBackground({
               list: saics,
@@ -598,6 +636,14 @@ export default function Saida({
     [vasilhames, transbordos, entradas]
   );
 
+  const agendamentoBySaidaId = useMemo(
+    () =>
+      isExpedicao
+        ? indexAgendamentosDisplayBySaidaId(agendamentos)
+        : null,
+    [isExpedicao, agendamentos]
+  );
+
   const filtered = useMemo(() => {
     const rows = saidas.filter((s) => {
       const matchSearch = saidaMatchesSearch(s, debouncedSearch, vasilhamesById);
@@ -654,7 +700,7 @@ export default function Saida({
         const cancelada = isSaidaCancelada(s);
         const agendamento = cancelada
           ? null
-          : findAgendamentoDisplayBySaida(agendamentos, s.id);
+          : getAgendamentoDisplayFromIndex(agendamentoBySaidaId, s.id);
 
         if (
           agendamentoFilter &&
@@ -744,7 +790,7 @@ export default function Saida({
     agendamentoFilter,
     transporteFilter,
     carregamentosHoje,
-    agendamentos,
+    agendamentoBySaidaId,
     isExpedicao,
     trackNewFromPainel,
     isNew,
@@ -752,16 +798,6 @@ export default function Saida({
     operationalModule,
     vasilhamesById,
   ]);
-
-  const totalMassaFiltrada = useMemo(
-    () =>
-      filtered.reduce(
-        (sum, s) =>
-          sum + calcSaidaQuantidadeTotal(s?.itens, { vasilhames, transbordos }),
-        0
-      ),
-    [filtered, vasilhames, transbordos]
-  );
 
   const validacaoGroupCounts = useMemo(() => {
     const counts = { pendente: 0, validado: 0, cancelado: 0 };
@@ -789,6 +825,108 @@ export default function Saida({
     const start = (page - 1) * DEFAULT_PAGE_SIZE;
     return filtered.slice(start, start + DEFAULT_PAGE_SIZE);
   }, [filtered, page]);
+
+  /** WMS NOK pré-calculado só para a página visível (índices compartilhados). */
+  const wmsMetaBySaidaId = useMemo(
+    () => buildSaidaWmsNokMetaById(pagedFiltered, wmsCtx),
+    [pagedFiltered, wmsCtx]
+  );
+
+  /** Metadados da página visível (qtd, produto, expedição) — 1 passada. */
+  const pageRowMetaBySaidaId = useMemo(() => {
+    const map = new Map();
+    const qtyCtx = { vasilhames, transbordos };
+    for (const s of pagedFiltered) {
+      const id = String(s?.id || "");
+      if (!id) continue;
+
+      const cancelada = isSaidaCancelada(s);
+      const expedicaoStatus = isExpedicao ? getExpedicaoStatus(s) : null;
+      const agendamento =
+        isExpedicao && !cancelada
+          ? getAgendamentoDisplayFromIndex(agendamentoBySaidaId, s.id)
+          : null;
+      const transporteRegistrado =
+        Boolean(isExpedicao && hasTransporte(agendamento));
+      const isValidated = isExpedicao
+        ? false
+        : !cancelada &&
+          isSaidaValidadaNoModulo(s, operationalModule) &&
+          !saidaTemItemPendenteNoModulo(s, operationalModule);
+      const hideDias =
+        cancelada ||
+        (isExpedicao ? expedicaoStatus === "expedido" : isValidated);
+
+      let quantidadeLabel = "-";
+      if (!isSaidaCargaVazia(s) && !(isExpedicao && !saidaTemProdutoInformado(s))) {
+        quantidadeLabel = formatMass(
+          calcSaidaQuantidadeTotal(s?.itens, qtyCtx),
+          { empty: "-" }
+        );
+      }
+
+      let produtosLabel = "—";
+      if (isSaidaCargaVazia(s)) {
+        const descricoes = (s.itens || [])
+          .map((item) => descricaoCarregamentoGenerico(item))
+          .filter(Boolean);
+        if (descricoes.length === 1) produtosLabel = descricoes[0];
+        else if (descricoes.length > 1) {
+          produtosLabel = `${String(descricoes.length).padStart(2, "0")} itens genéricos`;
+        } else {
+          produtosLabel = "Carregamento genérico";
+        }
+      } else if (isExpedicao && !saidaTemProdutoInformado(s)) {
+        produtosLabel = "Aguardando informações";
+      } else {
+        const distinct = new Map();
+        for (const item of s.itens || []) {
+          if (isItemSaidaVazio(item)) continue;
+          if (isTanqueVazioItem(item)) {
+            const key = `gen:${item.item_uid || descricaoCarregamentoGenerico(item)}`;
+            if (!distinct.has(key)) {
+              distinct.set(
+                key,
+                descricaoCarregamentoGenerico(item) || "Carregamento genérico"
+              );
+            }
+            continue;
+          }
+          const key = item.produto_id || item.produto_nome;
+          if (!key) continue;
+          if (!distinct.has(key)) {
+            distinct.set(key, item.produto_nome || "—");
+          }
+        }
+        const count = distinct.size;
+        if (count === 1) produtosLabel = [...distinct.values()][0];
+        else if (count > 1) {
+          produtosLabel = `${String(count).padStart(2, "0")} Produtos`;
+        }
+      }
+
+      map.set(id, {
+        cancelada,
+        expedicaoStatus,
+        agendamento,
+        transporteRegistrado,
+        isValidated,
+        hideDias,
+        quantidadeLabel,
+        produtosLabel,
+        slotRef: agendamento ? formatSlotRef(agendamento) : "",
+      });
+    }
+    return map;
+  }, [
+    pagedFiltered,
+    vasilhames,
+    transbordos,
+    isExpedicao,
+    agendamentoBySaidaId,
+    expedidasIds,
+    operationalModule,
+  ]);
 
   const DIAS_SEMANA = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
@@ -819,58 +957,6 @@ export default function Saida({
     if (dias === 0)
       return <span className="text-amber-600 font-medium">Hoje</span>;
     return <span className="text-green-600 font-medium">{dias} dia(s)</span>;
-  };
-
-  const renderProdutosLabel = (s) => {
-    if (isSaidaCargaVazia(s)) {
-      const descricoes = (s.itens || [])
-        .map((item) => descricaoCarregamentoGenerico(item))
-        .filter(Boolean);
-      if (descricoes.length === 1) return descricoes[0];
-      if (descricoes.length > 1) {
-        return `${String(descricoes.length).padStart(2, "0")} itens genéricos`;
-      }
-      return "Carregamento genérico";
-    }
-    // Comercial: saída agendada antes do cliente informar produto/tanque.
-    if (isExpedicao && !saidaTemProdutoInformado(s)) {
-      return "Aguardando informações";
-    }
-    const itens = s.itens || [];
-    const distinct = new Map();
-    for (const item of itens) {
-      if (isItemSaidaVazio(item)) continue;
-      if (isTanqueVazioItem(item)) {
-        const key = `gen:${item.item_uid || descricaoCarregamentoGenerico(item)}`;
-        if (!distinct.has(key)) {
-          distinct.set(
-            key,
-            descricaoCarregamentoGenerico(item) || "Carregamento genérico"
-          );
-        }
-        continue;
-      }
-      const key = item.produto_id || item.produto_nome;
-      if (!key) continue;
-      if (!distinct.has(key)) {
-        distinct.set(key, item.produto_nome || "—");
-      }
-    }
-    const count = distinct.size;
-    if (count === 0) return "—";
-    if (count === 1) return [...distinct.values()][0];
-    const text = String(count).padStart(2, "0");
-    return `${text} Produtos`;
-  };
-
-  /** Sempre a partir dos itens atuais — não depende de `quantidade_total` desatualizado. */
-  const quantidadeTotalSaida = (s) =>
-    calcSaidaQuantidadeTotal(s?.itens, { vasilhames, transbordos });
-
-  const renderQuantidadeTotal = (s) => {
-    if (isSaidaCargaVazia(s)) return "-";
-    if (isExpedicao && !saidaTemProdutoInformado(s)) return "-";
-    return formatMass(quantidadeTotalSaida(s), { empty: "-" });
   };
 
   const handleSaveTransporte = async ({ transportadora, motorista, placa }) => {
@@ -1113,15 +1199,10 @@ export default function Saida({
 
         {/* Filters */}
         <div className="flex items-center gap-3 flex-wrap">
-          <div className="relative flex-1 min-w-[220px] max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por código, cliente, pedido, lote ou tanque..."
-              className="pl-10 bg-card"
-            />
-          </div>
+          <SaidaSearchInput
+            onDebouncedChange={handleDebouncedSearch}
+            placeholder="Buscar por código, cliente, pedido, lote ou tanque..."
+          />
           <div className="w-56">
             <SearchableSelect
               value={clienteFilter}
@@ -1241,34 +1322,22 @@ export default function Saida({
                 </tr>
               ) : (
                 pagedFiltered.map((s, i) => {
-                  const expedicaoStatus = isExpedicao
-                    ? getExpedicaoStatus(s)
-                    : null;
-                  const agendamento = isExpedicao
-                    ? findAgendamentoDisplayBySaida(agendamentos, s.id)
-                    : null;
-                  const transporteRegistrado =
-                    isExpedicao && hasTransporte(agendamento);
-                  const cancelada = isSaidaCancelada(s);
-                  const isValidated = isExpedicao
-                    ? false
-                    : isSaidaValidadaNaLista(s);
-                  const hideDias =
-                    cancelada ||
-                    (isExpedicao
-                      ? expedicaoStatus === "expedido"
-                      : isValidated);
+                  const rowMeta = pageRowMetaBySaidaId.get(String(s.id)) || {};
+                  const {
+                    cancelada = false,
+                    expedicaoStatus = null,
+                    agendamento = null,
+                    transporteRegistrado = false,
+                    isValidated = false,
+                    hideDias = false,
+                    quantidadeLabel = "-",
+                    produtosLabel = "—",
+                    slotRef = "",
+                  } = rowMeta;
                   const isNova = trackNewFromPainel && isNew(s.id);
-                  const wmsNok = saidaTemItemWmsNok(s, wmsCtx);
-                  const wmsAlert = wmsNok
-                    ? formatWmsNokAlertMessage(
-                        listSaidaWmsNokOrigins(s, wmsCtx)
-                      )
-                    : "";
-                  const next = pagedFiltered[i + 1];
-                  const isLastNova =
-                    isNova &&
-                    (!next || !(trackNewFromPainel && isNew(next.id)));
+                  const wmsMeta = wmsMetaBySaidaId.get(String(s.id));
+                  const wmsNok = Boolean(wmsMeta?.nok);
+                  const wmsAlert = wmsMeta?.alert || "";
 
                   const getGroupKey = (row) => {
                     if (isSaidaCancelada(row)) return "cancelado";
@@ -1307,7 +1376,7 @@ export default function Saida({
                       </tr>
                     )}
                   <tr
-                    className={`transition-opacity duration-150 ${
+                    className={`${
                       removingId === s.id ? "opacity-0" : ""
                     } ${
                       isNova
@@ -1327,7 +1396,7 @@ export default function Saida({
                             aria-label={wmsAlert}
                           />
                         ) : null}
-                        {trackNewFromPainel && isNew(s.id) ? (
+                        {isNova ? (
                           <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none bg-primary/10 text-primary">
                             Novo
                           </span>
@@ -1357,10 +1426,10 @@ export default function Saida({
                     </td>
                     <td className="px-5 py-3 text-foreground">{s.cliente_nome || "-"}</td>
                     <td className="px-5 py-3 text-muted-foreground">
-                      {renderProdutosLabel(s)}
+                      {produtosLabel}
                     </td>
                     <td className="px-5 py-3 font-medium text-foreground">
-                      {renderQuantidadeTotal(s)}
+                      {quantidadeLabel}
                     </td>
                     {isExpedicao && (
                       <>
@@ -1377,7 +1446,7 @@ export default function Saida({
                                   : 'bg-green-50 text-green-700 border-green-300'
                               }`}
                             >
-                              {formatSlotRef(agendamento)}
+                              {slotRef}
                             </span>
                           ) : (
                             <span className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold border bg-amber-50 text-amber-700 border-amber-300">
@@ -1532,12 +1601,6 @@ export default function Saida({
                   {filtered.length}
                 </span>
               </span>
-              <span>
-                Quantidade total:{" "}
-                <span className="font-medium text-foreground">
-                  {formatMass(totalMassaFiltrada)} kg
-                </span>
-              </span>
             </>
           }
         />
@@ -1558,14 +1621,17 @@ export default function Saida({
         checklistItems={
           isExpedicao
             ? checklistItemsFromBooking(
-                findAgendamentoDisplayBySaida(agendamentos, viewSaida?.id),
+                getAgendamentoDisplayFromIndex(
+                  agendamentoBySaidaId,
+                  viewSaida?.id
+                ),
                 viewSaida?.id
               )
             : null
         }
         agendamento={
           isExpedicao
-            ? findAgendamentoDisplayBySaida(agendamentos, viewSaida?.id)
+            ? getAgendamentoDisplayFromIndex(agendamentoBySaidaId, viewSaida?.id)
             : null
         }
         highlightModule={isModuloOperacional ? operationalModule : null}

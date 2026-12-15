@@ -1,5 +1,6 @@
 import { estoqueIdsFromSaidaItem } from "@painel/lib/saidaEmbaladoLotes";
 import {
+  buildSaidaConvencionalEstoqueIndex,
   resolveEstoqueIdsFromSaidaConvencional,
 } from "@transbordo/lib/estoqueSaldo";
 import { formatEstoqueCodigo } from "@transbordo/lib/estoqueCodigo";
@@ -18,6 +19,15 @@ export const ESTOQUE_STATUS_WMS_EVENT = "chemctrl:estoque-status-wms";
 function sameId(a, b) {
   if (a == null || b == null) return false;
   return String(a) === String(b);
+}
+
+function buildEstoqueById(estoque = []) {
+  const map = new Map();
+  for (const row of estoque || []) {
+    if (row?.id == null) continue;
+    map.set(String(row.id), row);
+  }
+  return map;
 }
 
 /** Aplica patch de status_wms em uma lista de estoque (imutável). */
@@ -49,7 +59,7 @@ function isTipoEmbaladoOuVasilhame(item) {
  */
 export function resolveEstoqueIdsForSaidaItemWms(
   item,
-  { vasilhames = [], transbordos = [], estoque = [] } = {}
+  { vasilhames = [], transbordos = [], estoque = [], convencionalIndex = null } = {}
 ) {
   if (isTanqueVazioItem(item)) return [];
   if (!isTipoEmbaladoOuVasilhame(item)) return [];
@@ -62,7 +72,8 @@ export function resolveEstoqueIdsForSaidaItemWms(
     [item],
     vasilhames,
     transbordos,
-    estoque
+    estoque,
+    convencionalIndex
   );
 }
 
@@ -73,20 +84,28 @@ export function resolveEstoqueIdsForSaidaItemWms(
  */
 export function listSaidaItemWmsNokOrigins(
   item,
-  { vasilhames = [], transbordos = [], estoque = [] } = {}
+  {
+    vasilhames = [],
+    transbordos = [],
+    estoque = [],
+    estoqueById = null,
+    convencionalIndex = null,
+  } = {}
 ) {
   if (isTanqueVazioItem(item)) return [];
   const ids = resolveEstoqueIdsForSaidaItemWms(item, {
     vasilhames,
     transbordos,
     estoque,
+    convencionalIndex,
   });
   if (ids.length === 0) return [];
 
+  const byId = estoqueById || buildEstoqueById(estoque);
   const origins = [];
   const seen = new Set();
   for (const id of ids) {
-    const row = (estoque || []).find((e) => sameId(e?.id, id));
+    const row = byId.get(String(id));
     if (!row || row.status_wms) continue;
     const key = String(row.id);
     if (seen.has(key)) continue;
@@ -134,26 +153,37 @@ export function formatWmsNokAlertMessage(origins = []) {
  */
 export function isSaidaItemWmsNok(
   item,
-  { vasilhames = [], transbordos = [], estoque = [] } = {}
+  { vasilhames = [], transbordos = [], estoque = [], estoqueById = null, convencionalIndex = null } = {}
 ) {
-  return listSaidaItemWmsNokOrigins(item, { vasilhames, transbordos, estoque })
-    .length > 0;
+  return listSaidaItemWmsNokOrigins(item, {
+    vasilhames,
+    transbordos,
+    estoque,
+    estoqueById,
+    convencionalIndex,
+  }).length > 0;
 }
 
 /** True se a saída tem ao menos um item embalado/vasilhame com WMS NOK. */
 export function saidaTemItemWmsNok(
   saida,
-  { vasilhames = [], transbordos = [], estoque = [] } = {}
+  { vasilhames = [], transbordos = [], estoque = [], estoqueById = null, convencionalIndex = null } = {}
 ) {
   return (saida?.itens || []).some((item) =>
-    isSaidaItemWmsNok(item, { vasilhames, transbordos, estoque })
+    isSaidaItemWmsNok(item, {
+      vasilhames,
+      transbordos,
+      estoque,
+      estoqueById,
+      convencionalIndex,
+    })
   );
 }
 
 /** Todas as origens NOK da saída (deduplicadas por id de estoque). */
 export function listSaidaWmsNokOrigins(
   saida,
-  { vasilhames = [], transbordos = [], estoque = [] } = {}
+  { vasilhames = [], transbordos = [], estoque = [], estoqueById = null, convencionalIndex = null } = {}
 ) {
   const seen = new Set();
   const out = [];
@@ -162,6 +192,8 @@ export function listSaidaWmsNokOrigins(
       vasilhames,
       transbordos,
       estoque,
+      estoqueById,
+      convencionalIndex,
     })) {
       const key = String(origin.id);
       if (seen.has(key)) continue;
@@ -170,6 +202,44 @@ export function listSaidaWmsNokOrigins(
     }
   }
   return out;
+}
+
+/**
+ * Pré-calcula alerta WMS por saída (uma passada com índices compartilhados).
+ * Retorna Map<saidaId, { nok: boolean, alert: string }>.
+ */
+export function buildSaidaWmsNokMetaById(
+  saidas = [],
+  { vasilhames = [], transbordos = [], estoque = [] } = {}
+) {
+  const meta = new Map();
+  const list = Array.isArray(saidas) ? saidas : [];
+  if (list.length === 0) return meta;
+
+  const estoqueById = buildEstoqueById(estoque);
+  const convencionalIndex = buildSaidaConvencionalEstoqueIndex(
+    vasilhames,
+    transbordos
+  );
+  const ctx = {
+    vasilhames,
+    transbordos,
+    estoque,
+    estoqueById,
+    convencionalIndex,
+  };
+
+  for (const saida of list) {
+    const id = saida?.id;
+    if (id == null) continue;
+    const origins = listSaidaWmsNokOrigins(saida, ctx);
+    const nok = origins.length > 0;
+    meta.set(String(id), {
+      nok,
+      alert: nok ? formatWmsNokAlertMessage(origins) : "",
+    });
+  }
+  return meta;
 }
 
 export { WMS_ALERT_TITLE };

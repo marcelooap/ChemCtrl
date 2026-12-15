@@ -487,6 +487,33 @@ export function findAgendamentoBySaida(agendamentos = [], saidaId) {
   );
 }
 
+function agendamentoDisplayRank(status) {
+  if (status === 'agendado') return 2;
+  if (status === 'concluido') return 1;
+  return 0;
+}
+
+/**
+ * Índice saida_id → agendamento de exibição (agendado > concluido > outros).
+ * Evita filter O(n) por linha em listagens grandes.
+ */
+export function indexAgendamentosDisplayBySaidaId(agendamentos = []) {
+  const map = new Map();
+  for (const row of agendamentos || []) {
+    const saidaId = row?.saida_id;
+    if (saidaId == null || row.status === 'cancelado') continue;
+    const key = String(saidaId);
+    const existing = map.get(key);
+    if (
+      !existing ||
+      agendamentoDisplayRank(row.status) > agendamentoDisplayRank(existing.status)
+    ) {
+      map.set(key, row);
+    }
+  }
+  return map;
+}
+
 /** Agendamento ativo ou concluído (para exibição em listagens). */
 export function findAgendamentoDisplayBySaida(agendamentos = [], saidaId) {
   if (!saidaId) return null;
@@ -501,6 +528,12 @@ export function findAgendamentoDisplayBySaida(agendamentos = [], saidaId) {
     matches[0] ||
     null
   );
+}
+
+/** Lookup O(1) quando o índice já foi montado. */
+export function getAgendamentoDisplayFromIndex(index, saidaId) {
+  if (!saidaId || !index) return null;
+  return index.get(String(saidaId)) || null;
 }
 
 function bookingPayload({ dateIso, horario, tipo, saida, user, observacao }) {

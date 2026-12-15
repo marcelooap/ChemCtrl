@@ -1,4 +1,4 @@
-import React, { memo, useState } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import { Outlet, Navigate, useLocation } from 'react-router-dom';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
 import { AppTopBar } from '@shared/components/layout/AppTopBar';
@@ -33,6 +33,8 @@ export default function AppShell({
 }) {
   const { user } = useInternalAuth();
   const [collapsed, setCollapsed] = useState(true);
+  const fallbackOutletContext = useMemo(() => ({ user }), [user]);
+  const resolvedOutletContext = outletContext ?? fallbackOutletContext;
 
   if (requireAuth && !user) {
     return <Navigate to="/login" replace />;
@@ -63,7 +65,7 @@ export default function AppShell({
           <AppTopBar {...(topBarProps || {})} />
           {banner}
           <div className={`flex min-h-0 flex-1 flex-col ${contentClassName}`}>
-            <MemoOutlet context={outletContext ?? { user }} />
+            <MemoOutlet context={resolvedOutletContext} />
           </div>
         </div>
       </main>
