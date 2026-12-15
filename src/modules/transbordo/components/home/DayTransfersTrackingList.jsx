@@ -73,7 +73,7 @@ function TypeChip({ label, tone = "muted" }) {
 
   return (
     <span
-      className={`inline-flex items-center px-1.5 py-0 rounded-md text-[10px] font-semibold leading-5 border truncate max-w-[6.5rem] shrink-0 ${toneClass}`}
+      className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold leading-5 border truncate max-w-[9.5rem] shrink-0 ${toneClass}`}
       title={label}
     >
       {label}
@@ -86,7 +86,7 @@ function DeParaCell({ from, to, fromList = [], toList = [] }) {
   const dests = toList.length ? toList : to && to !== "—" ? [to] : [];
 
   return (
-    <div className="flex items-center gap-1 min-w-0 flex-nowrap overflow-hidden">
+    <div className="flex items-center gap-1.5 min-w-0 flex-nowrap overflow-hidden">
       {origins.length === 0 ? (
         <TypeChip label="—" />
       ) : (
@@ -94,7 +94,7 @@ function DeParaCell({ from, to, fromList = [], toList = [] }) {
           <TypeChip key={`from-${label}`} label={label} tone="from" />
         ))
       )}
-      <ArrowRight className="w-3 h-3 text-muted-foreground shrink-0" />
+      <ArrowRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
       {dests.length === 0 ? (
         <TypeChip label="—" />
       ) : (
@@ -103,7 +103,7 @@ function DeParaCell({ from, to, fromList = [], toList = [] }) {
         ))
       )}
       {(origins.length > 2 || dests.length > 2) && (
-        <span className="text-[10px] text-muted-foreground shrink-0">+</span>
+        <span className="text-xs text-muted-foreground shrink-0">+</span>
       )}
     </div>
   );
@@ -120,22 +120,22 @@ function shortOperatorName(nome) {
 
 function OperatorPills({ operadores = [] }) {
   if (!operadores.length) {
-    return <span className="text-xs text-muted-foreground">—</span>;
+    return <span className="text-sm text-muted-foreground">—</span>;
   }
 
   return (
-    <div className="flex items-center gap-1 flex-nowrap min-w-0 overflow-hidden">
+    <div className="flex items-center gap-1.5 flex-nowrap min-w-0 overflow-hidden">
       {operadores.slice(0, 2).map((nome) => (
         <span
           key={nome}
-          className="inline-flex items-center px-1.5 py-0 rounded-full text-[10px] font-medium leading-5 bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 border border-cyan-500/25 whitespace-nowrap shrink-0"
+          className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium leading-5 bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 border border-cyan-500/25 whitespace-nowrap shrink-0"
           title={nome}
         >
           {shortOperatorName(nome)}
         </span>
       ))}
       {operadores.length > 2 && (
-        <span className="text-[10px] text-muted-foreground shrink-0">
+        <span className="text-xs text-muted-foreground shrink-0">
           +{operadores.length - 2}
         </span>
       )}
@@ -174,24 +174,25 @@ export default function DayTransfersTrackingList({
 
   return (
     <div>
-      <div className="p-2.5 space-y-1.5">
+      <div className="p-3 space-y-2">
         {visibleRows.map((op, idx) => (
             <div
               key={op.id || `${op.numero}-${idx}`}
-              className="rounded-lg border border-border bg-muted/25 dark:bg-slate-900/50 hover:bg-muted/45 dark:hover:bg-slate-800/60 transition-colors px-3 py-1.5"
+              className="rounded-lg border border-border bg-muted/25 dark:bg-slate-900/50 hover:bg-muted/45 dark:hover:bg-slate-800/60 transition-colors px-3.5 py-2"
             >
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-2 gap-y-1 items-center min-w-0">
-                <div className="min-w-0">
-                  <p className="text-[10px] text-muted-foreground leading-none mb-0.5">
+              {/* Mesma trilha em todos os cards: label e valor compartilham o início da coluna. */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[5.25rem_minmax(0,1.15fr)_minmax(0,1.25fr)_6.5rem_minmax(0,1fr)] gap-x-4 gap-y-1.5 items-start min-w-0">
+                <div className="min-w-0 flex flex-col items-start gap-1">
+                  <p className="text-[11px] text-muted-foreground leading-none">
                     Código
                   </p>
-                  <span className="inline-flex items-center px-2 py-0 rounded-full text-[11px] font-mono font-semibold leading-5 bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 border border-cyan-500/25">
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold leading-5 bg-cyan-500/15 text-cyan-700 dark:text-cyan-400 border border-cyan-500/25">
                     {op.numero}
                   </span>
                 </div>
 
-                <div className="min-w-0 col-span-2">
-                  <p className="text-[10px] text-muted-foreground leading-none mb-0.5">
+                <div className="min-w-0 flex flex-col items-start gap-1">
+                  <p className="text-[11px] text-muted-foreground leading-none">
                     De → Para
                   </p>
                   <DeParaCell
@@ -202,31 +203,31 @@ export default function DayTransfersTrackingList({
                   />
                 </div>
 
-                <div className="min-w-0">
-                  <p className="text-[10px] text-muted-foreground leading-none mb-0.5">
+                <div className="min-w-0 flex flex-col items-start gap-1">
+                  <p className="text-[11px] text-muted-foreground leading-none">
                     Cliente
                   </p>
                   <p
-                    className="text-xs text-foreground/90 truncate leading-5"
+                    className="text-sm text-foreground/90 truncate leading-5 w-full"
                     title={op.cliente}
                   >
                     {op.cliente}
                   </p>
                 </div>
 
-                <div className="min-w-0">
-                  <p className="text-[10px] text-muted-foreground leading-none mb-0.5">
+                <div className="min-w-0 flex flex-col items-start gap-1">
+                  <p className="text-[11px] text-muted-foreground leading-none">
                     Volume
                   </p>
-                  <p className="text-xs font-bold tabular-nums text-cyan-600 dark:text-cyan-400 leading-5">
+                  <p className="text-sm font-bold tabular-nums text-cyan-600 dark:text-cyan-400 leading-5">
                     {typeof op.volumeNum === "number"
                       ? `${formatVolume(op.volumeNum)} L`
                       : op.volume}
                   </p>
                 </div>
 
-                <div className="min-w-0">
-                  <p className="text-[10px] text-muted-foreground leading-none mb-0.5">
+                <div className="min-w-0 flex flex-col items-start gap-1">
+                  <p className="text-[11px] text-muted-foreground leading-none">
                     Operadores
                   </p>
                   <OperatorPills operadores={op.operadores} />
