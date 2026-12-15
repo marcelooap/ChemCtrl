@@ -29,9 +29,7 @@ export function resolvePermissions(user) {
   return augmentFiltracaoPermissions(
     augmentTransbordoPermissions(
       augmentConfiguracaoPermissions(
-        augmentProgrammingPermissions(
-          augmentLogisticaPermissions(augmentQualityAnalysesPermissions(base))
-        )
+        augmentLogisticaPermissions(augmentQualityAnalysesPermissions(base))
       ),
       user
     ),
@@ -109,16 +107,6 @@ export function augmentFiltracaoPermissions(permissions, user) {
     if (set.has(`tb_filtracao.${action}`)) set.add(`tb_insumos.${action}`);
   }
 
-  return Array.from(set);
-}
-
-/** Bridge: Programação herda o acesso de Pedidos até os perfis serem re-semeados. */
-export function augmentProgrammingPermissions(permissions) {
-  const set = new Set(permissions || []);
-  if (set.has('orders.view')) set.add('programming.view');
-  if (set.has('orders.create')) set.add('programming.create');
-  if (set.has('orders.edit')) set.add('programming.edit');
-  if (set.has('orders.delete')) set.add('programming.delete');
   return Array.from(set);
 }
 

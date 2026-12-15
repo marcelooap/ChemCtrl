@@ -34,7 +34,7 @@ Tabelas que exigem mapa (PK text → uuid):
   usuarios, receitas, pedidos, producoes, estoque_mp, movimentos_mp,
   tanques_ind, transferencias_ind, vasilhames_producao, composicao_vasilhame_producao,
   checklist_producao, cq_resultados, cq_especificacoes, ensaios, inventarios_mp,
-  equipamentos_lab, programacao_demanda, validacoes_mp
+  equipamentos_lab, validacoes_mp
 
 Tabelas que NÃO precisam de remap de PK (já uuid):
   clientes, produtos, isotanques, entradas, estoque, transbordos, vasilhames,

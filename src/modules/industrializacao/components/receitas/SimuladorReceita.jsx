@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { base44 } from '@industrializacao/api/base44Client';
 import { useRealtimeEntity } from '@industrializacao/hooks/useRealtimeEntity';
@@ -208,7 +208,13 @@ function generateSimulacaoPDF({ recipe, volume, density, mass, rows, user, lang 
 }
 
 // ── Componente principal ──────────────────────────────────────────────────────
-export default function SimuladorReceita({ recipes, open, onOpenChange }) {
+export default function SimuladorReceita({
+  recipes,
+  open,
+  onOpenChange,
+  initialProduct = '',
+  initialVolume = '',
+}) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const { user: internalUser } = useInternalAuth();
@@ -242,6 +248,23 @@ export default function SimuladorReceita({ recipes, open, onOpenChange }) {
       cancelled = true;
     };
   }, [open]);
+
+  // Prefill product / volume / density once when the dialog opens with initial values
+  const wasOpenRef = useRef(false);
+  useEffect(() => {
+    if (open && !wasOpenRef.current) {
+      const productName = (initialProduct || '').trim();
+      if (productName) {
+        setSelectedProduct(productName);
+        const r = getLatestRecipeForProduct(recipes, productName);
+        if (r) setDensity(String(r.density ?? ''));
+      }
+      if (initialVolume != null && initialVolume !== '') {
+        setVolume(String(initialVolume));
+      }
+    }
+    wasOpenRef.current = open;
+  }, [open, initialProduct, initialVolume, recipes]);
 
   const productOptions = useMemo(
     () =>

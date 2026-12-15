@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FlaskConical, Plus, Search } from 'lucide-react';
 import { base44 } from '@industrializacao/api/base44Client';
@@ -15,11 +15,13 @@ import EquipmentViewDialog from '@industrializacao/components/equipamentos/Equip
 import EquipmentFilePreview, { useEquipmentFile } from '@industrializacao/components/equipamentos/EquipmentFilePreview';
 import PrintEquipmentLabelDialog from '@industrializacao/components/equipamentos/PrintEquipmentLabelDialog';
 import { parseJsonArray } from '@industrializacao/lib/equipmentFiles';
+import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
 
 export default function EquipamentosLab() {
   const { t } = useTranslation();
   const { data: rawEquipments, loading } = useRealtimeEntity('LabEquipment', () => base44.entities.LabEquipment.list('-created_date'));
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [statusFilter, setStatusFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [formOpen, setFormOpen] = useState(false);
@@ -68,14 +70,19 @@ export default function EquipamentosLab() {
   }, [rawEquipments]);
 
   const filtered = useMemo(() => {
-    const q = search.toLowerCase();
+    const q = debouncedSearch.toLowerCase().trim();
     return (equipments || []).filter((e) => {
       const matchSearch = !q || [e.name, e.patrimony_number, e.manufacturer, e.model].some((v) => (v || '').toLowerCase().includes(q));
       const matchType = typeFilter === 'all' || e.type === typeFilter;
       const matchStatus = statusFilter === 'all' || getEquipmentStatus(e.next_calibration_date).key === statusFilter;
       return matchSearch && matchType && matchStatus;
     });
-  }, [equipments, search, statusFilter, typeFilter]);
+  }, [equipments, debouncedSearch, statusFilter, typeFilter]);
+
+  const openNew = useCallback(() => {
+    setEditing(null);
+    setFormOpen(true);
+  }, []);
 
   const sanitizePayload = (data) => {
     const next = { ...data };
@@ -142,7 +149,7 @@ export default function EquipamentosLab() {
               <p className="text-sm text-muted-foreground">{t('quality.equipmentLab.subtitle')}</p>
             </div>
           </div>
-          <Button onClick={() => { setEditing(null); setFormOpen(true); }} className="shrink-0 text-white" style={{ background: '#2563EB' }}>
+          <Button onClick={openNew} className="shrink-0 text-white" style={{ background: '#2563EB' }}>
             <Plus className="w-4 h-4" /> {t('quality.equipmentLab.newEquipment')}
           </Button>
         </div>
@@ -203,21 +210,29 @@ export default function EquipamentosLab() {
         )}
       </div>
 
-      <EquipmentFormDialog open={formOpen} onClose={() => setFormOpen(false)} onSave={handleSave} equipment={editing} />
-      <CalibrationDialog open={!!calibrating} onClose={() => setCalibrating(null)} onSave={handleCalibration} equipment={calibrating} />
-      <EquipmentViewDialog
-        open={!!viewing}
-        onClose={() => setViewing(null)}
-        equipment={viewing}
-        onViewFile={equipmentFile.viewFile}
-        onDownloadFile={equipmentFile.downloadFile}
-        fileLoadingKey={equipmentFile.loadingKey}
-      />
-      <PrintEquipmentLabelDialog
-        open={!!labelTarget}
-        onOpenChange={(open) => { if (!open) setLabelTarget(null); }}
-        equipment={labelTarget}
-      />
+      {formOpen && (
+        <EquipmentFormDialog open={formOpen} onClose={() => setFormOpen(false)} onSave={handleSave} equipment={editing} />
+      )}
+      {calibrating && (
+        <CalibrationDialog open onClose={() => setCalibrating(null)} onSave={handleCalibration} equipment={calibrating} />
+      )}
+      {viewing && (
+        <EquipmentViewDialog
+          open
+          onClose={() => setViewing(null)}
+          equipment={viewing}
+          onViewFile={equipmentFile.viewFile}
+          onDownloadFile={equipmentFile.downloadFile}
+          fileLoadingKey={equipmentFile.loadingKey}
+        />
+      )}
+      {labelTarget && (
+        <PrintEquipmentLabelDialog
+          open
+          onOpenChange={(open) => { if (!open) setLabelTarget(null); }}
+          equipment={labelTarget}
+        />
+      )}
       <EquipmentFilePreview
         preview={equipmentFile.preview}
         onClose={equipmentFile.closePreview}

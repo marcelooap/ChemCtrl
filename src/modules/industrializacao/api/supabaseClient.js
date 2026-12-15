@@ -70,7 +70,6 @@ const entityTableMap = {
   // Ajuste 01; resolvePhysicalTable faz fallback transitório.
   LabEquipment: '01_cadastro_equipamentoslab',
   ProductionChecklist: '01_checklist_op',
-  ProductionSchedule: 'ind_programacao_demanda',
 };
 export { entityTableMap };
 
@@ -250,7 +249,7 @@ const cleanData = (data) => {
 };
 
 /** Tables introduced by later migrations — list/filter must not break core flows if absent. */
-const OPTIONAL_TABLES = new Set(['ind_programacao_demanda']);
+const OPTIONAL_TABLES = new Set();
 
 const isMissingTableError = (code, msg) => {
   const m = String(msg || '');

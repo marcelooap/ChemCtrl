@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { base44 } from '@industrializacao/api/base44Client';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
@@ -162,13 +162,13 @@ export default function QualityAnalysisDialog({
     });
   };
 
-  const overallStatus = (() => {
+  const overallStatus = useMemo(() => {
     const statuses = analysisForm.results.map((r) => r.status);
     if (statuses.length === 0 || statuses.some((s) => s === '—')) return null;
     if (statuses.every((s) => s === 'Aprovado')) return 'Aprovado';
     if (statuses.some((s) => s === 'Reprovado')) return 'Reprovado';
     return 'Aprovado';
-  })();
+  }, [analysisForm.results]);
 
   const saveAndApprove = async (status) => {
     if (!production) return;
@@ -265,7 +265,7 @@ export default function QualityAnalysisDialog({
             {t('quality.producoesCq.dialogTitle', { product: production?.product, lot: production?.lot })}
           </DialogTitle>
         </DialogHeader>
-        {production && (
+        {open && production && (
           <div>
             <div className="grid grid-cols-3 gap-3 text-sm mb-4 bg-muted/50 rounded-lg p-3">
               <div>
@@ -382,7 +382,7 @@ export default function QualityAnalysisDialog({
                 className="w-full border rounded-md px-3 py-2 text-sm"
                 rows={2}
                 value={analysisForm.observations}
-                onChange={(e) => setAnalysisForm({ ...analysisForm, observations: e.target.value })}
+                onChange={(e) => setAnalysisForm((prev) => ({ ...prev, observations: e.target.value }))}
               />
             </div>
 

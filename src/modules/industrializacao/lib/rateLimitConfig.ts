@@ -95,7 +95,6 @@ export const CACHE_TTL_BY_ENTITY: Record<string, number> = {
   RawMaterialStock: 0,
   StockMovement: 0,
   ProductionChecklist: 0,
-  ProductionSchedule: 0,
 };
 export const CACHE_TTL_DEFAULT = 20_000;
 export const CACHE_TTL_PUBLIC = 15_000;

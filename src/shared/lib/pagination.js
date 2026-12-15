@@ -27,7 +27,7 @@ export const LIST_PROJECTIONS = {
   // raw_materials_used é necessário na lista: visualizar e cancelar OP usam o
   // registro da listagem; sem ele as MPs somem e o estoque não é devolvido.
   // volume_apontado/volume_pendente: necessários para isComplementPending (badge + ícone PackagePlus).
-  Production: 'id,created_date,updated_date,op_number,misturador,product,client,lot,status,volume,density,mass,order_id,client_order,recipe_id,recipe_revision,end_time,invoiced,fractional_supply,complement_status,complement_packaging,complement_container_id,volume_apontado,volume_pendente,packaging_type,packaging_info,unit_price,total_value,raw_materials_used,public_token',
+  Production: 'id,created_date,updated_date,op_number,misturador,product,client,lot,status,volume,density,mass,order_id,client_order,recipe_id,recipe_revision,end_time,invoiced,fractional_supply,complement_status,complement_packaging,complement_container_id,volume_apontado,volume_pendente,packaging_type,packaging_info,unit_price,total_value,raw_materials_used,public_token,bypass_qc,date,priority,start_time',
   RawMaterialStock: 'id,created_date,updated_date,entry_id,mp_code,mp_name,client,lot,current_stock,unit,status_wms,expiry_date',
   // Tabela unificada 01_vasilhames (Industrialização + Transbordo + composição JSONB).
   '01_vasilhames':

@@ -18,7 +18,6 @@ ALTER TABLE usuarios REPLICA IDENTITY FULL;
 ALTER TABLE cq_especificacoes REPLICA IDENTITY FULL;
 ALTER TABLE cq_resultados REPLICA IDENTITY FULL;
 ALTER TABLE equipamentos_lab REPLICA IDENTITY FULL;
-ALTER TABLE programacao_demanda REPLICA IDENTITY FULL;
 ALTER TABLE saidas REPLICA IDENTITY FULL;
 ALTER TABLE saida_leituras REPLICA IDENTITY FULL;
 ALTER TABLE transbordo_validacoes REPLICA IDENTITY FULL;
@@ -32,7 +31,7 @@ DECLARE
     'producoes','pedidos','vasilhames_producao','composicao_vasilhame_producao',
     'transferencias_ind','estoque_mp','movimentos_mp','receitas','tanques_ind',
     'inventarios_mp','usuarios','cq_especificacoes','cq_resultados',
-    'equipamentos_lab','programacao_demanda','saidas','saida_leituras',
+    'equipamentos_lab','saidas','saida_leituras',
     'transbordo_validacoes','validacoes_mp','validacao_leituras'
   ];
 BEGIN

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Eye, MapPin, Calendar, Package, Clock } from 'lucide-react';
 import { brasiliaDate, waitInterval } from '@industrializacao/lib/brasilTime';
@@ -20,7 +20,7 @@ const priorityColors = {
   Alta: 'bg-red-100 text-red-700 dark:bg-red-900/50 dark:text-red-300',
 };
 
-export default function ProductionCard({ prod, onView, children }) {
+function ProductionCard({ prod, onView, children }) {
   const { t, i18n } = useTranslation();
   const cfg = statusConfig[prod.status] || statusConfig['Aguardando Início'];
   return (
@@ -69,3 +69,5 @@ export default function ProductionCard({ prod, onView, children }) {
     </div>
   );
 }
+
+export default memo(ProductionCard);

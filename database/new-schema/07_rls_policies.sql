@@ -16,7 +16,7 @@ DECLARE
     'receitas','pedidos','producoes','estoque_mp','movimentos_mp','tanques_ind',
     'transferencias_ind','vasilhames_producao','composicao_vasilhame_producao',
     'checklist_producao','cq_resultados','cq_especificacoes','ensaios',
-    'inventarios_mp','equipamentos_lab','programacao_demanda','validacoes_mp'
+    'inventarios_mp','equipamentos_lab','validacoes_mp'
   ];
 BEGIN
   FOREACH t IN ARRAY tables LOOP

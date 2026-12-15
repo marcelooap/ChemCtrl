@@ -155,8 +155,7 @@ DECLARE
     't_filtracoes',
     't_saida_leituras',
     't_validacao_leituras',
-    'ind_retornos_perdas',
-    'ind_programacao_demanda'
+    'ind_retornos_perdas'
   ];
 BEGIN
   FOREACH v_tbl IN ARRAY v_tables LOOP

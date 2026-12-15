@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef, startTransition } from 'react';
 import { useTranslation } from 'react-i18next';
 import { base44 } from '@industrializacao/api/base44Client';
 import { useQualityTests } from '@industrializacao/hooks/useQualityTests';
@@ -14,6 +14,9 @@ import { Switch } from '@shared/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@shared/components/ui/dialog';
 import { useToast } from '@shared/components/ui/use-toast';
 import { cn } from '@shared/lib/utils';
+import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
+
+const ROW_STYLE = { contentVisibility: 'auto', containIntrinsicSize: '0 44px' };
 
 const normalizeName = (name) => (name || '').trim();
 const nameKey = (name) => normalizeName(name).toLocaleUpperCase('pt-BR');
@@ -61,6 +64,7 @@ export default function ListaEnsaios() {
   const backfillCreatedByRef = useRef(false);
 
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 250);
   const [showForm, setShowForm] = useState(false);
   const [showView, setShowView] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -68,19 +72,23 @@ export default function ListaEnsaios() {
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
 
-  const loadCatalog = useCallback(async () => {
-    setLoadingCatalog(true);
+  const loadCatalog = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoadingCatalog(true);
     try {
       const rows = await base44.entities.QualityAnalysis.list('analysis_name', 500);
-      setCatalog(rows || []);
-      setCatalogAvailable(true);
+      startTransition(() => {
+        setCatalog(rows || []);
+        setCatalogAvailable(true);
+      });
       return rows || [];
     } catch {
-      setCatalog([]);
-      setCatalogAvailable(false);
+      startTransition(() => {
+        setCatalog([]);
+        setCatalogAvailable(false);
+      });
       return [];
     } finally {
-      setLoadingCatalog(false);
+      if (!silent) setLoadingCatalog(false);
     }
   }, []);
 
@@ -90,7 +98,7 @@ export default function ListaEnsaios() {
 
   // Removido backfill automático em montagem (mutava catálogo linha a linha a cada visita).
 
-  /** Seed / sync catalog from analyses already registered in Cadastro CQ */
+  /** Seed / sync catalog from analyses already registered in Cadastro CQ (idle, sem spinner). */
   useEffect(() => {
     if (!catalogAvailable || loadingTests || syncingRef.current) return;
 
@@ -117,21 +125,29 @@ export default function ListaEnsaios() {
 
     if (toCreate.length === 0) return;
 
+    let cancelled = false;
     syncingRef.current = true;
-    (async () => {
+    const timer = setTimeout(async () => {
       try {
         for (const row of toCreate) {
+          if (cancelled) return;
           try {
             await base44.entities.QualityAnalysis.create(row);
           } catch {
             // Unique conflict or race — ignore and continue
           }
         }
-        await loadCatalog();
+        if (!cancelled) await loadCatalog({ silent: true });
       } finally {
         syncingRef.current = false;
       }
-    })();
+    }, 0);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      syncingRef.current = false;
+    };
   }, [catalogAvailable, catalog, tests, loadingTests, loadCatalog, localStatuses]);
 
   const usageByKey = useMemo(() => {
@@ -247,13 +263,13 @@ export default function ListaEnsaios() {
   }, [catalog, usageByKey, localStatuses]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     if (!q) return rows;
     return rows.filter((row) =>
       [row.analysis_name, row.methodology, row.unit, row.created_by]
         .some((v) => (v || '').toLowerCase().includes(q)),
     );
-  }, [rows, search]);
+  }, [rows, debouncedSearch]);
 
   const loading = loadingTests || loadingCatalog;
 
@@ -484,7 +500,7 @@ export default function ListaEnsaios() {
                   <tr
                     key={row.key}
                     className="border-b border-border hover:bg-accent/30"
-                    style={{ opacity: row.is_active ? 1 : 0.45 }}
+                    style={{ ...ROW_STYLE, opacity: row.is_active ? 1 : 0.45 }}
                   >
                     <td className="px-4 py-2.5 font-semibold text-sm" style={{ color: '#2575D1' }}>
                       {row.displayId}
@@ -568,6 +584,7 @@ export default function ListaEnsaios() {
         </div>
       </div>
 
+      {showForm && (
       <Dialog open={showForm} onOpenChange={setShowForm}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
@@ -584,7 +601,7 @@ export default function ListaEnsaios() {
               </label>
               <Input
                 value={form.analysis_name}
-                onChange={(e) => setForm({ ...form, analysis_name: e.target.value })}
+                onChange={(e) => setForm((prev) => ({ ...prev, analysis_name: e.target.value }))}
                 placeholder={t('quality.listaEnsaios.form.analysisPlaceholder')}
               />
             </div>
@@ -594,7 +611,7 @@ export default function ListaEnsaios() {
               </label>
               <Input
                 value={form.methodology}
-                onChange={(e) => setForm({ ...form, methodology: e.target.value })}
+                onChange={(e) => setForm((prev) => ({ ...prev, methodology: e.target.value }))}
                 placeholder={t('quality.listaEnsaios.form.methodologyPlaceholder')}
               />
             </div>
@@ -604,7 +621,7 @@ export default function ListaEnsaios() {
               </label>
               <Input
                 value={form.unit}
-                onChange={(e) => setForm({ ...form, unit: e.target.value })}
+                onChange={(e) => setForm((prev) => ({ ...prev, unit: e.target.value }))}
                 placeholder={t('quality.listaEnsaios.form.unitPlaceholder')}
               />
             </div>
@@ -629,7 +646,9 @@ export default function ListaEnsaios() {
           </div>
         </DialogContent>
       </Dialog>
+      )}
 
+      {showView && (
       <Dialog open={showView} onOpenChange={setShowView}>
         <DialogContent className="max-w-4xl">
           <DialogHeader>
@@ -702,6 +721,7 @@ export default function ListaEnsaios() {
           </div>
         </DialogContent>
       </Dialog>
+      )}
     </div>
   );
 }

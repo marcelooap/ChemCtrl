@@ -191,14 +191,6 @@ WHERE NOT EXISTS (
 );
 
 
--- Permissões adicionais (migrations posteriores)
-INSERT INTO permissoes (id, modulo, tela, acao, codigo, descricao) VALUES
-  ('programming.view', 'industrializacao', 'programming', 'view', 'programming.view', 'Visualizar Programação'),
-  ('programming.create', 'industrializacao', 'programming', 'create', 'programming.create', 'Criar Programação'),
-  ('programming.edit', 'industrializacao', 'programming', 'edit', 'programming.edit', 'Editar Programação'),
-  ('programming.delete', 'industrializacao', 'programming', 'delete', 'programming.delete', 'Excluir Programação')
-ON CONFLICT (id) DO NOTHING;
-
 -- Concede todas as permissões do catálogo ao perfil Administrador
 INSERT INTO perfil_permissoes (perfil_id, permission_key)
 SELECT 'perfil_administrador', p.codigo

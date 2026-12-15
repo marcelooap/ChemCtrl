@@ -17,7 +17,6 @@ const ROUTE_LOADERS = {
   '/estoque': () => import('@industrializacao/pages/Estoque'),
   '/validacao': () => import('@industrializacao/pages/Validacao'),
   '/pedidos': () => import('@industrializacao/pages/Pedidos'),
-  '/programacao': () => import('@industrializacao/pages/Programacao'),
   '/receitas': () => import('@industrializacao/pages/Receitas'),
   '/nova-producao': () => import('@industrializacao/pages/NovaProducao'),
   '/ordens': () => import('@industrializacao/pages/OrdensProducao'),

@@ -38,7 +38,6 @@ export const COUNT_PAIRS = [
   { source: 'inventario', target: 'inventarios_mp' },
   { source: 'ind_retornos_perdas', target: 'movimentos_mp' },
   { source: 'ind_transbordo_ind', target: 'transferencias_ind' },
-  { source: 'ind_programacao_demanda', target: 'programacao_demanda' },
   { source: 'ind_lista_vasilhames', target: 'vasilhames_producao' },
   { source: 'ind_composicao_vasilhame', target: 'composicao_vasilhame_producao' },
   { source: 'checklist_op', target: 'checklist_producao' },
@@ -92,6 +91,5 @@ export const EXPECTED_TARGET_TABLES = [
   'ensaios',
   'inventarios_mp',
   'equipamentos_lab',
-  'programacao_demanda',
   'validacoes_mp',
 ];

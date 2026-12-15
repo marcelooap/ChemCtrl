@@ -1,5 +1,5 @@
 /**
- * 09 — IND secondary: movimentos_mp, transferencias_ind, programacao_demanda
+ * 09 — IND secondary: movimentos_mp, transferencias_ind
  * Uso: node database/migration/09_ind_secondary.mjs
  */
 import { getClients } from './lib/client.mjs';
@@ -46,28 +46,6 @@ async function main() {
       transformIndRow(row, { idMap, context: 'transferencias_ind' })
     );
     await upsertBatch(target, 'transferencias_ind', mapped, {
-      onConflict: 'id',
-      ignoreDuplicates: true,
-    });
-  }
-
-  // programacao_demanda — FK order_id → pedidos
-  {
-    const rows = await fetchAllRows(source, 'ind_programacao_demanda');
-    console.log(`origem ind_programacao_demanda: ${rows.length}`);
-    const idMap = buildIdMap(
-      'programacao_demanda',
-      rows.map((r) => r.id)
-    );
-    const pedidosMap = loadMap('pedidos');
-    const mapped = rows.map((row) =>
-      transformIndRow(row, {
-        idMap,
-        context: 'programacao_demanda',
-        fks: [{ map: pedidosMap, fields: ['order_id'], required: false }],
-      })
-    );
-    await upsertBatch(target, 'programacao_demanda', mapped, {
       onConflict: 'id',
       ignoreDuplicates: true,
     });

@@ -413,26 +413,6 @@ CREATE TABLE IF NOT EXISTS equipamentos_lab (
   calibration_history jsonb DEFAULT '[]'::jsonb
 );
 
-CREATE TABLE IF NOT EXISTS programacao_demanda (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  created_at timestamptz DEFAULT now(),
-  updated_at timestamptz DEFAULT now(),
-  created_by text,
-  scheduled_date date NOT NULL,
-  product text NOT NULL,
-  client text NOT NULL DEFAULT '',
-  volume numeric NOT NULL DEFAULT 0,
-  order_id uuid REFERENCES pedidos(id) ON DELETE SET NULL,
-  produced boolean NOT NULL DEFAULT false,
-  produced_at timestamptz,
-  produced_by text
-);
-
-CREATE INDEX IF NOT EXISTS idx_programacao_demanda_date ON programacao_demanda (scheduled_date);
-CREATE INDEX IF NOT EXISTS idx_programacao_demanda_order_id ON programacao_demanda (order_id);
-CREATE INDEX IF NOT EXISTS idx_programacao_demanda_produced
-  ON programacao_demanda (scheduled_date, produced);
-
 CREATE TABLE IF NOT EXISTS validacoes_mp (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   numero integer NOT NULL UNIQUE DEFAULT nextval('validacoes_mp_numero_seq'),
@@ -473,7 +453,7 @@ BEGIN
     'receitas','pedidos','producoes','estoque_mp','movimentos_mp','tanques_ind',
     'transferencias_ind','vasilhames_producao','composicao_vasilhame_producao',
     'checklist_producao','cq_resultados','cq_especificacoes','ensaios',
-    'inventarios_mp','equipamentos_lab','programacao_demanda','validacoes_mp'
+    'inventarios_mp','equipamentos_lab','validacoes_mp'
   ]
   LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS trg_%1$s_set_updated_at ON %1$s', t);

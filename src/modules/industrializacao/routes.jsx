@@ -11,7 +11,6 @@ const ClienteEntradas = lazy(() => import('@industrializacao/pages/ClienteEntrad
 const ClienteFiltracao = lazy(() => import('@industrializacao/pages/ClienteFiltracao'));
 const Estoque = lazy(() => import('@industrializacao/pages/Estoque'));
 const Pedidos = lazy(() => import('@industrializacao/pages/Pedidos'));
-const Programacao = lazy(() => import('@industrializacao/pages/Programacao'));
 const Receitas = lazy(() => import('@industrializacao/pages/Receitas'));
 const NovaProducao = lazy(() => import('@industrializacao/pages/NovaProducao'));
 const OrdensProducao = lazy(() => import('@industrializacao/pages/OrdensProducao'));
@@ -54,7 +53,6 @@ export default function ChemCtrlRoutes() {
             <Route path="estoque" element={<Estoque />} />
             <Route path="validacao" element={<Validacao />} />
             <Route path="pedidos" element={<Pedidos />} />
-            <Route path="programacao" element={<Programacao />} />
             <Route path="receitas" element={<Receitas />} />
             <Route path="nova-producao" element={<NovaProducao />} />
             <Route path="ordens" element={<OrdensProducao />} />

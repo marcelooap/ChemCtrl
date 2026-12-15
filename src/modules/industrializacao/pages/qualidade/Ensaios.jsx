@@ -17,6 +17,7 @@ import { fmtDate, fmtNumber, todayDateInputValue } from '@/i18n/formatters';
 import ConfirmDialog from '@industrializacao/components/ConfirmDialog';
 import RevisionExpiryCell from '@industrializacao/components/RevisionExpiryCell';
 import { useSubmitGuard } from '@industrializacao/hooks/useSubmitGuard';
+import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
 import {
   loadProdutosIndustrializacao,
   buildIndPaSelectOptions,
@@ -27,6 +28,8 @@ import {
   isCqEspTecSalvarRpcMissing,
   salvarEnsaio,
 } from '@industrializacao/lib/qualitySpecComposition';
+
+const ROW_STYLE = { contentVisibility: 'auto', containIntrinsicSize: '0 44px' };
 
 const emptyAnalysis = { analysis_name: '', methodology: '', specification: '', unit: '', min_limit: null, max_limit: null };
 const DEFAULT_CREATED_BY = 'Marcelo Amaral';
@@ -45,9 +48,12 @@ export default function Ensaios() {
   const { user } = useInternalAuth();
   const currentUserName = user?.nome_completo || user?.nome || user?.full_name || '';
   const { data: tests, loading, reload: load } = useQualityTests();
-  const { data: recipes } = useRecipes('-created_date', 500);
-  const { options: analysisNameOptions, entries: catalogEntries, findByName } = useQualityAnalysisCatalog(tests);
   const [search, setSearch] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [showView, setShowView] = useState(false);
+  const { data: recipes } = useRecipes('-created_date', 500, { enabled: showForm });
+  const { options: analysisNameOptions, entries: catalogEntries, findByName } = useQualityAnalysisCatalog(tests);
+  const debouncedSearch = useDebouncedValue(search, 250);
   const pdfGuard = useSubmitGuard();
   const backfillCreatedByRef = useRef(false);
 
@@ -68,8 +74,6 @@ export default function Ensaios() {
     asc.forEach((item, i) => { map[item.id] = i + 1; });
     return map;
   }, [tests]);
-  const [showForm, setShowForm] = useState(false);
-  const [showView, setShowView] = useState(false);
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
   const [form, setForm] = useState({ product: '', client: '', revision: 'Rev.01', revision_date: new Date().toISOString().split('T')[0], validity_days: '', analyses: [{ ...emptyAnalysis }] });
@@ -119,20 +123,27 @@ export default function Ensaios() {
     }));
   }, [catalogProdutos, recipes, form.product]);
 
-  const handleProductSelect = (selected) => {
-    if (selected) {
-      setForm((prev) => ({
-        ...prev,
-        product: selected.product_name || selected.value || prev.product,
-        client: selected.client || selected.cliente_nome || prev.client,
-      }));
-    }
-  };
+  const handleProductSelect = useCallback((selected) => {
+    if (!selected) return;
+    setForm((prev) => ({
+      ...prev,
+      product: selected.product_name || selected.value || prev.product,
+      client: selected.client || selected.cliente_nome || prev.client,
+    }));
+  }, []);
 
-  const filtered = tests.filter((item) => {
-    const q = search.toLowerCase();
-    return !q || [item.product, item.client, item.created_by].some((v) => (v || '').toLowerCase().includes(q));
-  });
+  const filtered = useMemo(() => {
+    const q = debouncedSearch.toLowerCase().trim();
+    if (!q) return tests;
+    return tests.filter((item) =>
+      [item.product, item.client, item.created_by].some((v) => (v || '').toLowerCase().includes(q)),
+    );
+  }, [tests, debouncedSearch]);
+
+  const totalAnalyses = useMemo(
+    () => tests.reduce((s, item) => s + (item.analyses || []).length, 0),
+    [tests],
+  );
 
   const emptyForm = () => ({ product: '', client: '', revision: 'Rev.01', revision_date: new Date().toISOString().split('T')[0], validity_days: '', analyses: [{ ...emptyAnalysis }] });
   const openNew = () => { setEditing(null); setForm(emptyForm()); setShowForm(true); };
@@ -150,9 +161,13 @@ export default function Ensaios() {
   const addAnalysis = () => setForm(prev => ({ ...prev, analyses: [...prev.analyses, { ...emptyAnalysis }] }));
   const removeAnalysis = (idx) => setForm(prev => ({ ...prev, analyses: prev.analyses.filter((_, i) => i !== idx) }));
 
-  const updateAnalysis = (idx, field, val) => {
-    const a = [...form.analyses]; a[idx] = { ...a[idx], [field]: val }; setForm({ ...form, analyses: a });
-  };
+  const updateAnalysis = useCallback((idx, field, val) => {
+    setForm((prev) => {
+      const analyses = [...prev.analyses];
+      analyses[idx] = { ...analyses[idx], [field]: val };
+      return { ...prev, analyses };
+    });
+  }, []);
 
   const applyCatalogToAnalysis = useCallback((current, nameOrEntry) => {
     const entry = typeof nameOrEntry === 'object' && nameOrEntry
@@ -318,7 +333,7 @@ export default function Ensaios() {
               </tr></thead>
               <tbody>
                 {filtered.map((item) => (
-                  <tr key={item.id} className="border-b border-border hover:bg-accent/30">
+                  <tr key={item.id} className="border-b border-border hover:bg-accent/30" style={ROW_STYLE}>
                     <td className="px-4 py-2.5 font-semibold text-sm" style={{ color: '#2575D1' }}>{displayEnsaioCode(item, regNumMap)}</td>
                     <td className="px-4 py-2.5 font-medium text-sm">{item.product}</td>
                     <td className="px-4 py-2.5 text-sm text-muted-foreground">{item.client}</td>
@@ -348,7 +363,7 @@ export default function Ensaios() {
         )}
         <div className="shrink-0 px-4 py-3 border-t border-border flex items-center gap-6 text-xs text-muted-foreground">
           <span>{t('quality.ensaios.footer.registered')}: <strong>{tests.length}</strong></span>
-          <span>{t('quality.ensaios.footer.totalAnalyses')}: <strong>{tests.reduce((s, item) => s + (item.analyses || []).length, 0)}</strong></span>
+          <span>{t('quality.ensaios.footer.totalAnalyses')}: <strong>{totalAnalyses}</strong></span>
           <span>{t('quality.ensaios.footer.displayed')}: {filtered.length}</span>
         </div>
       </div>
@@ -361,6 +376,7 @@ export default function Ensaios() {
         onConfirm={confirmRenewRevision}
       />
 
+      {showForm && (
       <Dialog open={showForm} onOpenChange={setShowForm}>
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader><DialogTitle>{editing ? t('quality.ensaios.form.editTitle', { product: editing.product }) : t('quality.ensaios.newTest')}</DialogTitle></DialogHeader>
@@ -368,13 +384,13 @@ export default function Ensaios() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-medium text-muted-foreground">{t('quality.fields.product')} * <span className="text-muted-foreground/60">{t('quality.ensaios.form.productHint')}</span></label>
-                <Combobox value={form.product} onValueChange={v => setForm({ ...form, product: v })} options={productOptions} onSelect={handleProductSelect} placeholder={t('quality.ensaios.form.productPlaceholder')} />
+                <Combobox value={form.product} onValueChange={v => setForm(prev => ({ ...prev, product: v }))} options={productOptions} onSelect={handleProductSelect} placeholder={t('quality.ensaios.form.productPlaceholder')} />
               </div>
               <div><label className="text-xs font-medium text-muted-foreground">{t('quality.ensaios.form.clientAuto')}</label><Input value={form.client} readOnly className="bg-muted/50" /></div>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div><label className="text-xs font-medium text-muted-foreground">{t('quality.ensaios.table.revision')}</label><Input value={form.revision} onChange={e => setForm({ ...form, revision: e.target.value })} /></div>
-              <div><label className="text-xs font-medium text-muted-foreground">{t('quality.ensaios.form.revisionDate')}</label><Input type="date" value={form.revision_date} onChange={e => setForm({ ...form, revision_date: e.target.value })} /></div>
+              <div><label className="text-xs font-medium text-muted-foreground">{t('quality.ensaios.table.revision')}</label><Input value={form.revision} onChange={e => setForm(prev => ({ ...prev, revision: e.target.value }))} /></div>
+              <div><label className="text-xs font-medium text-muted-foreground">{t('quality.ensaios.form.revisionDate')}</label><Input type="date" value={form.revision_date} onChange={e => setForm(prev => ({ ...prev, revision_date: e.target.value }))} /></div>
               <div>
                 <label className="text-xs font-medium text-muted-foreground">{t('quality.ensaios.form.validityDays')} *</label>
                 <Input
@@ -383,7 +399,7 @@ export default function Ensaios() {
                   step={1}
                   inputMode="numeric"
                   value={form.validity_days ?? ''}
-                  onChange={e => setForm({ ...form, validity_days: e.target.value })}
+                  onChange={e => setForm(prev => ({ ...prev, validity_days: e.target.value }))}
                 />
                 <p className="text-xs text-muted-foreground mt-1">{t('quality.ensaios.form.validityHint')}</p>
               </div>
@@ -438,7 +454,9 @@ export default function Ensaios() {
           </div>
         </DialogContent>
       </Dialog>
+      )}
 
+      {showView && (
       <Dialog open={showView} onOpenChange={setShowView}>
         <DialogContent className="max-w-3xl">
           <DialogHeader><DialogTitle>{viewing?.product}</DialogTitle></DialogHeader>
@@ -474,6 +492,7 @@ export default function Ensaios() {
           </div>
         </DialogContent>
       </Dialog>
+      )}
     </div>
   );
 }

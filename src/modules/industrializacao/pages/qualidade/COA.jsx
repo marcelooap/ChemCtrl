@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useChemflowClientes } from '@transbordo/hooks/useChemflowCatalogs';
 import { base44 } from '@industrializacao/api/base44Client';
@@ -19,6 +19,7 @@ import COAViewDialog, { formatPackagingLabel } from '@industrializacao/component
 import QualityAnalysisDialog from '@industrializacao/components/qualidade/QualityAnalysisDialog';
 import { usePermissions } from '@industrializacao/lib/rbac/PermissionProvider';
 import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
+import { LIST_PROJECTIONS } from '@shared/lib/pagination';
 
 const parseArr = (v) => { if (!v) return []; if (Array.isArray(v)) return v; try { const p = typeof v === 'string' ? JSON.parse(v) : v; return Array.isArray(p) ? p : []; } catch { return []; } };
 
@@ -29,6 +30,102 @@ const QC_STATUS_KEYS = {
   Pendente: 'quality.fields.pending',
 };
 
+const STATUS_BADGE_CLASS = {
+  Aprovado: 'bg-green-100 text-green-700',
+  Reprovado: 'bg-red-100 text-red-700',
+  'Com Restrição': 'bg-amber-100 text-amber-700',
+  Pendente: 'bg-muted text-foreground',
+};
+
+const ROW_STYLE = { contentVisibility: 'auto', containIntrinsicSize: '0 44px' };
+
+const CoaRow = memo(function CoaRow({
+  result: r,
+  na,
+  language,
+  canIssue,
+  opContainers,
+  hasResults,
+  isGeneratingPdf,
+  translateQcStatus,
+  onView,
+  onEdit,
+  onGeneratePDF,
+  t,
+}) {
+  let packagingCell = na;
+  if (opContainers.length === 1) {
+    packagingCell = (opContainers[0].container_number || '').trim() || na;
+  } else if (opContainers.length > 1) {
+    const countLabel = t('quality.coaPage.packagingCount', { count: String(opContainers.length).padStart(2, '0') });
+    const tooltipText = opContainers.map(formatPackagingLabel).filter(Boolean).join('\n');
+    packagingCell = (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="cursor-default underline decoration-dotted underline-offset-2">{countLabel}</span>
+        </TooltipTrigger>
+        <TooltipContent className="max-w-xs whitespace-pre-line bg-popover text-popover-foreground border shadow-md">
+          {tooltipText}
+        </TooltipContent>
+      </Tooltip>
+    );
+  }
+
+  return (
+    <tr className="border-b border-border hover:bg-accent/30" style={ROW_STYLE}>
+      <td className="px-4 py-2.5 font-semibold text-sm" style={{ color: '#2575D1' }}>{r.op_number}</td>
+      <td className="px-4 py-2.5 font-medium text-sm">{r.product}</td>
+      <td className="px-4 py-2.5 text-sm text-muted-foreground">{r.client}</td>
+      <td className="px-4 py-2.5 text-sm">
+        <span className="inline-flex items-center gap-1.5">
+          {r.lot}
+          {r.sample_photo_url && (
+            <Camera className="w-3.5 h-3.5 text-muted-foreground" title={t('quality.coaPage.samplePhotoTitle')} />
+          )}
+        </span>
+      </td>
+      <td className="px-4 py-2.5 text-sm">{packagingCell}</td>
+      <td className="px-4 py-2.5 text-sm">{r.date ? fmtDate(r.date, undefined, language) : na}</td>
+      <td className="px-4 py-2.5 text-sm">{r.analyst}</td>
+      <td className="px-4 py-2.5 text-center">
+        <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${STATUS_BADGE_CLASS[r.status] || STATUS_BADGE_CLASS.Pendente}`}>
+          {translateQcStatus(r.status)}
+        </span>
+      </td>
+      <td className="px-4 py-2.5 text-center">
+        <div className="flex items-center justify-center gap-1">
+          <button type="button" onClick={() => onView(r)} className="p-1 rounded hover:bg-muted" title={t('buttons.view')}>
+            <Eye className="w-3.5 h-3.5 text-muted-foreground" />
+          </button>
+          {canIssue && (
+            <button type="button" onClick={() => onEdit(r)} className="p-1 rounded hover:bg-muted" title={t('buttons.edit')}>
+              <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
+            </button>
+          )}
+        </div>
+      </td>
+      <td className="px-4 py-2.5 text-center">
+        {!hasResults ? (
+          <span className="inline-flex items-center gap-1 text-xs text-gray-400 cursor-not-allowed" title={t('quality.coaPage.resultsNotRegistered')}>
+            <FileText className="w-3 h-3 opacity-40" /> PDF
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onGeneratePDF(r)}
+            disabled={isGeneratingPdf}
+            className="text-xs font-medium px-2 py-1 rounded hover:bg-muted flex items-center gap-1 mx-auto disabled:opacity-50"
+            style={{ color: '#2575D1' }}
+          >
+            {isGeneratingPdf ? <div className="w-3 h-3 border border-gray-300 border-t-[#2575D1] rounded-full animate-spin" /> : <FileText className="w-3 h-3" />}
+            PDF
+          </button>
+        )}
+      </td>
+    </tr>
+  );
+});
+
 export default function COA() {
   const { t, i18n } = useTranslation();
   const { isReadOnly } = useOutletContext();
@@ -36,8 +133,12 @@ export default function COA() {
   const canIssue = !isReadOnly && hasPermission('quality_coa.issue_coa');
   const { data: results, loading, reload: load } = useQualityResults();
   const { data: recipes } = useRecipes('-created_date', 500);
-  const { data: containers } = useRealtimeEntity('Container', () => base44.entities.Container.list('-created_date', 500));
-  const { data: productions } = useRealtimeEntity('Production', () => base44.entities.Production.list('-created_date', 500));
+  const { data: containers } = useRealtimeEntity('Container', () =>
+    base44.entities.Container.list('-created_date', 500, { select: LIST_PROJECTIONS.Container }),
+  );
+  const { data: productions } = useRealtimeEntity('Production', () =>
+    base44.entities.Production.list('-created_date', 500, { select: LIST_PROJECTIONS.Production }),
+  );
   const { data: tests } = useQualityTests();
   const [search, setSearch] = useState('');
   const [clientFilter, setClientFilter] = useState('all');
@@ -59,7 +160,7 @@ export default function COA() {
 
   const containersByOp = useMemo(() => {
     const map = new Map();
-    (containers || []).forEach(c => {
+    (containers || []).forEach((c) => {
       const op = (c.op_number || '').trim();
       if (!op) return;
       if (!map.has(op)) map.set(op, []);
@@ -70,7 +171,7 @@ export default function COA() {
 
   const packagingByOp = useMemo(() => {
     const map = new Map();
-    (productions || []).forEach(p => {
+    (productions || []).forEach((p) => {
       const op = (p.op_number || '').trim();
       if (!op) return;
       const values = [];
@@ -81,40 +182,92 @@ export default function COA() {
     return map;
   }, [productions]);
 
+  const productionsById = useMemo(() => {
+    const map = new Map();
+    (productions || []).forEach((p) => { if (p?.id) map.set(p.id, p); });
+    return map;
+  }, [productions]);
+
+  const productionsByOp = useMemo(() => {
+    const map = new Map();
+    (productions || []).forEach((p) => {
+      const op = (p.op_number || '').trim();
+      if (op && !map.has(op)) map.set(op, p);
+    });
+    return map;
+  }, [productions]);
+
+  const recipesById = useMemo(() => {
+    const map = new Map();
+    (recipes || []).forEach((r) => { if (r?.id) map.set(r.id, r); });
+    return map;
+  }, [recipes]);
+
+  const recipesByProduct = useMemo(() => {
+    const map = new Map();
+    (recipes || []).forEach((r) => {
+      if (r?.product_name && !map.has(r.product_name)) map.set(r.product_name, r);
+    });
+    return map;
+  }, [recipes]);
+
+  const testsByProduct = useMemo(() => {
+    const map = new Map();
+    (tests || []).forEach((item) => {
+      if (item?.product && !map.has(item.product)) map.set(item.product, item);
+    });
+    return map;
+  }, [tests]);
+
+  const hasResultsById = useMemo(() => {
+    const map = new Map();
+    for (const r of results) {
+      const arr = parseArr(r.results);
+      map.set(r.id, arr.length > 0 && arr.some((res) => res.result));
+    }
+    return map;
+  }, [results]);
+
   const { data: clientesCatalog = [] } = useChemflowClientes();
 
   const clientOptions = useMemo(() => {
     const set = new Set();
-    clientesCatalog.forEach(c => { if (c?.nome?.trim()) set.add(c.nome.trim()); });
-    (recipes || []).forEach(r => { if (r.client?.trim()) set.add(r.client.trim()); });
-    results.forEach(r => { if (r.client?.trim()) set.add(r.client.trim()); });
+    clientesCatalog.forEach((c) => { if (c?.nome?.trim()) set.add(c.nome.trim()); });
+    (recipes || []).forEach((r) => { if (r.client?.trim()) set.add(r.client.trim()); });
+    results.forEach((r) => { if (r.client?.trim()) set.add(r.client.trim()); });
     return Array.from(set).sort((a, b) => a.localeCompare(b, i18n.language));
   }, [clientesCatalog, recipes, results, i18n.language]);
 
   const debouncedSearch = useDebouncedValue(search, 250);
+  const debouncedClientFilter = useDebouncedValue(clientFilter, 150);
 
   const filtered = useMemo(() => {
     const q = debouncedSearch.toLowerCase().trim();
-    return results.filter(r => {
+    return results.filter((r) => {
       const opContainers = containersByOp.get(r.op_number) || [];
       const packagingTypes = packagingByOp.get(r.op_number) || [];
       const matchSearch = !q || [
         r.product,
         r.lot,
         r.op_number,
-        ...opContainers.map(c => c.container_number),
-        ...opContainers.map(c => c.barril_number),
+        ...opContainers.map((c) => c.container_number),
+        ...opContainers.map((c) => c.barril_number),
         ...packagingTypes,
-      ].some(v => (v || '').toLowerCase().includes(q));
-      const matchClient = clientFilter === 'all' || (r.client || '') === clientFilter;
+      ].some((v) => (v || '').toLowerCase().includes(q));
+      const matchClient = debouncedClientFilter === 'all' || (r.client || '') === debouncedClientFilter;
       return matchSearch && matchClient;
     });
-  }, [results, debouncedSearch, clientFilter, containersByOp, packagingByOp]);
+  }, [results, debouncedSearch, debouncedClientFilter, containersByOp, packagingByOp]);
 
-  const openEdit = (r) => {
+  const aprovados = useMemo(
+    () => results.reduce((n, r) => (r.status === 'Aprovado' ? n + 1 : n), 0),
+    [results],
+  );
+
+  const openEdit = useCallback((r) => {
     const prod =
-      (productions || []).find(p => p.id === r.production_id) ||
-      (productions || []).find(p => p.op_number === r.op_number) ||
+      productionsById.get(r.production_id) ||
+      productionsByOp.get(r.op_number) ||
       null;
     if (!prod) {
       toast({
@@ -129,56 +282,41 @@ export default function COA() {
     setEditing(r);
     setEditingProd(prod);
     setShowEdit(true);
-  };
+  }, [productionsById, productionsByOp, toast, t]);
 
-  const resolveCoaShelfLife = (result, production) => {
+  const resolveCoaShelfLife = useCallback((result, production) => {
     let recipe = null;
     if (production?.recipe_id) {
-      recipe = (recipes || []).find((rc) => rc.id === production.recipe_id) || null;
+      recipe = recipesById.get(production.recipe_id) || null;
     }
     if (!recipe && result?.product) {
-      recipe = (recipes || []).find((rc) => rc.product_name === result.product) || null;
+      recipe = recipesByProduct.get(result.product) || null;
     }
     const validityDays = resolveQualityValidityDays(tests, result?.product, result?.client)
       ?? parseValidityDays(recipe?.validity_days);
     return { recipe, validityDays };
-  };
+  }, [recipesById, recipesByProduct, tests]);
 
-  const openView = (r) => { setViewing(r); setShowView(true); };
+  const openView = useCallback((r) => {
+    setViewing(r);
+    setShowView(true);
+  }, []);
 
   const viewingProduction = viewing
-    ? ((productions || []).find((p) => p.op_number === viewing.op_number) || null)
+    ? (productionsByOp.get(viewing.op_number) || null)
     : null;
   const viewingValidityDays = viewing
     ? resolveCoaShelfLife(viewing, viewingProduction).validityDays
     : null;
 
-  const editingTest = editingProd ? (tests || []).find(item => item.product === editingProd.product) : null;
+  const editingTest = editingProd ? (testsByProduct.get(editingProd.product) || null) : null;
 
-  const renderPackagingCell = (r) => {
-    const list = containersByOp.get(r.op_number) || [];
-    if (list.length === 0) return na;
-    if (list.length === 1) {
-      return (list[0].container_number || '').trim() || na;
-    }
-    const countLabel = t('quality.coaPage.packagingCount', { count: String(list.length).padStart(2, '0') });
-    const tooltipText = list.map(formatPackagingLabel).filter(Boolean).join('\n');
-    return (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span className="cursor-default underline decoration-dotted underline-offset-2">{countLabel}</span>
-        </TooltipTrigger>
-        <TooltipContent className="max-w-xs whitespace-pre-line bg-popover text-popover-foreground border shadow-md">
-          {tooltipText}
-        </TooltipContent>
-      </Tooltip>
-    );
-  };
+  const emptyContainers = useMemo(() => [], []);
 
-  const handleGeneratePDF = async (r) => {
+  const handleGeneratePDF = useCallback(async (r) => {
     setGeneratingPDF(r.id);
     try {
-      const production = (productions || []).find(p => p.op_number === r.op_number) || null;
+      const production = productionsByOp.get(r.op_number) || null;
       const opContainers = containersByOp.get(r.op_number) || [];
       let { recipe, validityDays } = resolveCoaShelfLife(r, production);
       if (!recipe && production?.recipe_id) {
@@ -197,14 +335,7 @@ export default function COA() {
     } finally {
       setGeneratingPDF(null);
     }
-  };
-
-  const statusBadge = (s) => {
-    const c = { Aprovado: 'bg-green-100 text-green-700', Reprovado: 'bg-red-100 text-red-700', 'Com Restrição': 'bg-amber-100 text-amber-700', Pendente: 'bg-muted text-foreground' };
-    return <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${c[s] || c.Pendente}`}>{translateQcStatus(s)}</span>;
-  };
-
-  const aprovados = results.filter(r => r.status === 'Aprovado').length;
+  }, [productionsByOp, containersByOp, resolveCoaShelfLife, toast, t]);
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -216,12 +347,12 @@ export default function COA() {
 
       <div className="bg-card rounded-xl shadow-sm border border-border flex-1 flex flex-col overflow-hidden">
         <div className="p-4 border-b border-border shrink-0 flex items-center gap-3">
-          <div className="relative flex-1 max-w-md"><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" /><Input placeholder={t('quality.coaPage.searchPlaceholder')} value={search} onChange={e => setSearch(e.target.value)} className="pl-9" /></div>
+          <div className="relative flex-1 max-w-md"><Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" /><Input placeholder={t('quality.coaPage.searchPlaceholder')} value={search} onChange={(e) => setSearch(e.target.value)} className="pl-9" /></div>
           <Select value={clientFilter} onValueChange={setClientFilter}>
             <SelectTrigger className="w-48"><SelectValue placeholder={t('quality.fields.client')} /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{t('quality.coaPage.allClients')}</SelectItem>
-              {clientOptions.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+              {clientOptions.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
@@ -234,59 +365,22 @@ export default function COA() {
                 <th className="px-4 py-3 text-center">{t('quality.coaPage.qcStatus')}</th><th className="px-4 py-3 text-center">{t('quality.coaPage.editColumn')}</th><th className="px-4 py-3 text-center">{t('quality.coa')}</th>
               </tr></thead>
               <tbody>
-                {filtered.map(r => (
-                  <tr key={r.id} className="border-b border-border hover:bg-accent/30">
-                    <td className="px-4 py-2.5 font-semibold text-sm" style={{ color: '#2575D1' }}>{r.op_number}</td>
-                    <td className="px-4 py-2.5 font-medium text-sm">{r.product}</td>
-                    <td className="px-4 py-2.5 text-sm text-muted-foreground">{r.client}</td>
-                    <td className="px-4 py-2.5 text-sm">
-                      <span className="inline-flex items-center gap-1.5">
-                        {r.lot}
-                        {r.sample_photo_url && (
-                          <Camera className="w-3.5 h-3.5 text-muted-foreground" title={t('quality.coaPage.samplePhotoTitle')} />
-                        )}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-sm">{renderPackagingCell(r)}</td>
-                    <td className="px-4 py-2.5 text-sm">{r.date ? fmtDate(r.date, undefined, i18n.language) : na}</td>
-                    <td className="px-4 py-2.5 text-sm">{r.analyst}</td>
-                    <td className="px-4 py-2.5 text-center">{statusBadge(r.status)}</td>
-                    <td className="px-4 py-2.5 text-center">
-                      <div className="flex items-center justify-center gap-1">
-                        <button onClick={() => openView(r)} className="p-1 rounded hover:bg-muted" title={t('buttons.view')}>
-                          <Eye className="w-3.5 h-3.5 text-muted-foreground" />
-                        </button>
-                        {canIssue && (
-                          <button onClick={() => openEdit(r)} className="p-1 rounded hover:bg-muted" title={t('buttons.edit')}>
-                            <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-4 py-2.5 text-center">
-                      {(() => {
-                        const hasResults = parseArr(r.results).length > 0 && parseArr(r.results).some(res => res.result);
-                        if (!hasResults) {
-                          return (
-                            <span className="inline-flex items-center gap-1 text-xs text-gray-400 cursor-not-allowed" title={t('quality.coaPage.resultsNotRegistered')}>
-                              <FileText className="w-3 h-3 opacity-40" /> PDF
-                            </span>
-                          );
-                        }
-                        return (
-                          <button
-                            onClick={() => handleGeneratePDF(r)}
-                            disabled={generatingPDF === r.id}
-                            className="text-xs font-medium px-2 py-1 rounded hover:bg-muted flex items-center gap-1 mx-auto disabled:opacity-50"
-                            style={{ color: '#2575D1' }}
-                          >
-                            {generatingPDF === r.id ? <div className="w-3 h-3 border border-gray-300 border-t-[#2575D1] rounded-full animate-spin" /> : <FileText className="w-3 h-3" />}
-                            PDF
-                          </button>
-                        );
-                      })()}
-                    </td>
-                  </tr>
+                {filtered.map((r) => (
+                  <CoaRow
+                    key={r.id}
+                    result={r}
+                    na={na}
+                    language={i18n.language}
+                    canIssue={canIssue}
+                    opContainers={containersByOp.get(r.op_number) || emptyContainers}
+                    hasResults={hasResultsById.get(r.id) === true}
+                    isGeneratingPdf={generatingPDF === r.id}
+                    translateQcStatus={translateQcStatus}
+                    onView={openView}
+                    onEdit={openEdit}
+                    onGeneratePDF={handleGeneratePDF}
+                    t={t}
+                  />
                 ))}
               </tbody>
             </table>

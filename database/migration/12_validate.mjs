@@ -115,7 +115,6 @@ async function main() {
     ['composicao_vasilhame_producao', 'container_id', 'vasilhames_producao'],
     ['composicao_vasilhame_producao', 'production_id', 'producoes'],
     ['movimentos_mp', 'stock_id', 'estoque_mp'],
-    ['programacao_demanda', 'order_id', 'pedidos'],
     ['usuario_permissoes', 'usuario_id', 'usuarios'],
     ['produtos', 'cliente_id', 'clientes'],
     ['estoque', 'entrada_id', 'entradas'],

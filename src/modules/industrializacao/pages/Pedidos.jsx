@@ -5,7 +5,7 @@ import { base44 } from '@industrializacao/api/base44Client';
 import { useRealtimeEntity } from '@industrializacao/hooks/useRealtimeEntity';
 import { useRecipes } from '@industrializacao/hooks/useRecipes';
 import { useOutletContext } from 'react-router-dom';
-import { Plus, Search, Pencil, AlertTriangle, Eye, Trash2, Loader2, ArrowDown, ChevronDown } from 'lucide-react';
+import { Plus, Search, Pencil, AlertTriangle, Eye, Trash2, Loader2, ArrowDown, ChevronDown, FlaskConical } from 'lucide-react';
 import { Button } from '@shared/components/ui/button';
 import { Input } from '@shared/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@shared/components/ui/dialog';
@@ -24,6 +24,7 @@ import DateInputBr from '@shared/components/ui/DateInputBr';
 import { useToast } from '@shared/components/ui/use-toast';
 import OrderDetailsDialog from '@industrializacao/components/pedidos/OrderDetailsDialog';
 import ConfirmDialog from '@industrializacao/components/ConfirmDialog';
+import SimuladorReceita from '@industrializacao/components/receitas/SimuladorReceita';
 import { fmtDate, fmtNumber, fmtCurrency, toDateInputValue, todayDateInputValue } from '@/i18n/formatters';
 import { translateOrderStatus } from '@/i18n/domainMaps';
 import { getLatestRecipeForProduct, getRevisionNumber } from '@industrializacao/lib/recipeRevisions';
@@ -100,6 +101,8 @@ export default function Pedidos() {
   const [statusFilters, setStatusFilters] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+  const [showSimulador, setShowSimulador] = useState(false);
+  const [simuladorPrefill, setSimuladorPrefill] = useState({ product: '', volume: '' });
   const [editing, setEditing] = useState(null);
   const [detailOrder, setDetailOrder] = useState(null);
   const [form, setForm] = useState(() => emptyOrder());
@@ -291,6 +294,14 @@ export default function Pedidos() {
     setShowForm(true);
   };
   const openDetails = (o) => { setDetailOrder(o); setShowDetails(true); };
+
+  const openSimulador = (o) => {
+    setSimuladorPrefill({
+      product: o.product || '',
+      volume: toNum(o.volume_pending),
+    });
+    setShowSimulador(true);
+  };
 
   const requesterOptions = useMemo(() => {
     const client = (form.client || '').trim().toLowerCase();
@@ -567,6 +578,13 @@ export default function Pedidos() {
                               <button onClick={() => openDetails(o)} className="p-1 rounded hover:bg-muted" title={t('buttons.view')}>
                                 <Eye className="w-3.5 h-3.5 text-muted-foreground" />
                               </button>
+                              <button
+                                onClick={() => openSimulador(o)}
+                                className="p-1 rounded hover:bg-muted"
+                                title={t('recipes.simulateVolume')}
+                              >
+                                <FlaskConical className="w-3.5 h-3.5 text-muted-foreground" />
+                              </button>
                               {canEdit && <button onClick={() => openEdit(o)} className="p-1 rounded hover:bg-muted" title={t('buttons.edit')}>
                                 <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
                               </button>}
@@ -655,6 +673,14 @@ export default function Pedidos() {
 
       {/* Order Details Dialog */}
       <OrderDetailsDialog open={showDetails} onOpenChange={setShowDetails} order={detailOrder} productions={productions} />
+
+      <SimuladorReceita
+        recipes={recipes}
+        open={showSimulador}
+        onOpenChange={setShowSimulador}
+        initialProduct={simuladorPrefill.product}
+        initialVolume={simuladorPrefill.volume}
+      />
 
       {/* Delete Confirmation */}
       <ConfirmDialog open={!!deleteTarget} onOpenChange={(v) => !v && setDeleteTarget(null)}

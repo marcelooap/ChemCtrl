@@ -43,7 +43,7 @@ WHERE tc.constraint_type = 'FOREIGN KEY'
   AND tc.table_name IN (
     'producoes','cq_resultados','checklist_producao',
     'movimentos_mp','composicao_vasilhame_producao','vasilhames_producao',
-    'programacao_demanda','perfil_modulos'
+    'perfil_modulos'
   )
 ORDER BY 1, 2;
 

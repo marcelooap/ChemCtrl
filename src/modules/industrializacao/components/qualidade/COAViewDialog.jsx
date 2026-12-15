@@ -55,7 +55,7 @@ export default function COAViewDialog({
         <DialogHeader>
           <DialogTitle>{t('quality.coaPage.viewTitle', { product: result?.product, lot: result?.lot })}</DialogTitle>
         </DialogHeader>
-        {result && (
+        {open && result && (
           <div className="space-y-5">
             <section>
               <h4 className="text-sm font-semibold mb-3" style={{ color: '#2A5A95' }}>{t('quality.coaPage.coaData')}</h4>
