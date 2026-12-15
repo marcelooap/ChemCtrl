@@ -188,13 +188,17 @@ const invalidateTableColumns = (tableName) => {
   tableColumnsInFlight.delete(tableName);
 };
 
-/** Colunas seguras para tabelas sensíveis (nunca trafega senha/senha_hash via SELECT). */
+/**
+ * Colunas permitidas em SELECT para tabelas sensíveis.
+ * - `senha` (texto) é liberada para a tela Usuários (Mostrar Senhas), restrita por RLS/admin.
+ * - `senha_hash` NUNCA entra no SELECT.
+ */
 const DEFAULT_SAFE_SELECT = Object.freeze({
   ind_lista_usuarios:
-    'id,created_date,updated_date,created_by_id,nome_completo,usuario,nivel_acesso,status,cargo,tipo,cliente,criado_por,preferred_language,perfil_id',
+    'id,created_date,updated_date,created_by_id,nome_completo,usuario,senha,nivel_acesso,status,cargo,tipo,cliente,criado_por,preferred_language,perfil_id',
 });
 
-/** Colunas write-only permitidas em POST/PATCH além do SELECT seguro (ex.: trigger faz hash de senha). */
+/** Colunas write-only permitidas em POST/PATCH além do SELECT seguro (ex.: fallback se select omitir senha). */
 const WRITE_ONLY_COLUMNS = Object.freeze({
   ind_lista_usuarios: ['senha'],
 });

@@ -2,10 +2,10 @@
 -- 090_seguranca_usuarios_e_rls.sql
 -- Correção AUD-CRIT-01:
 -- 1. Garante senha_hash (bcrypt) preenchida em 100% de public.ind_lista_usuarios.
--- 2. Limpa a coluna senha (texto puro) e atualiza trigger para nunca mais persistir
---    senha em texto puro após gerar senha_hash.
--- 3. Revoga SELECT de senha e senha_hash para o role anon (compatível com o
---    frontend após deploy da lista explícita DEFAULT_SAFE_SELECT em supabaseClient.js).
+-- 2. Atualiza trigger de hash (bcrypt em senha_hash).
+--    NOTA: a política de exibição admin (manter texto em "senha") é definida
+--    em 090c_hotfix_hash_password_gen_salt.sql — execute o 090c após este arquivo.
+-- 3. Revoga SELECT de senha_hash; a liberação de SELECT em "senha" fica no 090c.
 -- 4. Cria função auxiliar public.has_valid_app_session() (valida header x-session-id
 --    contra public.sessions) e aplica RLS restritivo nas tabelas operacionais
 --    mantendo RPCs públicas (get_public_*) funcionando normalmente.
@@ -17,40 +17,43 @@
 
 BEGIN;
 
--- Garante pgcrypto para crypt/gen_salt
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
+-- Garante pgcrypto para crypt/gen_salt (no Supabase fica no schema extensions)
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 
 -- ---------------------------------------------------------------------------
 -- 1. Backfill de senha_hash e limpeza de senha em texto puro
 -- ---------------------------------------------------------------------------
 UPDATE public.ind_lista_usuarios
-SET senha_hash = crypt(senha, gen_salt('bf', 10))
+SET senha_hash = extensions.crypt(senha, extensions.gen_salt('bf'::text, 10))
 WHERE coalesce(trim(senha_hash), '') = ''
   AND coalesce(trim(senha), '') <> '';
 
--- Limpa senha em texto puro onde senha_hash já existe
-UPDATE public.ind_lista_usuarios
-SET senha = NULL
-WHERE coalesce(trim(senha_hash), '') <> ''
-  AND senha IS NOT NULL;
-
--- Garante que o trigger de hash de senha nunca persista texto puro na coluna senha
+-- Garante trigger de hash com extensions.crypt/gen_salt (Supabase).
+-- A política de MANTER o texto em "senha" para "Mostrar Senhas" é aplicada no 090c.
 CREATE OR REPLACE FUNCTION public.fn_ind_lista_usuarios_hash_password()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 BEGIN
   IF NEW.senha IS NOT NULL AND length(trim(NEW.senha)) > 0 THEN
-    -- Se já vier no formato bcrypt ($2a$/$2b$), reaproveita; caso contrário gera bcrypt.
     IF NEW.senha ~ '^\$2[aby]\$[0-9]{2}\$' THEN
       NEW.senha_hash := NEW.senha;
+      IF TG_OP = 'UPDATE' THEN
+        NEW.senha := OLD.senha;
+      ELSE
+        NEW.senha := NULL;
+      END IF;
     ELSE
-      NEW.senha_hash := crypt(trim(NEW.senha), gen_salt('bf', 10));
+      NEW.senha_hash := extensions.crypt(trim(NEW.senha), extensions.gen_salt('bf'::text, 10));
+      NEW.senha := trim(NEW.senha);
     END IF;
-    -- Nunca armazena senha em texto puro após gerar hash
-    NEW.senha := NULL;
+  ELSIF TG_OP = 'UPDATE' THEN
+    NEW.senha_hash := COALESCE(NEW.senha_hash, OLD.senha_hash);
+    IF NEW.senha IS NULL OR btrim(NEW.senha) = '' THEN
+      NEW.senha := OLD.senha;
+    END IF;
   END IF;
   RETURN NEW;
 END;
@@ -104,12 +107,12 @@ GRANT EXECUTE ON FUNCTION public.has_valid_app_session() TO anon, authenticated;
 -- ---------------------------------------------------------------------------
 -- 3. Proteção de colunas sensíveis e RLS em public.ind_lista_usuarios
 -- ---------------------------------------------------------------------------
-REVOKE SELECT ON public.ind_lista_usuarios FROM anon;
+REVOKE SELECT ON public.ind_lista_usuarios FROM anon, authenticated;
 GRANT SELECT (
   id, created_date, updated_date, created_by_id,
-  nome_completo, usuario, nivel_acesso, status,
+  nome_completo, usuario, senha, nivel_acesso, status,
   cargo, tipo, cliente, criado_por, preferred_language, perfil_id
-) ON public.ind_lista_usuarios TO anon;
+) ON public.ind_lista_usuarios TO anon, authenticated;
 
 ALTER TABLE public.ind_lista_usuarios ENABLE ROW LEVEL SECURITY;
 

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { base44 } from '@industrializacao/api/base44Client';
 import { useRealtimeEntity } from '@industrializacao/hooks/useRealtimeEntity';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
-import { Plus, Search, Pencil, Power, Trash2, Shield } from 'lucide-react';
+import { Plus, Search, Pencil, Power, Trash2, EyeOff, Eye, Shield } from 'lucide-react';
 import { Button } from '@shared/components/ui/button';
 import { Input } from '@shared/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@shared/components/ui/dialog';
@@ -42,6 +42,7 @@ export default function Usuarios() {
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search);
   const [confirmDelete, setConfirmDelete] = useState({ open: false, user: null });
+  const [hidePasswords, setHidePasswords] = useState(true);
   const { toast } = useToast();
   const toggleGuard = useSubmitGuard();
   const deleteGuard = useSubmitGuard();
@@ -250,6 +251,14 @@ export default function Usuarios() {
           <p className="text-sm text-muted-foreground">{t('users.subtitle', { count: users.length })}</p>
         </div>
         <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setHidePasswords((v) => !v)}
+            title={hidePasswords ? t('users.showPasswordsTitle') : t('users.hidePasswordsTitle')}
+          >
+            {hidePasswords ? <Eye className="w-4 h-4 mr-2" /> : <EyeOff className="w-4 h-4 mr-2" />}
+            {hidePasswords ? t('users.showPasswords') : t('users.hidePasswords')}
+          </Button>
           <Can permission="users.create">
             <Button onClick={openNew} className="text-white" style={{ background: '#2575D1' }}>
               <Plus className="w-4 h-4 mr-2" /> {t('users.addUser')}
@@ -296,7 +305,9 @@ export default function Usuarios() {
                       </td>
                       <td className="px-4 py-3 text-sm text-muted-foreground font-mono">{u.usuario || t('common.notAvailable')}</td>
                       <td className="px-4 py-3 text-sm font-mono">
-                        <span className="text-muted-foreground/60 tracking-widest select-none">••••••</span>
+                        {hidePasswords
+                          ? <span className="text-muted-foreground/60 tracking-widest select-none">••••••</span>
+                          : (u.senha || t('common.notAvailable'))}
                       </td>
                       <td className="px-4 py-3 text-sm text-muted-foreground">{u.cargo || t('common.notAvailable')}</td>
                       <td className="px-4 py-3 text-center">{profileBadge(resolveProfileName(u))}</td>
