@@ -1,6 +1,11 @@
 /** Origens e tipos de item para solicitações de saída (Painel Comercial). */
 
 import { parseDensidade, roundMass, roundVolume } from "@transbordo/lib/format";
+import {
+  isDestinoEmbalagemUnitaria,
+  replacePlacaQuantidade,
+} from "@transbordo/lib/tiposEmbalagem";
+import { isUnitPackagingType } from "@industrializacao/lib/packagingTypes";
 
 export const ORIGEM_TRANSBORDO = "transbordo";
 export const ORIGEM_INDUSTRIALIZACAO = "industrializacao";
@@ -775,18 +780,31 @@ export function formatSaidaItemEmbalagem(item, { vasilhame, stock = null } = {})
   // Carregamento genérico não tem embalagem cadastrada.
   if (isTanqueVazioItem(item)) return "—";
 
-  // Cadastro do vasilhame (Transbordo: placa/barril; Industrialização:
-  // container_number/barril_number) prevalece sobre a cópia da saída.
-  const placa = codigoEmbalagem(
+  // Placa do estoque (ou snapshot do item). Para unitário parcial, a qtd
+  // solicitada no item prevalece sobre o total do lote (25 → 21 / 04).
+  let placa = codigoEmbalagem(
+    item?.vasilhame_placa,
     vasilhame?.placa,
-    vasilhame?.container_number,
-    item?.vasilhame_placa
+    vasilhame?.container_number
   );
   const barril = codigoEmbalagem(
     vasilhame?.barril,
     vasilhame?.barril_number,
     item?.vasilhame_barril
   );
+
+  const qtdSolicitada = Number(item?.quantidade_embalagens) || 0;
+  const tipoEmb =
+    item?.tipo_embalagem ||
+    item?.container_type ||
+    vasilhame?.tipo ||
+    vasilhame?.type ||
+    "";
+  const unitario =
+    isDestinoEmbalagemUnitaria(tipoEmb) || isUnitPackagingType(tipoEmb);
+  if (unitario && qtdSolicitada > 0 && placa) {
+    placa = replacePlacaQuantidade(placa, qtdSolicitada, tipoEmb);
+  }
 
   if (placa && barril) return `${placa} (${barril})`;
   return placa || barril || "—";
@@ -823,10 +841,30 @@ export function formatSaidaItemInformacoes(
   return embalagem || "—";
 }
 
-export function tipoItemLabel(item) {
+/**
+ * Vasilhame unitário no pátio (IBC / bombona / tambor): na saída exibe como Embalado.
+ */
+export function isSaidaItemEmbalagemUnitaria(item, vasilhame = null) {
+  if (!item || isTanqueVazioItem(item)) return false;
+  const tipo = item?.tipo;
+  if (tipo !== TIPO_CONVENCIONAL && tipo !== TIPO_IND_VASILHAME) return false;
+  const tipoEmb =
+    item?.tipo_embalagem ||
+    item?.container_type ||
+    vasilhame?.tipo ||
+    vasilhame?.type ||
+    "";
+  return (
+    isDestinoEmbalagemUnitaria(tipoEmb) || isUnitPackagingType(tipoEmb)
+  );
+}
+
+export function tipoItemLabel(item, { vasilhame = null } = {}) {
   if (isTanqueVazioItem(item)) return "Genérico";
   const tipo = item?.tipo;
   if (tipo === TIPO_EMBALADO) return "Embalado";
+  // IBC/bombona/tambor vindos da tela de Vasilhames → Tipo "Embalado".
+  if (isSaidaItemEmbalagemUnitaria(item, vasilhame)) return "Embalado";
   if (tipo === TIPO_CONVENCIONAL) return "Vasilhame";
   if (tipo === TIPO_IND_VASILHAME) return "Vasilhame";
   if (tipo === TIPO_IND_RETORNO_MP) return LABEL_RETORNO_MP_CURTO;

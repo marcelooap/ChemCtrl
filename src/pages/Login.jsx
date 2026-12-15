@@ -74,21 +74,8 @@ export default function Login() {
         </div>
       </div>
 
-      <div className="flex-1 flex flex-col items-center justify-center px-6 bg-background relative overflow-hidden">
-        <img
-          src="/icons/seasonal/santa-sleigh.png"
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute select-none hidden sm:block"
-          style={{
-            width: 'min(420px, 58%)',
-            top: '4px',
-            right: '0px',
-            zIndex: 1,
-            opacity: 0.95,
-          }}
-        />
-        <div className="w-full max-w-sm relative z-10">
+      <div className="flex-1 flex flex-col items-center justify-center px-6 bg-background">
+        <div className="w-full max-w-sm">
           <div className="mb-8">
             <h2 className="text-2xl font-bold mb-1 text-foreground">{t('login.title')}</h2>
             <p className="text-sm text-muted-foreground">{t('login.subtitle')}</p>

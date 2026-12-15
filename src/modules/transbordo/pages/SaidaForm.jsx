@@ -96,6 +96,10 @@ import {
   persistClienteSelecionado,
 } from "@painel/lib/saidaClientes";
 import {
+  sumPendenteVasilhameSaida,
+  sumPendenteContainerSaida,
+} from "@painel/lib/saidaReservas";
+import {
   computeEstoqueSaldo,
   createEstoqueSaldoContext,
   hydrateEstoqueFiscal,
@@ -606,6 +610,11 @@ export default function SaidaForm({
         sameId(item.vasilhame_id, vasilhameId),
       "volume_solicitado"
     ));
+    // Residual de embalagens unitárias: desconta só o volume de outras saídas pendentes.
+    const pendente = sumPendenteVasilhameSaida(saidas, vasilhameId, {
+      excludeSaidaId: id || editingSaida?.id || null,
+    });
+    vol -= pendente.volume || 0;
     formData.itens.forEach((item, i) => {
       if (
         i !== currentIndex &&
@@ -626,6 +635,10 @@ export default function SaidaForm({
         item.tipo === TIPO_IND_VASILHAME && sameId(item.container_id, containerId),
       "volume_solicitado"
     ));
+    const pendente = sumPendenteContainerSaida(saidas, containerId, {
+      excludeSaidaId: id || editingSaida?.id || null,
+    });
+    vol -= pendente.volume || 0;
     formData.itens.forEach((item, i) => {
       if (
         i !== currentIndex &&

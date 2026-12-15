@@ -2,6 +2,8 @@ import { formatMass, formatVolume } from '@transbordo/lib/format';
 import {
   ORIGEM_TRANSBORDO,
   TIPO_EMBALADO,
+  TIPO_CONVENCIONAL,
+  TIPO_IND_VASILHAME,
   clientsMatch,
   isSaidaValidadaNoModulo,
   sameClienteRecord,
@@ -631,6 +633,61 @@ export function saidaTemControleReserva(saida) {
     (item) =>
       item?.tipo === TIPO_EMBALADO &&
       (item.reserva_id || item.sem_reserva === true || item.reserva_abatida)
+  );
+}
+
+/**
+ * Compromisso pendente (ainda não baixado) de um vasilhame/container unitário.
+ * Usado para liberar o residual (ex.: 25 IBC − 21 solicitados → 4 disponíveis).
+ */
+function accumulatePendenteEmbalagem(saidas, matchItem, { excludeSaidaId } = {}) {
+  let qtd = 0;
+  let volume = 0;
+  let codigo = '';
+  for (const saida of saidas || []) {
+    if (!saida || !isSaidaPendenteBaixa(saida)) continue;
+    if (excludeSaidaId && String(saida.id) === String(excludeSaidaId)) continue;
+    for (const item of saida.itens || []) {
+      if (!matchItem(item)) continue;
+      const itemQtd = Number(item.quantidade_embalagens) || 0;
+      const itemVol = Number(item.volume_solicitado) || 0;
+      qtd += itemQtd > 0 ? itemQtd : 0;
+      volume += itemVol > 0 ? itemVol : 0;
+      if (!codigo) codigo = String(saida.codigo || 'outra saída');
+    }
+  }
+  return { qtd: roundQty(qtd), volume, codigo };
+}
+
+/** Volume/qtd de embalagens de um vasilhame Transbordo em saídas pendentes. */
+export function sumPendenteVasilhameSaida(
+  saidas,
+  vasilhameId,
+  { excludeSaidaId } = {}
+) {
+  if (!vasilhameId) return { qtd: 0, volume: 0, codigo: '' };
+  return accumulatePendenteEmbalagem(
+    saidas,
+    (item) =>
+      (item?.tipo === TIPO_CONVENCIONAL || item?.tipo === 'convencional') &&
+      String(item.vasilhame_id || '') === String(vasilhameId),
+    { excludeSaidaId }
+  );
+}
+
+/** Volume/qtd de embalagens de um container Ind. em saídas pendentes. */
+export function sumPendenteContainerSaida(
+  saidas,
+  containerId,
+  { excludeSaidaId } = {}
+) {
+  if (!containerId) return { qtd: 0, volume: 0, codigo: '' };
+  return accumulatePendenteEmbalagem(
+    saidas,
+    (item) =>
+      item?.tipo === TIPO_IND_VASILHAME &&
+      String(item.container_id || '') === String(containerId),
+    { excludeSaidaId }
   );
 }
 

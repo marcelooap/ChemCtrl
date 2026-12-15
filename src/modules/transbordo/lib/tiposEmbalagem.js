@@ -152,6 +152,21 @@ export function buildPlacaEmbalagens(quantidade, tipoEmbalagem) {
   return `${n} x ${plural}`;
 }
 
+/**
+ * Troca o prefixo "NN x …" da placa pela quantidade solicitada.
+ * Preserva o restante do texto (ex.: "25 x IBC - 1.000 L" → "21 x IBC - 1.000 L").
+ */
+export function replacePlacaQuantidade(placa, quantidade, tipoEmbalagem = "") {
+  const qtd = contarEmbalagensUnitarias(quantidade);
+  const n = String(qtd).padStart(2, "0");
+  const raw = String(placa || "").trim();
+  if (/^\d+\s*x\s+/i.test(raw)) {
+    return raw.replace(/^\d+\s*x\s+/i, `${n} x `);
+  }
+  if (tipoEmbalagem) return buildPlacaEmbalagens(qtd, tipoEmbalagem);
+  return raw ? `${n} x ${raw}` : `${n} x`;
+}
+
 /** Lê quantidade de embalagens de um vasilhame unitário. */
 export function getQuantidadeEmbalagensFromVasilhame(vasilhame) {
   if (!vasilhame) return 0;

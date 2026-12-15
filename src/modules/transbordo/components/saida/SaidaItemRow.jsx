@@ -28,6 +28,8 @@ import {
   isDestinoEmbalagemUnitaria,
   getQuantidadeEmbalagensFromVasilhame,
   getVolumePorEmbalagemFromVasilhame,
+  replacePlacaQuantidade,
+  buildPlacaEmbalagens,
 } from "@transbordo/lib/tiposEmbalagem";
 import {
   ORIGEM_TRANSBORDO,
@@ -66,6 +68,8 @@ import {
   sumBloqueioPendenteChave,
   sumExcepcionalNoForm,
   isSaidaPendenteBaixa,
+  sumPendenteVasilhameSaida,
+  sumPendenteContainerSaida,
 } from "@painel/lib/saidaReservas";
 import {
   buildVasilhameReservaChave,
@@ -115,12 +119,22 @@ function produtoNomeKey(nome) {
   return String(nome || "").trim().toUpperCase();
 }
 
-/** N placa - N barril - volume. "reservado" só entra quando houver reserva. */
-function embalagemSaidaLabel(source, raw, reservado) {
+/**
+ * N placa - N barril - volume.
+ * Para unitário parcial, `placaOverride` / `volumeOverride` refletem qtd restante ou solicitada.
+ */
+function embalagemSaidaLabel(
+  source,
+  raw,
+  reservado,
+  { placaOverride = null, volumeOverride = null } = {}
+) {
   const placa = String(
-    source === ORIGEM_TRANSBORDO
-      ? raw?.placa
-      : raw?.container_number || raw?.placa || ""
+    placaOverride != null
+      ? placaOverride
+      : source === ORIGEM_TRANSBORDO
+        ? raw?.placa
+        : raw?.container_number || raw?.placa || ""
   ).trim();
   const barril = String(
     source === ORIGEM_TRANSBORDO
@@ -128,7 +142,13 @@ function embalagemSaidaLabel(source, raw, reservado) {
       : raw?.barril_number || raw?.barril || ""
   ).trim();
   const barrilOk = Boolean(barril) && barril !== "—" && barril !== "-";
-  const volume = `${formatVolume(raw?.volume)} L`;
+  const volRaw =
+    volumeOverride != null
+      ? volumeOverride
+      : source === ORIGEM_TRANSBORDO
+        ? raw?.volume
+        : raw?.volume;
+  const volume = `${formatVolume(volRaw)} L`;
   const base = barrilOk
     ? `${placa || "—"} - ${barril} - ${volume}`
     : `${placa || "—"} - ${volume}`;
@@ -149,6 +169,36 @@ function emUsoOptionFlags(saidaEmUso) {
     disabled: true,
     disabledReason: `Vasilhame já incluído na saída ${saidaEmUso}. Remova-o daquela saída para usá-lo aqui.`,
   };
+}
+
+/**
+ * Volume médio físico por embalagem do lote (ex.: 24.298 L ÷ 25).
+ * Prefere o registro do pátio; cai na capacidade nominal só se faltar dado.
+ */
+function volumePorEmbalagemDoLote(stockVol, stockQtd, fallback = 0) {
+  const stock = Math.max(0, Math.round(Number(stockQtd) || 0));
+  const fisico = Number(stockVol) || 0;
+  if (stock > 0 && fisico > 0) return fisico / stock;
+  return Number(fallback) || 0;
+}
+
+/**
+ * Volume solicitado para embalagem unitária.
+ * Sempre proporcional ao volume físico do lote:
+ * (volume_total ÷ qtd_estoque) × qtd_solicitada
+ * Ex.: 21 de 25 com 24.298 L → 21 × (24.298 / 25).
+ */
+function volumeSolicitadoUnitario({
+  qtd,
+  stockQtd,
+  volPorEmb,
+  stockVol,
+}) {
+  const q = Math.max(0, Math.round(Number(qtd) || 0));
+  if (!(q > 0)) return 0;
+  const porEmb = volumePorEmbalagemDoLote(stockVol, stockQtd, volPorEmb);
+  if (!(porEmb > 0)) return 0;
+  return roundVolume(q * porEmb);
 }
 
 function isUnidadeVolumeMedida(unidade) {
@@ -357,27 +407,68 @@ function SaidaItemRow({
   });
 
   // ── Convencional (Transbordo) ──
+  /** Qtd já usada por outros itens deste formulário (unitário permite residual). */
+  const qtdVasilhameUsadaNoForm = (vasilhameId) =>
+    (itens || []).reduce((sum, it, i) => {
+      if (
+        i === index ||
+        it.tipo !== TIPO_CONVENCIONAL ||
+        String(it.vasilhame_id || "") !== String(vasilhameId || "")
+      ) {
+        return sum;
+      }
+      return sum + (Number(it.quantidade_embalagens) || 0);
+    }, 0);
+
+  const volumeVasilhameUsadoNoForm = (vasilhameId) =>
+    (itens || []).reduce((sum, it, i) => {
+      if (
+        i === index ||
+        it.tipo !== TIPO_CONVENCIONAL ||
+        String(it.vasilhame_id || "") !== String(vasilhameId || "")
+      ) {
+        return sum;
+      }
+      return sum + (Number(it.volume_solicitado) || 0);
+    }, 0);
+
+  /** Tanques não-unitários: bloqueio integral no mesmo form. */
   const vasilhamesUsados = new Set(
     (itens || [])
-      .filter(
-        (it, i) =>
-          i !== index &&
-          it.tipo === TIPO_CONVENCIONAL &&
-          it.vasilhame_id
-      )
+      .filter((it, i) => {
+        if (i === index || it.tipo !== TIPO_CONVENCIONAL || !it.vasilhame_id) {
+          return false;
+        }
+        const v = vasilhames.find((x) => String(x.id) === String(it.vasilhame_id));
+        if (v && isDestinoEmbalagemUnitaria(v.tipo || it.tipo_embalagem)) {
+          return false;
+        }
+        return true;
+      })
       .map((it) => it.vasilhame_id)
   );
 
-  /** vasilhame_id → código da saída pendente que já o utiliza. */
+  /**
+   * vasilhame_id → compromisso em outra saída pendente.
+   * Unitário: só bloqueia se residual de qtd/volume zerar.
+   */
   const vasilhamesEmOutraSaida = new Map();
-  for (const saida of saidas || []) {
-    if (saidaId && String(saida.id) === String(saidaId)) continue;
-    if (!isSaidaPendenteBaixa(saida)) continue;
-    for (const it of saida.itens || []) {
-      if (it?.tipo === TIPO_CONVENCIONAL && it.vasilhame_id) {
-        vasilhamesEmOutraSaida.set(it.vasilhame_id, saida.codigo || "outra saída");
+  for (const v of vasilhames || []) {
+    const pend = sumPendenteVasilhameSaida(saidas, v.id, {
+      excludeSaidaId: saidaId,
+    });
+    if (pend.qtd <= 0 && pend.volume <= 0) continue;
+    const unitario = isDestinoEmbalagemUnitaria(v.tipo);
+    if (unitario) {
+      const stockQtd = getQuantidadeEmbalagensFromVasilhame(v);
+      const restanteQtd = Math.max(0, stockQtd - (pend.qtd || 0));
+      const restanteVol = Math.max(0, (Number(v.volume) || 0) - (pend.volume || 0));
+      if (restanteQtd > 0 && restanteVol > 0) {
+        // Ainda há residual — não entra como "em uso" bloqueado.
+        continue;
       }
     }
+    vasilhamesEmOutraSaida.set(v.id, pend.codigo || "outra saída");
   }
 
   const mpEstoqueIds = useMemo(
@@ -396,9 +487,23 @@ function SaidaItemRow({
             !isVasilhameDeMateriaPrima(v, mpEstoqueIds))
       )
     : [];
-  const vasilhamesDisponiveis = vasilhamesDoCliente.filter(
-    (v) => !vasilhamesEmOutraSaida.has(v.id) || v.id === item.vasilhame_id
-  );
+  const vasilhamesDisponiveis = vasilhamesDoCliente.filter((v) => {
+    if (v.id === item.vasilhame_id) return true;
+    if (vasilhamesEmOutraSaida.has(v.id)) return false;
+    if (!isDestinoEmbalagemUnitaria(v.tipo)) return true;
+    const pend = sumPendenteVasilhameSaida(saidas, v.id, {
+      excludeSaidaId: saidaId,
+    });
+    const restanteQtd =
+      getQuantidadeEmbalagensFromVasilhame(v) -
+      (pend.qtd || 0) -
+      qtdVasilhameUsadaNoForm(v.id);
+    const restanteVol =
+      (Number(v.volume) || 0) -
+      (pend.volume || 0) -
+      volumeVasilhameUsadoNoForm(v.id);
+    return restanteQtd > 0 && restanteVol > 0;
+  });
   const vasilhamesEmUsoOutraSaida = vasilhamesDoCliente.filter(
     (v) => vasilhamesEmOutraSaida.has(v.id) && v.id !== item.vasilhame_id
   );
@@ -450,14 +555,32 @@ function SaidaItemRow({
     : [];
 
   // ── Industrialização: vasilhames (containers) ──
+  const qtdContainerUsadaNoForm = (containerId) =>
+    (itens || []).reduce((sum, it, i) => {
+      if (
+        i === index ||
+        it.tipo !== TIPO_IND_VASILHAME ||
+        String(it.container_id || "") !== String(containerId || "")
+      ) {
+        return sum;
+      }
+      return sum + (Number(it.quantidade_embalagens) || 0);
+    }, 0);
+
   const containersUsados = new Set(
     (itens || [])
-      .filter(
-        (it, i) =>
-          i !== index &&
-          it.tipo === TIPO_IND_VASILHAME &&
-          it.container_id
-      )
+      .filter((it, i) => {
+        if (i === index || it.tipo !== TIPO_IND_VASILHAME || !it.container_id) {
+          return false;
+        }
+        const c = containersInd.find(
+          (x) => String(x.id) === String(it.container_id)
+        );
+        if (c && isUnitPackagingType(c.type || it.container_type)) {
+          return false;
+        }
+        return true;
+      })
       .map((it) => it.container_id)
   );
 
@@ -469,17 +592,63 @@ function SaidaItemRow({
       })
     : [];
 
-  /** container_id → código da saída pendente que já o utiliza. */
+  /** container_id → código da saída pendente (bloqueio integral quando residual zera). */
   const containersEmOutraSaida = new Map();
-  for (const saida of saidas || []) {
-    if (saidaId && String(saida.id) === String(saidaId)) continue;
-    if (!isSaidaPendenteBaixa(saida)) continue;
-    for (const it of saida.itens || []) {
-      if (it?.tipo === TIPO_IND_VASILHAME && it.container_id) {
-        containersEmOutraSaida.set(it.container_id, saida.codigo || "outra saída");
-      }
+  for (const c of containersInd || []) {
+    const pend = sumPendenteContainerSaida(saidas, c.id, {
+      excludeSaidaId: saidaId,
+    });
+    if (pend.qtd <= 0 && pend.volume <= 0) continue;
+    if (isUnitPackagingType(c.type)) {
+      const stockQtd = getContainerPackageQty(c);
+      const restanteQtd = Math.max(0, stockQtd - (pend.qtd || 0));
+      const restanteVol = Math.max(0, (Number(c.volume) || 0) - (pend.volume || 0));
+      if (restanteQtd > 0 && restanteVol > 0) continue;
     }
+    containersEmOutraSaida.set(c.id, pend.codigo || "outra saída");
   }
+
+  /** Disponibilidade efetiva (estoque − outras saídas − outros itens do form). */
+  const disponibilidadeVasilhameTb = (v) => {
+    const unitario = isDestinoEmbalagemUnitaria(v?.tipo);
+    const stockQtd = unitario ? getQuantidadeEmbalagensFromVasilhame(v) : 0;
+    const stockVol = Number(v?.volume) || 0;
+    const pend = sumPendenteVasilhameSaida(saidas, v?.id, {
+      excludeSaidaId: saidaId,
+    });
+    const formQtd = qtdVasilhameUsadaNoForm(v?.id);
+    const formVol = volumeVasilhameUsadoNoForm(v?.id);
+    const qtdDisp = unitario
+      ? Math.max(0, stockQtd - (pend.qtd || 0) - formQtd)
+      : 0;
+    const volDisp = Math.max(0, stockVol - (pend.volume || 0) - formVol);
+    return { unitario, stockQtd, qtdDisp, volDisp, pend };
+  };
+
+  const disponibilidadeContainerInd = (c) => {
+    const unitario = isUnitPackagingType(c?.type);
+    const stockQtd = unitario ? getContainerPackageQty(c) : 0;
+    const stockVol = Number(c?.volume) || 0;
+    const pend = sumPendenteContainerSaida(saidas, c?.id, {
+      excludeSaidaId: saidaId,
+    });
+    const formQtd = qtdContainerUsadaNoForm(c?.id);
+    const formVol = (itens || []).reduce((sum, it, i) => {
+      if (
+        i === index ||
+        it.tipo !== TIPO_IND_VASILHAME ||
+        String(it.container_id || "") !== String(c?.id || "")
+      ) {
+        return sum;
+      }
+      return sum + (Number(it.volume_solicitado) || 0);
+    }, 0);
+    const qtdDisp = unitario
+      ? Math.max(0, stockQtd - (pend.qtd || 0) - formQtd)
+      : 0;
+    const volDisp = Math.max(0, stockVol - (pend.volume || 0) - formVol);
+    return { unitario, stockQtd, qtdDisp, volDisp, pend };
+  };
 
   const toVasilhameTbOption = (v, saidaEmUso = null) => {
     const reservado = isVasilhameReservado(
@@ -487,7 +656,21 @@ function SaidaItemRow({
       buildVasilhameReservaChave(ORIGEM_TRANSBORDO, v.id)
     );
     const bloq = getBloqueioVasilhame(bloqueiosIndex, v);
-    const label = embalagemSaidaLabel(ORIGEM_TRANSBORDO, v, reservado);
+    const disp = disponibilidadeVasilhameTb(v);
+    let placaOverride = null;
+    let volumeOverride = null;
+    if (disp.unitario && disp.qtdDisp > 0 && disp.qtdDisp !== disp.stockQtd) {
+      placaOverride = replacePlacaQuantidade(
+        v.placa || buildPlacaEmbalagens(disp.qtdDisp, v.tipo),
+        disp.qtdDisp,
+        v.tipo
+      );
+      volumeOverride = disp.volDisp;
+    }
+    const label = embalagemSaidaLabel(ORIGEM_TRANSBORDO, v, reservado, {
+      placaOverride,
+      volumeOverride,
+    });
     const suffix = bloq
       ? " · Bloqueado"
       : saidaEmUso
@@ -509,6 +692,8 @@ function SaidaItemRow({
       bloqueado: Boolean(bloq),
       produtoNome: v.produto_nome || "",
       embalagemLabel: `${label}${suffix}`,
+      qtdDisponivel: disp.qtdDisp,
+      volumeDisponivel: disp.volDisp,
       ...disabledFlags,
     };
   };
@@ -517,7 +702,21 @@ function SaidaItemRow({
       reservas,
       buildVasilhameReservaChave(ORIGEM_INDUSTRIALIZACAO, c.id)
     );
-    const label = embalagemSaidaLabel(ORIGEM_INDUSTRIALIZACAO, c, reservado);
+    const disp = disponibilidadeContainerInd(c);
+    let placaOverride = null;
+    let volumeOverride = null;
+    if (disp.unitario && disp.qtdDisp > 0 && disp.qtdDisp !== disp.stockQtd) {
+      placaOverride = replacePlacaQuantidade(
+        c.container_number || buildPlacaEmbalagens(disp.qtdDisp, c.type),
+        disp.qtdDisp,
+        c.type
+      );
+      volumeOverride = disp.volDisp;
+    }
+    const label = embalagemSaidaLabel(ORIGEM_INDUSTRIALIZACAO, c, reservado, {
+      placaOverride,
+      volumeOverride,
+    });
     return {
       source: ORIGEM_INDUSTRIALIZACAO,
       id: `ind:${c.id}`,
@@ -525,18 +724,27 @@ function SaidaItemRow({
       reservado,
       produtoNome: c.product || "",
       embalagemLabel: saidaEmUso ? `${label} · em uso na ${saidaEmUso}` : label,
+      qtdDisponivel: disp.qtdDisp,
+      volumeDisponivel: disp.volDisp,
       ...emUsoOptionFlags(saidaEmUso),
     };
   };
 
   // Vasilhames presos em outra saída pendente aparecem bloqueados (com o código
   // da saída) em vez de sumirem da lista.
+  const containersParaLista = containersDisponiveis.filter((c) => {
+    if (c.id === item.container_id) return true;
+    if (containersEmOutraSaida.has(c.id)) return false;
+    if (!isUnitPackagingType(c.type)) return true;
+    const disp = disponibilidadeContainerInd(c);
+    return disp.qtdDisp > 0 && disp.volDisp > 0;
+  });
   const vasilhamesUnificados = [
     ...vasilhamesDisponiveis.map((v) => toVasilhameTbOption(v)),
     ...vasilhamesEmUsoOutraSaida.map((v) =>
       toVasilhameTbOption(v, vasilhamesEmOutraSaida.get(v.id))
     ),
-    ...containersDisponiveis.map((c) =>
+    ...containersParaLista.map((c) =>
       toContainerIndOption(
         c,
         c.id !== item.container_id ? containersEmOutraSaida.get(c.id) || null : null
@@ -549,6 +757,36 @@ function SaidaItemRow({
         ? item.tipo === TIPO_CONVENCIONAL && o.raw.id === item.vasilhame_id
         : item.tipo === TIPO_IND_VASILHAME && o.raw.id === item.container_id
     ) || null;
+
+  /** Campo Embalagem fechado: mostra a qtd solicitada (21 x IBC…), não o estoque (25). */
+  const embalagemUnificadoSelectValue = (() => {
+    const selected = vasilhameUnificadoSelecionado;
+    if (!selected) return "";
+    const qtd = Number(item.quantidade_embalagens) || 0;
+    const unitario =
+      selected.source === ORIGEM_TRANSBORDO
+        ? isDestinoEmbalagemUnitaria(selected.raw?.tipo || item.tipo_embalagem)
+        : isUnitPackagingType(selected.raw?.type || item.container_type);
+    if (!unitario || qtd <= 0) return selected.embalagemLabel || "";
+    const rawPlaca =
+      selected.source === ORIGEM_TRANSBORDO
+        ? selected.raw?.placa
+        : selected.raw?.container_number || selected.raw?.placa;
+    const tipo =
+      selected.source === ORIGEM_TRANSBORDO
+        ? selected.raw?.tipo || item.tipo_embalagem
+        : selected.raw?.type || item.container_type;
+    const placa = replacePlacaQuantidade(
+      item.vasilhame_placa || rawPlaca || "",
+      qtd,
+      tipo
+    );
+    const reservado = Boolean(selected.reservado);
+    return embalagemSaidaLabel(selected.source, selected.raw, reservado, {
+      placaOverride: placa,
+      volumeOverride: item.volume_solicitado || 0,
+    });
+  })();
 
   const produtosVasilhameUnificados = [];
   const produtosUnificadosVistos = new Set();
@@ -882,7 +1120,7 @@ function SaidaItemRow({
     selectedVasilhame?.tipo || item.tipo_embalagem
   );
   const qtdEmbDisponivel = selectedVasilhame
-    ? getQuantidadeEmbalagensFromVasilhame(selectedVasilhame)
+    ? disponibilidadeVasilhameTb(selectedVasilhame).qtdDisp
     : 0;
 
   const handleProdutoVasilhameChange = (_label, option) => {
@@ -906,15 +1144,37 @@ function SaidaItemRow({
 
   const handleVasilhameChange = (_label, option) => {
     if (!option || option.disabled || option.bloqueado) return;
-    const volumeAtual = option.volume || 0;
+    const unitario = isDestinoEmbalagemUnitaria(option.tipo);
+    const disp = disponibilidadeVasilhameTb(option);
+    const stockQtd = getQuantidadeEmbalagensFromVasilhame(option);
+    const qtdEmb = unitario
+      ? disp.qtdDisp > 0
+        ? disp.qtdDisp
+        : stockQtd
+      : 0;
+    const volPorEmb = unitario
+      ? volumePorEmbalagemDoLote(
+          option.volume || 0,
+          stockQtd,
+          getVolumePorEmbalagemFromVasilhame(option)
+        )
+      : 0;
+    const volumeAtual = unitario
+      ? volumeSolicitadoUnitario({
+          qtd: qtdEmb,
+          stockQtd,
+          volPorEmb,
+          stockVol: option.volume || 0,
+        })
+      : option.volume || 0;
     const pesoLiq = massaLiquidaFiscal(option, volumeAtual);
     const tara = roundMass(option.tara || 0);
-    const unitario = isDestinoEmbalagemUnitaria(option.tipo);
-    const qtdEmb = getQuantidadeEmbalagensFromVasilhame(option);
     onChange({
       ...item,
       vasilhame_id: option.id,
-      vasilhame_placa: option.placa || "",
+      vasilhame_placa: unitario
+        ? replacePlacaQuantidade(option.placa || "", qtdEmb, option.tipo)
+        : option.placa || "",
       vasilhame_barril: option.barril || "",
       produto_id: option.produto_id || "",
       produto_nome: option.produto_nome || "",
@@ -926,31 +1186,35 @@ function SaidaItemRow({
       volume_solicitado: volumeAtual,
       tipo_embalagem: option.tipo || "",
       quantidade_embalagens: unitario ? qtdEmb : 0,
-      volume_por_embalagem: unitario
-        ? getVolumePorEmbalagemFromVasilhame(option)
-        : 0,
+      volume_por_embalagem: volPorEmb,
     });
   };
 
   const handleQtdEmbalagensSaida = (qtd) => {
     if (!selectedVasilhame) return;
+    const stockQtd = getQuantidadeEmbalagensFromVasilhame(selectedVasilhame);
     const maxQtd = qtdEmbDisponivel > 0 ? qtdEmbDisponivel : Infinity;
     const qtdN = Math.max(0, Math.min(maxQtd, Math.round(Number(qtd) || 0)));
-    const volPorEmb =
-      getVolumePorEmbalagemFromVasilhame(selectedVasilhame) ||
-      (qtdEmbDisponivel > 0
-        ? roundVolume((selectedVasilhame.volume || 0) / qtdEmbDisponivel)
-        : 0);
+    const volPorEmb = volumePorEmbalagemDoLote(
+      selectedVasilhame.volume || 0,
+      stockQtd,
+      getVolumePorEmbalagemFromVasilhame(selectedVasilhame)
+    );
     const dens =
       parseFloat(String(selectedVasilhame.densidade || "0").replace(",", ".")) ||
       0;
-    const volSolicitado = roundVolume(qtdN * volPorEmb);
+    const volSolicitado = volumeSolicitadoUnitario({
+      qtd: qtdN,
+      stockQtd,
+      volPorEmb,
+      stockVol: selectedVasilhame.volume || 0,
+    });
     const pesoLiq =
       dens > 0
         ? roundMass(volSolicitado * dens)
-        : qtdEmbDisponivel > 0
+        : stockQtd > 0
           ? roundMass(
-              ((selectedVasilhame.peso_liquido || 0) * qtdN) / qtdEmbDisponivel
+              ((selectedVasilhame.peso_liquido || 0) * qtdN) / stockQtd
             )
           : 0;
     const tara = roundMass(selectedVasilhame.tara || 0);
@@ -962,6 +1226,11 @@ function SaidaItemRow({
       peso_liquido: pesoLiq,
       peso_bruto: roundMass(tara + pesoLiq),
       quantidade_solicitada: pesoLiq,
+      vasilhame_placa: replacePlacaQuantidade(
+        selectedVasilhame.placa || item.vasilhame_placa || "",
+        qtdN,
+        selectedVasilhame.tipo || item.tipo_embalagem
+      ),
     });
   };
 
@@ -971,24 +1240,53 @@ function SaidaItemRow({
   const isIndUnitario =
     isUnitPackagingType(selectedContainer?.type || item.container_type);
   const qtdIndEmb = selectedContainer
-    ? getContainerPackageQty(selectedContainer)
+    ? disponibilidadeContainerInd(selectedContainer).qtdDisp
     : 0;
 
   const handleContainerChange = (_label, option) => {
     if (!option) return;
-    const volumeAtual = option.volume || 0;
+    const unitario = isUnitPackagingType(option.type);
+    const disp = disponibilidadeContainerInd(option);
+    const stockQtd = getContainerPackageQty(option);
+    const qtdEmb = unitario
+      ? disp.qtdDisp > 0
+        ? disp.qtdDisp
+        : stockQtd
+      : 0;
+    const volPorEmb = unitario
+      ? volumePorEmbalagemDoLote(
+          option.volume || 0,
+          stockQtd,
+          getUnitPackagingCapacity(option.type) || 0
+        )
+      : 0;
+    const volumeAtual = unitario
+      ? volumeSolicitadoUnitario({
+          qtd: qtdEmb,
+          stockQtd,
+          volPorEmb,
+          stockVol: option.volume || 0,
+        })
+      : option.volume || 0;
     const dens = parseFloat(String(option.density || "0").replace(",", ".")) || 0;
     const pesoLiq =
-      option.net_weight ||
-      (dens > 0 ? roundMass(volumeAtual * dens) : 0);
+      dens > 0
+        ? roundMass(volumeAtual * dens)
+        : stockQtd > 0 && qtdEmb > 0
+          ? roundMass(((option.net_weight || 0) * qtdEmb) / stockQtd)
+          : option.net_weight || 0;
     const tara = option.tare || 0;
-    const unitario = isUnitPackagingType(option.type);
-    const qtdEmb = getContainerPackageQty(option);
     onChange({
       ...item,
       container_id: option.id,
       container_type: option.type || "",
-      vasilhame_placa: option.container_number || "",
+      vasilhame_placa: unitario
+        ? replacePlacaQuantidade(
+            option.container_number || "",
+            qtdEmb,
+            option.type
+          )
+        : option.container_number || "",
       vasilhame_barril: option.barril_number || "",
       produto_nome: option.product || "",
       produto_codigo: "",
@@ -997,32 +1295,36 @@ function SaidaItemRow({
       peso_bruto: option.gross_weight || roundMass(tara + pesoLiq),
       volume_solicitado: volumeAtual,
       quantidade_embalagens: unitario ? qtdEmb : 0,
-      volume_por_embalagem: unitario
-        ? getUnitPackagingCapacity(option.type) || 0
-        : 0,
+      volume_por_embalagem: volPorEmb,
       quantidade_solicitada: pesoLiq,
     });
   };
 
   const handleQtdIndEmbalagens = (qtd) => {
     if (!selectedContainer) return;
+    const stockQtd = getContainerPackageQty(selectedContainer);
     const maxQtd = qtdIndEmb > 0 ? qtdIndEmb : Infinity;
     const qtdN = Math.max(0, Math.min(maxQtd, Math.round(Number(qtd) || 0)));
-    const volPorEmb =
-      getUnitPackagingCapacity(selectedContainer.type) ||
-      (qtdIndEmb > 0
-        ? roundVolume((selectedContainer.volume || 0) / qtdIndEmb)
-        : 0);
+    const volPorEmb = volumePorEmbalagemDoLote(
+      selectedContainer.volume || 0,
+      stockQtd,
+      getUnitPackagingCapacity(selectedContainer.type) || 0
+    );
     const dens =
       parseFloat(String(selectedContainer.density || "0").replace(",", ".")) ||
       0;
-    const volSolicitado = roundVolume(qtdN * volPorEmb);
+    const volSolicitado = volumeSolicitadoUnitario({
+      qtd: qtdN,
+      stockQtd,
+      volPorEmb,
+      stockVol: selectedContainer.volume || 0,
+    });
     const pesoLiq =
       dens > 0
         ? roundMass(volSolicitado * dens)
-        : qtdIndEmb > 0
+        : stockQtd > 0
           ? roundMass(
-              ((selectedContainer.net_weight || 0) * qtdN) / qtdIndEmb
+              ((selectedContainer.net_weight || 0) * qtdN) / stockQtd
             )
           : 0;
     const tara = roundMass(selectedContainer.tare || 0);
@@ -1034,6 +1336,11 @@ function SaidaItemRow({
       peso_liquido: pesoLiq,
       peso_bruto: roundMass(tara + pesoLiq),
       quantidade_solicitada: pesoLiq,
+      vasilhame_placa: replacePlacaQuantidade(
+        selectedContainer.container_number || item.vasilhame_placa || "",
+        qtdN,
+        selectedContainer.type || item.container_type
+      ),
     });
   };
 
@@ -1068,17 +1375,39 @@ function SaidaItemRow({
     if (!option || option.disabled || option.bloqueado) return;
     if (option.source === ORIGEM_TRANSBORDO) {
       const v = option.raw;
-      const volumeAtual = v.volume || 0;
+      const unitario = isDestinoEmbalagemUnitaria(v.tipo);
+      const disp = disponibilidadeVasilhameTb(v);
+      const stockQtd = getQuantidadeEmbalagensFromVasilhame(v);
+      const qtdEmb = unitario
+        ? disp.qtdDisp > 0
+          ? disp.qtdDisp
+          : stockQtd
+        : 0;
+      const volPorEmb = unitario
+        ? volumePorEmbalagemDoLote(
+            v.volume || 0,
+            stockQtd,
+            getVolumePorEmbalagemFromVasilhame(v)
+          )
+        : 0;
+      const volumeAtual = unitario
+        ? volumeSolicitadoUnitario({
+            qtd: qtdEmb,
+            stockQtd,
+            volPorEmb,
+            stockVol: v.volume || 0,
+          })
+        : v.volume || 0;
       const pesoLiq = massaLiquidaFiscal(v, volumeAtual);
       const tara = roundMass(v.tara || 0);
-      const unitario = isDestinoEmbalagemUnitaria(v.tipo);
-      const qtdEmb = getQuantidadeEmbalagensFromVasilhame(v);
       onChange({
         ...emptySaidaItem(ORIGEM_TRANSBORDO),
         tipo: TIPO_CONVENCIONAL,
         origem: ORIGEM_TRANSBORDO,
         vasilhame_id: v.id,
-        vasilhame_placa: v.placa || "",
+        vasilhame_placa: unitario
+          ? replacePlacaQuantidade(v.placa || "", qtdEmb, v.tipo)
+          : v.placa || "",
         vasilhame_barril: v.barril || "",
         produto_id: v.produto_id || "",
         produto_nome: v.produto_nome || "",
@@ -1090,24 +1419,51 @@ function SaidaItemRow({
         quantidade_solicitada: pesoLiq,
         tipo_embalagem: v.tipo || "",
         quantidade_embalagens: unitario ? qtdEmb : 0,
-        volume_por_embalagem: unitario ? getVolumePorEmbalagemFromVasilhame(v) : 0,
+        volume_por_embalagem: volPorEmb,
       });
       return;
     }
     const c = option.raw;
-    const volumeAtual = c.volume || 0;
-    const dens = parseFloat(String(c.density || "0").replace(",", ".")) || 0;
-    const pesoLiq = c.net_weight || (dens > 0 ? roundMass(volumeAtual * dens) : 0);
-    const tara = c.tare || 0;
     const unitario = isUnitPackagingType(c.type);
-    const qtdEmb = getContainerPackageQty(c);
+    const disp = disponibilidadeContainerInd(c);
+    const stockQtd = getContainerPackageQty(c);
+    const qtdEmb = unitario
+      ? disp.qtdDisp > 0
+        ? disp.qtdDisp
+        : stockQtd
+      : 0;
+    const volPorEmb = unitario
+      ? volumePorEmbalagemDoLote(
+          c.volume || 0,
+          stockQtd,
+          getUnitPackagingCapacity(c.type) || 0
+        )
+      : 0;
+    const volumeAtual = unitario
+      ? volumeSolicitadoUnitario({
+          qtd: qtdEmb,
+          stockQtd,
+          volPorEmb,
+          stockVol: c.volume || 0,
+        })
+      : c.volume || 0;
+    const dens = parseFloat(String(c.density || "0").replace(",", ".")) || 0;
+    const pesoLiq =
+      dens > 0
+        ? roundMass(volumeAtual * dens)
+        : stockQtd > 0 && qtdEmb > 0
+          ? roundMass(((c.net_weight || 0) * qtdEmb) / stockQtd)
+          : c.net_weight || 0;
+    const tara = c.tare || 0;
     onChange({
       ...emptySaidaItem(ORIGEM_INDUSTRIALIZACAO),
       tipo: TIPO_IND_VASILHAME,
       origem: ORIGEM_INDUSTRIALIZACAO,
       container_id: c.id,
       container_type: c.type || "",
-      vasilhame_placa: c.container_number || "",
+      vasilhame_placa: unitario
+        ? replacePlacaQuantidade(c.container_number || "", qtdEmb, c.type)
+        : c.container_number || "",
       vasilhame_barril: c.barril_number || "",
       produto_nome: c.product || "",
       lote: c.lot || "",
@@ -1115,7 +1471,7 @@ function SaidaItemRow({
       peso_bruto: c.gross_weight || roundMass(tara + pesoLiq),
       volume_solicitado: volumeAtual,
       quantidade_embalagens: unitario ? qtdEmb : 0,
-      volume_por_embalagem: unitario ? getUnitPackagingCapacity(c.type) || 0 : 0,
+      volume_por_embalagem: volPorEmb,
       quantidade_solicitada: pesoLiq,
     });
   };
@@ -1586,7 +1942,7 @@ function SaidaItemRow({
                 <div className="space-y-1.5 col-span-3 sm:col-span-2">
                   <Label>Embalagem *</Label>
                   <SearchableSelect
-                    value={vasilhameUnificadoSelecionado?.embalagemLabel || ""}
+                    value={embalagemUnificadoSelectValue}
                     onChange={handleVasilhameUnificadoChange}
                     options={embalagensDoProduto}
                     getOptionLabel={(o) => o.embalagemLabel || ""}
