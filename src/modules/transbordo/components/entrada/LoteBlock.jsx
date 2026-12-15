@@ -38,6 +38,7 @@ const emptyLote = () => ({
   produto_codigo: "",
   nota_fiscal: "",
   lote: "",
+  fornecedor: "",
   densidade: "",
   quantidade: "",
   quantidade_nf: "",
@@ -429,6 +430,16 @@ export default function LoteBlock({
             value={lote.lote || ""}
             onChange={(e) => update("lote", e.target.value)}
             placeholder="Ex: L-2026-001"
+            disabled={readOnly}
+            className={INPUT_EDITABLE}
+          />
+        </div>
+        <div className="space-y-1.5 col-span-2">
+          <Label>Fornecedor</Label>
+          <Input
+            value={lote.fornecedor || ""}
+            onChange={(e) => update("fornecedor", e.target.value)}
+            placeholder="Nome do fornecedor"
             disabled={readOnly}
             className={INPUT_EDITABLE}
           />

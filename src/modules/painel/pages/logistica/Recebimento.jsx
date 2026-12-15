@@ -208,14 +208,7 @@ export default function LogisticaRecebimento() {
 
   const produtoOptionLabel = (p) => {
     const nome = p?.produto || p?.nome || "";
-    const base = p?.codigo ? `${p.codigo} - ${nome}` : nome;
-    if (!p?.fonte) return base;
-    const source = t(
-      p.fonte === "industrializacao"
-        ? "painel.logistica.recebimento.productSource.industrializacao"
-        : "painel.logistica.recebimento.productSource.transbordo"
-    );
-    return `${base} · ${source}`;
+    return p?.codigo ? `${p.codigo} - ${nome}` : nome;
   };
 
   const produtoDisplay = produtoSelecionado
@@ -551,9 +544,7 @@ export default function LogisticaRecebimento() {
                   onChange={handleProdutoChange}
                   options={produtosDoCliente}
                   getOptionLabel={produtoOptionLabel}
-                  getOptionValue={(p) =>
-                    p.fonte ? `${p.id}|${p.fonte}` : p.id
-                  }
+                  getOptionValue={(p) => p.id}
                   placeholder={productPlaceholder}
                   disabled={!productEnabled}
                   inputClassName={INPUT_EDITABLE}

@@ -628,6 +628,10 @@ export function buildEnvaseEditModelFromValidacao(validacao) {
             tankaCodigo: codigo,
             lote: o.lote || "",
             quantidade: qtyL > 0 ? qtyL : "",
+            volume_lote: roundVolume(
+              o.volume_lote ?? o.saldo_disponivel ?? 0
+            ),
+            saldo_disponivel: roundVolume(o.saldo_disponivel || 0),
           };
         })
       : [];

@@ -27,6 +27,8 @@ const BACK_LABEL_VALIDACAO =
   "painel.operacional.ordemTransbordo.relatorio.backToValidacao";
 const BACK_LABEL_QUITACAO =
   "painel.operacional.ordemTransbordo.relatorio.backToQuitacao";
+const BACK_LABEL_RECEBIMENTO =
+  "painel.logistica.recebimento.relatorio.back";
 
 /**
  * Resolve destino e label do botão Voltar no relatório de OT.
@@ -49,7 +51,7 @@ export function resolveBackNav(location) {
     };
   }
   if (String(location?.pathname || "").includes("/logistica/recebimento")) {
-    return { path: RECEBIMENTO_BASE_PATH, labelKey: BACK_LABEL_DEFAULT };
+    return { path: RECEBIMENTO_BASE_PATH, labelKey: BACK_LABEL_RECEBIMENTO };
   }
   return { path: OT_BASE_PATH, labelKey: BACK_LABEL_DEFAULT };
 }

@@ -244,6 +244,8 @@ export default function OrdemTransbordoEnvaseModal({
   quantidade = 0,
   unidade = "kg",
   densidade = 0,
+  /** Densidade do cadastro do produto — campo fica somente leitura. */
+  densidadeTabelada = false,
   dataOp = "",
   clienteId = "",
   clienteNome = "",
@@ -1231,6 +1233,17 @@ export default function OrdemTransbordoEnvaseModal({
     return `${formatMass(value)} kg`;
   };
 
+  /** Nesta tela: só o nome — sem código. */
+  const produtoNomeExibido = useMemo(() => {
+    const nome = String(produtoNome || "").trim();
+    if (nome) return nome;
+    const label = String(productLabel || "").trim();
+    if (!label) return "—";
+    const sep = label.indexOf(" - ");
+    if (sep > 0) return label.slice(sep + 3).trim() || label;
+    return label;
+  }, [produtoNome, productLabel]);
+
   return (
     <Dialog
       open={open}
@@ -1239,7 +1252,7 @@ export default function OrdemTransbordoEnvaseModal({
       }}
     >
       <DialogContent
-        className="flex max-h-[92vh] w-[min(860px,calc(100vw-1.5rem))] max-w-3xl flex-col gap-0 overflow-hidden p-0"
+        className="flex max-h-[92vh] w-[min(920px,calc(100vw-1.5rem))] max-w-4xl flex-col gap-0 overflow-hidden p-0"
         onOpenAutoFocus={(e) => e.preventDefault()}
       >
         <DialogHeader className="shrink-0 border-b border-border px-5 py-4">
@@ -1266,14 +1279,23 @@ export default function OrdemTransbordoEnvaseModal({
             </div>
           ) : null}
 
-          <div className="rounded-lg border border-border bg-muted/40 p-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {/* Bloco 1 — Origem */}
+          <section className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+            <div className="border-b border-border bg-muted/40 px-4 py-2.5">
+              <h4 className="text-sm font-semibold text-foreground">
+                {t("painel.operacional.ordemTransbordo.envaseModal.blockOrigem", {
+                  defaultValue: "Origem",
+                })}
+              </h4>
+            </div>
+            <div className="p-4 space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
               <div className="sm:col-span-2 lg:col-span-2 space-y-1">
                 <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                   {t("painel.operacional.ordemTransbordo.fields.product")}
                 </p>
                 <p className="text-sm font-semibold text-foreground break-words">
-                  {productLabel || "—"}
+                  {produtoNomeExibido}
                 </p>
               </div>
               <div className="space-y-1">
@@ -1349,10 +1371,15 @@ export default function OrdemTransbordoEnvaseModal({
                 ) : (
                   <p className="text-sm font-medium text-foreground py-2">
                     {multiOrigensExibidas.length > 1
-                      ? lote ||
-                        t(
+                      ? t(
                           "painel.operacional.ordemTransbordo.envaseModal.multipleLots",
-                          { count: multiOrigensExibidas.length }
+                          {
+                            count: String(multiOrigensExibidas.length).padStart(
+                              2,
+                              "0"
+                            ),
+                            defaultValue: "{{count}} Lotes",
+                          }
                         )
                       : lote || multiOrigensExibidas[0]?.lote || "—"}
                   </p>
@@ -1363,8 +1390,14 @@ export default function OrdemTransbordoEnvaseModal({
                   htmlFor="ordem-envase-quantidade"
                   className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground"
                 >
-                  {t("painel.operacional.ordemTransbordo.fields.qty")}
-                  {unidade ? ` (${unidade})` : ""}
+                  {unitNorm === "L"
+                    ? t(
+                        "painel.operacional.ordemTransbordo.envaseModal.volumeLabel",
+                        { defaultValue: "Volume (L)" }
+                      )
+                    : `${t("painel.operacional.ordemTransbordo.fields.qty")}${
+                        unidade ? ` (${unidade})` : ""
+                      }`}
                 </Label>
                 {quantidadeEditable ? (
                   <NumberInputBr
@@ -1387,9 +1420,58 @@ export default function OrdemTransbordoEnvaseModal({
                   </p>
                 )}
               </div>
+              <div className="space-y-1">
+                <Label
+                  htmlFor="ordem-envase-densidade"
+                  className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground"
+                >
+                  {t("painel.operacional.ordemTransbordo.fields.density")}
+                  {densidadeTabelada ? "" : " *"}
+                </Label>
+                <NumberInputBr
+                  id="ordem-envase-densidade"
+                  decimals={4}
+                  min={0}
+                  value={
+                    densidadeEdit === "" || densidadeEdit == null
+                      ? ""
+                      : densidadeEdit
+                  }
+                  onChange={(v) => setDensidadeEdit(v === "" ? "" : v)}
+                  placeholder="0"
+                  disabled={densidadeTabelada}
+                  className={`${
+                    densidadeTabelada ? "bg-muted/50" : INPUT_EDITABLE
+                  } font-semibold tabular-nums`}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  {qtyConverted?.unit === "kg" ||
+                  (!qtyConverted && unitNorm === "L")
+                    ? t(
+                        "painel.operacional.ordemTransbordo.envaseModal.massLabel",
+                        { defaultValue: "MASSA (kg)" }
+                      )
+                    : qtyConverted
+                      ? t(qtyConverted.labelKey)
+                      : t(
+                          "painel.operacional.ordemTransbordo.envaseModal.conversion"
+                        )}
+                </Label>
+                <p className="text-sm font-semibold tabular-nums text-primary py-2">
+                  {qtyConverted
+                    ? formatConverted(qtyConverted.value, qtyConverted.unit)
+                    : dens > 0
+                      ? "—"
+                      : t(
+                          "painel.operacional.ordemTransbordo.envaseModal.noDensity"
+                        )}
+                </p>
+              </div>
               {multiOrigensExibidas.length > 0 ||
               (lotesEditable && tipoOrigem === "embalado") ? (
-                <div className="sm:col-span-2 lg:col-span-4 space-y-2 border-t border-border pt-3">
+                <div className="sm:col-span-2 lg:col-span-6 space-y-2 border-t border-border pt-3">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                       {t(
@@ -1421,11 +1503,27 @@ export default function OrdemTransbordoEnvaseModal({
                     ).map((o, i) => {
                       const isVas = tipoOrigem === "vasilhame";
                       const isEmb = tipoOrigem === "embalado";
+                      const isTanka = !isVas && !isEmb;
                       const codigo = isEmb
                         ? "Embalado"
                         : isVas
                           ? o.codigo || "Vasilhame"
                           : o.tankaCodigo || "Tanka";
+                      const volumeLoteAtual = isTanka
+                        ? roundVolume(
+                            o.volume_lote ?? o.saldo_disponivel ?? 0
+                          )
+                        : 0;
+                      const volumeLoteLabel =
+                        isTanka && volumeLoteAtual > 0
+                          ? t(
+                              "painel.operacional.ordemTransbordo.envaseModal.loteVolumeAtual",
+                              {
+                                volume: formatVolume(volumeLoteAtual),
+                                defaultValue: "{{volume}} L no tanka",
+                              }
+                            )
+                          : null;
                       const key = isEmb
                         ? `emb-${o.entrada_id || "new"}-${o._index}`
                         : isVas
@@ -1520,8 +1618,21 @@ export default function OrdemTransbordoEnvaseModal({
                           ) : (
                             <span className="min-w-0 flex-1 truncate">
                               {codigo} · {o.lote || "—"}
+                              {volumeLoteLabel ? (
+                                <span className="text-muted-foreground font-normal">
+                                  {" "}
+                                  · {volumeLoteLabel}
+                                </span>
+                              ) : null}
                             </span>
                           )}
+                          {lotesEditable &&
+                          onOrigemLoteChange &&
+                          volumeLoteLabel ? (
+                            <span className="text-[11px] text-muted-foreground shrink-0 tabular-nums">
+                              {volumeLoteLabel}
+                            </span>
+                          ) : null}
                           <div className="flex items-center gap-1.5 shrink-0">
                             <NumberInputBr
                               decimals={3}
@@ -1584,52 +1695,17 @@ export default function OrdemTransbordoEnvaseModal({
                   </div>
                 </div>
               ) : null}
-              <div className="space-y-1">
-                <Label
-                  htmlFor="ordem-envase-densidade"
-                  className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground"
-                >
-                  {t("painel.operacional.ordemTransbordo.fields.density")} *
-                </Label>
-                <NumberInputBr
-                  id="ordem-envase-densidade"
-                  decimals={4}
-                  min={0}
-                  value={
-                    densidadeEdit === "" || densidadeEdit == null
-                      ? ""
-                      : densidadeEdit
-                  }
-                  onChange={(v) => setDensidadeEdit(v === "" ? "" : v)}
-                  placeholder="0"
-                  className={`${INPUT_EDITABLE} font-semibold tabular-nums`}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  {qtyConverted
-                    ? t(qtyConverted.labelKey)
-                    : t(
-                        "painel.operacional.ordemTransbordo.envaseModal.conversion"
-                      )}
-                </Label>
-                <p className="text-sm font-semibold tabular-nums text-primary py-2">
-                  {qtyConverted
-                    ? formatConverted(qtyConverted.value, qtyConverted.unit)
-                    : dens > 0
-                      ? "—"
-                      : t(
-                          "painel.operacional.ordemTransbordo.envaseModal.noDensity"
-                        )}
-                </p>
-              </div>
             </div>
-          </div>
+            </div>
+          </section>
 
-          <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
+          {/* Bloco 2 — Destino */}
+          <section className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+            <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-2.5">
               <h4 className="text-sm font-semibold text-foreground">
-                {t("painel.operacional.ordemTransbordo.envaseModal.itemsTitle")}
+                {t("painel.operacional.ordemTransbordo.envaseModal.blockDestino", {
+                  defaultValue: "Destino",
+                })}
               </h4>
               <Button
                 type="button"
@@ -1643,7 +1719,7 @@ export default function OrdemTransbordoEnvaseModal({
               </Button>
             </div>
 
-            <div className="space-y-3">
+            <div className="p-4 space-y-3">
               {destinos.map((destino, idx) => (
                 <DestinoCard
                   key={`${destino.origem_uid || origemUid}-${idx}`}
@@ -1674,9 +1750,102 @@ export default function OrdemTransbordoEnvaseModal({
                   excludeValidacaoId={excludeValidacaoId}
                 />
               ))}
-            </div>
-          </div>
 
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-3 text-sm ${
+                  volumeExceeded || tankaExcedido || origemLoteExcedido
+                    ? "border-red-200 bg-red-50 text-red-700"
+                    : volumesMatch
+                      ? "border-green-200 bg-green-50 text-green-800"
+                      : "border-border bg-muted/30 text-foreground"
+                }`}
+              >
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span>
+                    {t(
+                      "painel.operacional.ordemTransbordo.envaseModal.volumeRegistered"
+                    )}
+                    :{" "}
+                    <strong className="tabular-nums">
+                      {formatVolume(volumeRegistradoL)} L
+                    </strong>
+                  </span>
+                  <span>
+                    {t(
+                      "painel.operacional.ordemTransbordo.envaseModal.volumePacked"
+                    )}
+                    :{" "}
+                    <strong className="tabular-nums">
+                      {formatVolume(volumeEnvasadoL)} L
+                    </strong>
+                  </span>
+                  <span>
+                    {t(
+                      "painel.operacional.ordemTransbordo.envaseModal.volumeRemaining"
+                    )}
+                    :{" "}
+                    <strong className="tabular-nums">
+                      {formatVolume(volumeRestanteL)} L
+                    </strong>
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 text-xs font-semibold">
+                  {origemLoteExcedido ? (
+                    <>
+                      <AlertCircle className="h-4 w-4" />
+                      {formatTankaLoteSaldoViolations(
+                        origemLoteSaldoCheck.violations
+                      ) ||
+                        t(
+                          "painel.operacional.ordemTransbordo.errors.loteSaldo",
+                          {
+                            defaultValue:
+                              "Volume por lote excede o saldo disponível na tanka.",
+                          }
+                        )}
+                    </>
+                  ) : tankaExcedido ? (
+                    <>
+                      <AlertCircle className="h-4 w-4" />
+                      {t(
+                        "painel.operacional.ordemTransbordo.envaseModal.errors.tankaCapacity"
+                      )}
+                    </>
+                  ) : volumesMatch ? (
+                    <>
+                      <CheckCircle className="h-4 w-4" />
+                      {t(
+                        "painel.operacional.ordemTransbordo.envaseModal.conferenceOk"
+                      )}
+                    </>
+                  ) : volumeExceeded ? (
+                    <>
+                      <AlertCircle className="h-4 w-4" />
+                      {t(
+                        "painel.operacional.ordemTransbordo.envaseModal.conferenceExceeded"
+                      )}
+                    </>
+                  ) : (
+                    t(
+                      "painel.operacional.ordemTransbordo.envaseModal.conferencePending"
+                    )
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Bloco 3 — Dados adicionais */}
+          <section className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
+            <div className="border-b border-border bg-muted/40 px-4 py-2.5">
+              <h4 className="text-sm font-semibold text-foreground">
+                {t(
+                  "painel.operacional.ordemTransbordo.envaseModal.blockAdicionais",
+                  { defaultValue: "Dados adicionais" }
+                )}
+              </h4>
+            </div>
+            <div className="p-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
             <div className="space-y-1.5 sm:col-span-5">
               <Label>
@@ -1813,85 +1982,8 @@ export default function OrdemTransbordoEnvaseModal({
               </div>
             </div>
           </div>
-
-          <div
-            className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-4 py-3 text-sm ${
-              volumeExceeded || tankaExcedido || origemLoteExcedido
-                ? "border-red-200 bg-red-50 text-red-700"
-                : volumesMatch
-                  ? "border-green-200 bg-green-50 text-green-800"
-                  : "border-border bg-muted/30 text-foreground"
-            }`}
-          >
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <span>
-                {t(
-                  "painel.operacional.ordemTransbordo.envaseModal.volumeRegistered"
-                )}
-                :{" "}
-                <strong className="tabular-nums">
-                  {formatVolume(volumeRegistradoL)} L
-                </strong>
-              </span>
-              <span>
-                {t(
-                  "painel.operacional.ordemTransbordo.envaseModal.volumePacked"
-                )}
-                :{" "}
-                <strong className="tabular-nums">
-                  {formatVolume(volumeEnvasadoL)} L
-                </strong>
-              </span>
-              <span>
-                {t(
-                  "painel.operacional.ordemTransbordo.envaseModal.volumeRemaining"
-                )}
-                :{" "}
-                <strong className="tabular-nums">
-                  {formatVolume(volumeRestanteL)} L
-                </strong>
-              </span>
             </div>
-            <div className="flex items-center gap-1.5 text-xs font-semibold">
-              {origemLoteExcedido ? (
-                <>
-                  <AlertCircle className="h-4 w-4" />
-                  {formatTankaLoteSaldoViolations(
-                    origemLoteSaldoCheck.violations
-                  ) ||
-                    t("painel.operacional.ordemTransbordo.errors.loteSaldo", {
-                      defaultValue:
-                        "Volume por lote excede o saldo disponível na tanka.",
-                    })}
-                </>
-              ) : tankaExcedido ? (
-                <>
-                  <AlertCircle className="h-4 w-4" />
-                  {t(
-                    "painel.operacional.ordemTransbordo.envaseModal.errors.tankaCapacity"
-                  )}
-                </>
-              ) : volumesMatch ? (
-                <>
-                  <CheckCircle className="h-4 w-4" />
-                  {t(
-                    "painel.operacional.ordemTransbordo.envaseModal.conferenceOk"
-                  )}
-                </>
-              ) : volumeExceeded ? (
-                <>
-                  <AlertCircle className="h-4 w-4" />
-                  {t(
-                    "painel.operacional.ordemTransbordo.envaseModal.conferenceExceeded"
-                  )}
-                </>
-              ) : (
-                t(
-                  "painel.operacional.ordemTransbordo.envaseModal.conferencePending"
-                )
-              )}
-            </div>
-          </div>
+          </section>
         </div>
 
         <DialogFooter className="shrink-0 border-t border-border px-5 py-4 sm:justify-end">

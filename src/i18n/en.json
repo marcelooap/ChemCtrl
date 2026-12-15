@@ -2292,7 +2292,7 @@
           "empty": "No receipts waiting for validation.",
           "print": "Print report",
           "columns": {
-            "id": "#",
+            "id": "REG.",
             "data": "Date",
             "destino": "Destination",
             "tipo": "Type",
@@ -2303,6 +2303,42 @@
             "unidade": "UoM",
             "operador": "Operator",
             "acoes": "Actions"
+          }
+        },
+        "relatorio": {
+          "title": "Receipt",
+          "titleFull": "Receipt - No. {{numero}} - {{tipo}}",
+          "back": "Back to Receipt",
+          "sections": {
+            "geral": "General information",
+            "embalado": "Packaged data",
+            "vasilhame": "Container data"
+          },
+          "columns": {
+            "item": "Item",
+            "lote": "Lot",
+            "notaFiscal": "Invoice",
+            "tipoEmbalagem": "Packaging",
+            "pesoLiquido": "Net weight",
+            "pesoBruto": "Gross weight",
+            "quantidadeEmbalagens": "Pkg qty",
+            "localArmazenagem": "Location",
+            "qtdPaletes": "Pallets",
+            "placaBarril": "Plate / Barrel",
+            "volume": "Volume",
+            "tara": "Tare",
+            "lacres": "Seals",
+            "eslinga": "Sling",
+            "gps": "GPS",
+            "menorTeste": "Next test"
+          },
+          "footerDoc": "Document {{numero}} • Created on {{data}}",
+          "print": "Print",
+          "viewerHint": "Read-only view — A4 format",
+          "notFound": "Receipt not found.",
+          "loadError": "Could not load the receipt.",
+          "signatures": {
+            "responsavel": "Receipt responsible"
           }
         }
       },
@@ -2441,10 +2477,15 @@
           "subtitle": "Review product, lot and quantity and enter the destination packages.",
           "conversion": "Conversion",
           "convertedToL": "Equivalent in liters",
-          "convertedToKg": "Equivalent in kg",
+          "convertedToKg": "MASS (kg)",
+          "volumeLabel": "Volume (L)",
+          "massLabel": "MASS (kg)",
           "noDensity": "Enter density to convert",
           "densityUsed": "Density used: {{density}}",
           "itemsTitle": "Packaging items",
+          "blockOrigem": "Origin",
+          "blockDestino": "Destination",
+          "blockAdicionais": "Additional data",
           "addItem": "Add row",
           "operators": "Operators",
           "operatorsPlaceholder": "Select operators",
@@ -2453,8 +2494,9 @@
           "startTime": "Start time",
           "endTime": "End time",
           "operationTime": "Operation time",
-          "multipleLots": "{{count}} lots (FIFO)",
+          "multipleLots": "{{count}} Lots",
           "originsFifo": "Origins (FIFO consumption order)",
+          "loteVolumeAtual": "{{volume}} L in tanka",
           "addLot": "Add lot",
           "lotPlaceholder": "Enter lot",
           "noLotsHint": "No lots yet. Click Add lot.",

@@ -1,7 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
-import { AlertCircle, ArrowRight, CheckCircle, Clock, Eye, Plus, Printer, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Eye,
+  Plus,
+  Printer,
+  Trash2,
+} from "lucide-react";
+import { useIsCompactViewport } from "@shared/hooks/use-mobile";
 import { Button } from "@shared/components/ui/button";
 import { RowActionButton } from "@shared/components/ui/RowActionButton";
 import { Card, CardContent, CardHeader, CardTitle } from "@shared/components/ui/card";
@@ -308,6 +320,9 @@ export default function OrdemTransbordo() {
   ]);
   const [granel, setGranel] = useState(emptyGranel);
   const [tankaItens, setTankaItens] = useState(() => [emptyTankaItem()]);
+  /** Em tablet: tankas anteriores ficam minimizadas ao adicionar uma nova. */
+  const [collapsedTankaByKey, setCollapsedTankaByKey] = useState({});
+  const isCompactViewport = useIsCompactViewport();
   const [bloqueiosAtivos, setBloqueiosAtivos] = useState(() => peekBloqueiosAtivos() || []);
   const bloqueiosIndex = useMemo(
     () => indexBloqueiosAtivos(bloqueiosAtivos),
@@ -351,6 +366,7 @@ export default function OrdemTransbordo() {
 
   const clearTankaSelection = () => {
     setTankaItens([emptyTankaItem()]);
+    setCollapsedTankaByKey({});
   };
 
   const clearVasilhameSelection = () => {
@@ -1077,17 +1093,42 @@ export default function OrdemTransbordo() {
   };
 
   const addTankaItem = () => {
-    setTankaItens((prev) => [...prev, emptyTankaItem()]);
+    const nextItem = emptyTankaItem();
+    if (isCompactViewport) {
+      // Tablet: nova tanka no topo; as anteriores são minimizadas.
+      setCollapsedTankaByKey(
+        Object.fromEntries(tankaItens.map((it) => [it.key, true]))
+      );
+      setTankaItens((prev) => [nextItem, ...prev]);
+    } else {
+      setTankaItens((prev) => [...prev, nextItem]);
+    }
     setFormError("");
   };
 
+  const toggleTankaCollapsed = (key) => {
+    setCollapsedTankaByKey((prev) => ({
+      ...prev,
+      [key]: !prev[key],
+    }));
+  };
+
   const removeTankaItem = (idx) => {
+    const removedKey = tankaItens[idx]?.key;
     setTankaItens((prev) => {
       if (prev.length <= 1) return prev;
       const next = prev.filter((_, i) => i !== idx);
       syncGranelFromTankaItens(next);
       return next;
     });
+    if (removedKey) {
+      setCollapsedTankaByKey((map) => {
+        if (!map[removedKey]) return map;
+        const copy = { ...map };
+        delete copy[removedKey];
+        return copy;
+      });
+    }
     setFormError("");
   };
 
@@ -2318,6 +2359,107 @@ export default function OrdemTransbordo() {
                         tankasComSaldo.find((o) => o.id === item.tankaId);
                       const selectedLote =
                         loteOpts.find((l) => l.lote === item.lote) || null;
+                      const isCollapsed = Boolean(collapsedTankaByKey[item.key]);
+                      const itemLabel = t(
+                        "painel.operacional.ordemTransbordo.tankaItemLabel",
+                        { n: String(idx + 1).padStart(2, "0") }
+                      );
+                      const collapseControls = (
+                        <div className="flex items-center gap-1 shrink-0">
+                          {isCompactViewport && tankaItens.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => toggleTankaCollapsed(item.key)}
+                              className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                              title={
+                                isCollapsed
+                                  ? t("common.expand", {
+                                      defaultValue: "Expandir",
+                                    })
+                                  : t("common.collapse", {
+                                      defaultValue: "Minimizar",
+                                    })
+                              }
+                              aria-label={
+                                isCollapsed
+                                  ? t("common.expand", {
+                                      defaultValue: "Expandir",
+                                    })
+                                  : t("common.collapse", {
+                                      defaultValue: "Minimizar",
+                                    })
+                              }
+                            >
+                              {isCollapsed ? (
+                                <ChevronDown className="h-4 w-4" />
+                              ) : (
+                                <ChevronUp className="h-4 w-4" />
+                              )}
+                            </button>
+                          )}
+                          {tankaItens.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeTankaItem(idx)}
+                              className="rounded p-1 text-red-400 hover:bg-destructive/10 hover:text-red-600"
+                              aria-label={t("buttons.delete", {
+                                defaultValue: "Remover",
+                              })}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                      );
+
+                      if (isCollapsed) {
+                        const qtd = roundVolume(item.quantidade);
+                        const resumoParts = [
+                          item.tankaCodigo ||
+                            selectedTanka?.display_label ||
+                            null,
+                          item.lote || null,
+                          qtd > 0 ? `${formatVolume(qtd)} L` : null,
+                        ].filter(Boolean);
+                        return (
+                          <div
+                            key={item.key}
+                            className="rounded-lg border border-border bg-card px-3 py-2.5 cursor-pointer hover:border-primary/30 hover:bg-muted/20 transition-colors"
+                            onClick={() => toggleTankaCollapsed(item.key)}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                toggleTankaCollapsed(item.key);
+                              }
+                            }}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <p className="text-xs font-bold text-primary">
+                                  {itemLabel}
+                                </p>
+                                <p className="text-xs text-muted-foreground truncate">
+                                  {resumoParts.length > 0
+                                    ? resumoParts.join(" · ")
+                                    : t(
+                                        "painel.operacional.ordemTransbordo.placeholders.tanka",
+                                        { defaultValue: "Selecione a tanka" }
+                                      )}
+                                </p>
+                              </div>
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                onKeyDown={(e) => e.stopPropagation()}
+                              >
+                                {collapseControls}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      }
+
                       return (
                         <div
                           key={item.key}
@@ -2325,23 +2467,9 @@ export default function OrdemTransbordo() {
                         >
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-xs font-bold text-primary">
-                              {t(
-                                "painel.operacional.ordemTransbordo.tankaItemLabel",
-                                { n: String(idx + 1).padStart(2, "0") }
-                              )}
+                              {itemLabel}
                             </p>
-                            {tankaItens.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => removeTankaItem(idx)}
-                                className="rounded p-1 text-red-400 hover:bg-destructive/10 hover:text-red-600"
-                                aria-label={t("buttons.delete", {
-                                  defaultValue: "Remover",
-                                })}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </button>
-                            )}
+                            {collapseControls}
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                             <div className="space-y-1.5">
@@ -3183,6 +3311,7 @@ export default function OrdemTransbordo() {
         quantidade={quantidadeEnvase}
         unidade={granel.unidade}
         densidade={headerDensidade}
+        densidadeTabelada={densidadeTabelada}
         dataOp={dataOp}
         clienteId={clienteId}
         clienteNome={clienteNome}
@@ -3194,11 +3323,20 @@ export default function OrdemTransbordo() {
                 const loteRow = loteOpts.find(
                   (l) => String(l.lote || "") === String(it.lote || "")
                 );
+                const tanka = tankasComSaldo.find((t) => t.id === it.tankaId);
+                const loteAtual = (tanka?.lotes_disponiveis || []).find(
+                  (l) => String(l.lote || "") === String(it.lote || "")
+                );
+                const volumeLote = roundVolume(
+                  loteAtual?.quantidade_l ?? loteRow?.quantidade_l ?? 0
+                );
                 return {
                   tankaId: it.tankaId,
                   tankaCodigo: it.tankaCodigo,
                   lote: it.lote,
                   quantidade: it.quantidade,
+                  /** Volume atual do lote na tanka (estoque físico). */
+                  volume_lote: volumeLote,
                   saldo_disponivel: roundVolume(loteRow?.quantidade_l || 0),
                 };
               })

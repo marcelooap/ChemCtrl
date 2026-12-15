@@ -704,7 +704,11 @@ function coletarLotes(validacao, origens, granel = null) {
 }
 
 /** Nº do documento estável e legível, usado no cabeçalho e no rodapé. */
-function buildDocumentId(validacao) {
+function buildDocumentId(validacao, { recebimento = false } = {}) {
+  if (recebimento) {
+    const numero = String(validacao?.numero ?? "").padStart(4, "0");
+    return `REC-${numero || "0000"}`;
+  }
   if (
     validacao?._quitacaoOrigemFluxo === ORIGEM_FLUXO.PRODUCAO ||
     validacao?.tipo === "producao"
@@ -718,6 +722,77 @@ function buildDocumentId(validacao) {
   }
   const numero = String(validacao?.numero ?? "").padStart(4, "0");
   return `OT-${numero || "0000"}`;
+}
+
+function isRecebimentoRelatorioPath(pathname) {
+  return String(pathname || "").includes("/logistica/recebimento");
+}
+
+/** Normaliza origem do recebimento para embalado | vasilhame. */
+function resolveTipoRecebimentoRelatorio(validacao, entrada) {
+  const firstLote =
+    Array.isArray(entrada?.lotes) && entrada.lotes.length > 0
+      ? entrada.lotes[0]
+      : null;
+  const candidates = [
+    validacao?.origem_tipo,
+    validacao?.tipo_recebimento,
+    firstLote?.tipo_recebimento,
+    firstLote?.embalado || entrada?.embalado ? "embalado" : null,
+  ];
+  for (const value of candidates) {
+    const tipo = String(value || "")
+      .trim()
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+    if (tipo === "embalado") return "embalado";
+    if (tipo === "vasilhame") return "vasilhame";
+  }
+  // Fallback estrutural: placa/barril ⇒ vasilhame; embalagem unitária ⇒ embalado.
+  if (
+    firstLote?.placa ||
+    validacao?.placa ||
+    firstLote?.barril ||
+    validacao?.barril
+  ) {
+    return "vasilhame";
+  }
+  if (firstLote?.tipo_embalagem || entrada?.tipo_embalagem) {
+    return "embalado";
+  }
+  return "embalado";
+}
+
+function coletarLotesRecebimento(validacao, entrada) {
+  const lotes = Array.isArray(entrada?.lotes) ? entrada.lotes : [];
+  if (lotes.length > 0) return lotes;
+  if (!entrada && !validacao) return [];
+  return [
+    {
+      lote: validacao?.lote || entrada?.lote || "",
+      nota_fiscal: validacao?.nota_fiscal || entrada?.nota_fiscal || "",
+      tipo_embalagem: entrada?.tipo_embalagem || "",
+      peso_liquido: entrada?.peso_liquido ?? validacao?.quantidade,
+      quantidade_embalagens: entrada?.quantidade_embalagens,
+      local_armazenagem: entrada?.local_armazenagem,
+      qtd_paletes: entrada?.qtd_paletes,
+      placa: validacao?.placa || entrada?.placa || "",
+      barril: validacao?.barril || entrada?.barril || "",
+      volume: entrada?.volume ?? validacao?.quantidade,
+      tara: entrada?.tara,
+      peso_bruto: entrada?.peso_bruto,
+      lacres: entrada?.lacres,
+      eslinga: entrada?.eslinga,
+      gps: entrada?.gps,
+      menor_teste: entrada?.menor_teste,
+      densidade: entrada?.densidade,
+      data_fabricacao: entrada?.data_fabricacao,
+      data_validade: entrada?.data_validade,
+      quantidade: entrada?.quantidade ?? validacao?.quantidade,
+      unidade_medida: entrada?.unidade_medida || validacao?.unidade_medida,
+    },
+  ];
 }
 
 /**
@@ -781,6 +856,10 @@ export default function OrdemTransbordoRelatorio() {
   const location = useLocation();
   const { destino, id } = useParams();
   const backNav = useMemo(() => resolveBackNav(location), [location]);
+  const isRecebimentoRelatorio = useMemo(
+    () => isRecebimentoRelatorioPath(location?.pathname),
+    [location?.pathname]
+  );
 
   const [validacao, setValidacao] = useState(null);
   const [produtoFiltrado, setProdutoFiltrado] = useState(false);
@@ -813,13 +892,20 @@ export default function OrdemTransbordoRelatorio() {
         }
         if (!active) return;
         if (!record) {
-          setError(t("painel.operacional.ordemTransbordo.relatorio.notFound"));
+          setError(
+            t(
+              isRecebimentoRelatorio
+                ? "painel.logistica.recebimento.relatorio.notFound"
+                : "painel.operacional.ordemTransbordo.relatorio.notFound"
+            )
+          );
           setValidacao(null);
           return;
         }
         setValidacao(record);
         // Filtração só se aplica a OTs ChemFlow (Quitação OT / resolveOperacao).
         if (
+          !isRecebimentoRelatorio &&
           destino !== "industrializacao" &&
           destino !== "producao" &&
           destino !== "quitacao-transbordo-ind" &&
@@ -831,7 +917,13 @@ export default function OrdemTransbordoRelatorio() {
       } catch (err) {
         console.error("[OrdemTransbordoRelatorio] load:", err);
         if (active) {
-          setError(t("painel.operacional.ordemTransbordo.relatorio.loadError"));
+          setError(
+            t(
+              isRecebimentoRelatorio
+                ? "painel.logistica.recebimento.relatorio.loadError"
+                : "painel.operacional.ordemTransbordo.relatorio.loadError"
+            )
+          );
           setValidacao(null);
           setProdutoFiltrado(false);
         }
@@ -844,7 +936,7 @@ export default function OrdemTransbordoRelatorio() {
     return () => {
       active = false;
     };
-  }, [destino, id, t]);
+  }, [destino, id, isRecebimentoRelatorio, t]);
 
   const handleBack = useCallback(
     () => navigate(backNav.path),
@@ -862,6 +954,34 @@ export default function OrdemTransbordoRelatorio() {
     asPayloadObject(validacao?.entrada_payload) ||
     validacao?.granel_payload ||
     null;
+
+  // Nome do documento na impressão / aba (Recebimento - Nº X - Tipo).
+  useEffect(() => {
+    if (!isRecebimentoRelatorio || !validacao) return;
+    const entrada =
+      asPayloadObject(validacao?.entrada_payload) ||
+      asPayloadObject(validacao?.granel_payload) ||
+      validacao?.entrada_payload ||
+      validacao?.granel_payload ||
+      null;
+    const tipoRecebimento = resolveTipoRecebimentoRelatorio(validacao, entrada);
+    const tipoLabel = t(`painel.logistica.recebimento.tipo.${tipoRecebimento}`, {
+      defaultValue: tipoRecebimento === "vasilhame" ? "Vasilhame" : "Embalado",
+    });
+    const rawNumero = String(validacao?.numero ?? "").trim();
+    const numeroLabel = /^\d+$/.test(rawNumero)
+      ? rawNumero.padStart(2, "0")
+      : rawNumero || "-";
+    const previousTitle = document.title;
+    document.title = t("painel.logistica.recebimento.relatorio.titleFull", {
+      numero: numeroLabel,
+      tipo: tipoLabel,
+      defaultValue: `Recebimento - Nº ${numeroLabel} - ${tipoLabel}`,
+    });
+    return () => {
+      document.title = previousTitle;
+    };
+  }, [isRecebimentoRelatorio, t, validacao]);
 
   const isExpedicao = useMemo(
     () => isExpedicaoRelatorio(validacao, transbordo),
@@ -995,7 +1115,12 @@ export default function OrdemTransbordoRelatorio() {
         <div className="flex items-center gap-2 text-red-700">
           <AlertCircle className="w-5 h-5" />
           <span className="text-sm font-medium">
-            {error || t("painel.operacional.ordemTransbordo.relatorio.notFound")}
+            {error ||
+              t(
+                isRecebimentoRelatorio
+                  ? "painel.logistica.recebimento.relatorio.notFound"
+                  : "painel.operacional.ordemTransbordo.relatorio.notFound"
+              )}
           </span>
         </div>
         <Button variant="outline" onClick={handleBack} className="gap-2">
@@ -1003,6 +1128,324 @@ export default function OrdemTransbordoRelatorio() {
           {backLabel}
         </Button>
       </div>
+    );
+  }
+
+  // Relatório de Recebimento (Logística): layout distinto da OT.
+  if (isRecebimentoRelatorio) {
+    const entrada =
+      asPayloadObject(validacao?.entrada_payload) ||
+      asPayloadObject(validacao?.granel_payload) ||
+      validacao?.entrada_payload ||
+      validacao?.granel_payload ||
+      null;
+    const tipoRecebimento = resolveTipoRecebimentoRelatorio(validacao, entrada);
+    const isEmbalado = tipoRecebimento === "embalado";
+    const tipoLabel = t(`painel.logistica.recebimento.tipo.${tipoRecebimento}`, {
+      defaultValue: isEmbalado ? "Embalado" : "Vasilhame",
+    });
+    const rawNumero = String(validacao?.numero ?? "").trim();
+    const numeroLabel = /^\d+$/.test(rawNumero)
+      ? rawNumero.padStart(2, "0")
+      : rawNumero || DASH;
+    const reportTitle = t("painel.logistica.recebimento.relatorio.titleFull", {
+      numero: numeroLabel,
+      tipo: tipoLabel,
+      defaultValue: `Recebimento - Nº ${numeroLabel} - ${tipoLabel}`,
+    });
+    const documentId = buildDocumentId(validacao, { recebimento: true });
+    const lotesRecebimento = coletarLotesRecebimento(validacao, entrada);
+    const resumoRecebimento = resumoQuantidadeValidacao(validacao);
+    const densidadeRecebimento =
+      parseDensidade(
+        entrada?.densidade ||
+          lotesRecebimento[0]?.densidade ||
+          validacao?.densidade
+      ) || 0;
+    const quantidadeRecebimento =
+      resumoRecebimento?.quantidade > 0
+        ? `${formatNum(resumoRecebimento.quantidade, 2)} ${
+            resumoRecebimento.unidade_medida || ""
+          }`.trim()
+        : DASH;
+
+    const infoItemsRecebimento = [
+      {
+        label: t("painel.operacional.ordemTransbordo.fields.date"),
+        value: fmtDate(validacao.data),
+      },
+      {
+        label: t("painel.logistica.recebimento.fields.type"),
+        value: tipoLabel,
+      },
+      {
+        label: t("painel.operacional.ordemTransbordo.fields.client"),
+        value: orDash(validacao.cliente_nome || entrada?.cliente_nome),
+      },
+      {
+        label: t("painel.operacional.ordemTransbordo.fields.product"),
+        value:
+          [
+            validacao.produto_codigo || entrada?.produto_codigo,
+            validacao.produto_nome || entrada?.produto_nome,
+          ]
+            .filter(Boolean)
+            .join(" - ") || DASH,
+      },
+      {
+        label: t("painel.operacional.ordemTransbordo.fields.qty"),
+        value: quantidadeRecebimento,
+      },
+      ...(isEmbalado
+        ? []
+        : [
+            {
+              label: t("painel.operacional.ordemTransbordo.fields.density"),
+              value:
+                densidadeRecebimento > 0
+                  ? formatDensidade(densidadeRecebimento)
+                  : DASH,
+            },
+          ]),
+    ];
+
+    const detalheRows = lotesRecebimento.map((lote, index) => {
+      const base = {
+        __key: `lote-${index}`,
+        item: String(index + 1).padStart(2, "0"),
+        lote: orDash(lote?.lote),
+        notaFiscal: orDash(lote?.nota_fiscal || entrada?.nota_fiscal),
+      };
+      if (isEmbalado) {
+        const qtdEmb = Number(lote?.quantidade_embalagens) || 0;
+        const paletes = Number(lote?.qtd_paletes);
+        return {
+          ...base,
+          tipoEmbalagem: orDash(lote?.tipo_embalagem || entrada?.tipo_embalagem),
+          pesoLiquido: massaOrDash(lote?.peso_liquido),
+          quantidadeEmbalagens: qtdEmb > 0 ? formatNum(qtdEmb) : DASH,
+          localArmazenagem: orDash(
+            lote?.local_armazenagem || entrada?.local_armazenagem
+          ),
+          qtdPaletes:
+            Number.isFinite(paletes) && paletes > 0
+              ? formatNum(paletes, 0)
+              : DASH,
+        };
+      }
+      return {
+        ...base,
+        placaBarril: formatPlacaBarril(lote?.placa, lote?.barril),
+        volume: volumeOrDash(lote?.volume),
+        tara: massaOrDash(lote?.tara),
+        pesoLiquido: massaOrDash(lote?.peso_liquido),
+        pesoBruto: massaOrDash(lote?.peso_bruto),
+        lacres: formatLacres(lote?.lacres),
+        eslinga: orDash(lote?.eslinga),
+        gps: orDash(lote?.gps),
+        menorTeste: fmtDate(lote?.menor_teste),
+      };
+    });
+
+    const embaladoColumns = [
+      {
+        key: "item",
+        label: t("painel.logistica.recebimento.relatorio.columns.item"),
+        align: "center",
+        width: "7%",
+        nowrap: true,
+      },
+      {
+        key: "lote",
+        label: t("painel.logistica.recebimento.relatorio.columns.lote"),
+        width: "14%",
+        nowrap: true,
+      },
+      {
+        key: "notaFiscal",
+        label: t("painel.logistica.recebimento.relatorio.columns.notaFiscal"),
+        width: "12%",
+        nowrap: true,
+      },
+      {
+        key: "tipoEmbalagem",
+        label: t("painel.logistica.recebimento.relatorio.columns.tipoEmbalagem"),
+        width: "14%",
+        nowrap: true,
+      },
+      {
+        key: "pesoLiquido",
+        label: t("painel.logistica.recebimento.relatorio.columns.pesoLiquido"),
+        align: "right",
+        width: "14%",
+        nowrap: true,
+      },
+      {
+        key: "quantidadeEmbalagens",
+        label: t(
+          "painel.logistica.recebimento.relatorio.columns.quantidadeEmbalagens"
+        ),
+        align: "right",
+        width: "12%",
+        nowrap: true,
+      },
+      {
+        key: "localArmazenagem",
+        label: t(
+          "painel.logistica.recebimento.relatorio.columns.localArmazenagem"
+        ),
+        width: "13%",
+        nowrap: true,
+      },
+      {
+        key: "qtdPaletes",
+        label: t("painel.logistica.recebimento.relatorio.columns.qtdPaletes"),
+        align: "right",
+        width: "14%",
+        nowrap: true,
+      },
+    ];
+
+    const vasilhameColumns = [
+      {
+        key: "item",
+        label: t("painel.logistica.recebimento.relatorio.columns.item"),
+        align: "center",
+        width: "6%",
+        nowrap: true,
+      },
+      {
+        key: "lote",
+        label: t("painel.logistica.recebimento.relatorio.columns.lote"),
+        width: "10%",
+        nowrap: true,
+      },
+      {
+        key: "placaBarril",
+        label: t("painel.logistica.recebimento.relatorio.columns.placaBarril"),
+        width: "14%",
+        nowrap: true,
+      },
+      {
+        key: "volume",
+        label: t("painel.logistica.recebimento.relatorio.columns.volume"),
+        align: "right",
+        width: "10%",
+        nowrap: true,
+      },
+      {
+        key: "tara",
+        label: t("painel.logistica.recebimento.relatorio.columns.tara"),
+        align: "right",
+        width: "9%",
+        nowrap: true,
+      },
+      {
+        key: "pesoLiquido",
+        label: t("painel.logistica.recebimento.relatorio.columns.pesoLiquido"),
+        align: "right",
+        width: "11%",
+        nowrap: true,
+      },
+      {
+        key: "pesoBruto",
+        label: t("painel.logistica.recebimento.relatorio.columns.pesoBruto"),
+        align: "right",
+        width: "11%",
+        nowrap: true,
+      },
+      {
+        key: "lacres",
+        label: t("painel.logistica.recebimento.relatorio.columns.lacres"),
+        width: "11%",
+        nowrap: true,
+      },
+      {
+        key: "eslinga",
+        label: t("painel.logistica.recebimento.relatorio.columns.eslinga"),
+        width: "9%",
+        nowrap: true,
+      },
+      {
+        key: "menorTeste",
+        label: t("painel.logistica.recebimento.relatorio.columns.menorTeste"),
+        width: "9%",
+        nowrap: true,
+      },
+    ];
+
+    return (
+      <A4Viewer
+        toolbar={
+          <>
+            <Button variant="outline" onClick={handleBack} className="gap-2">
+              <ArrowLeft className="w-4 h-4" />
+              {backLabel}
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              {t("painel.logistica.recebimento.relatorio.viewerHint")}
+            </span>
+            <Button
+              onClick={handlePrint}
+              className="gap-2 bg-primary hover:bg-primary/90"
+            >
+              <Printer className="w-4 h-4" />
+              {t("painel.logistica.recebimento.relatorio.print")}
+            </Button>
+          </>
+        }
+      >
+        <A4Sheet>
+          <ReportHeader
+            organization={t(
+              "painel.operacional.ordemTransbordo.relatorio.organization"
+            )}
+            title={reportTitle}
+            logoSrc={LOGO_SRC}
+          />
+
+          <ReportSection
+            title={t("painel.logistica.recebimento.relatorio.sections.geral")}
+          >
+            <ReportInfoGrid items={infoItemsRecebimento} columns={3} />
+          </ReportSection>
+
+          {detalheRows.length > 0 && (
+            <ReportSection
+              title={t(
+                isEmbalado
+                  ? "painel.logistica.recebimento.relatorio.sections.embalado"
+                  : "painel.logistica.recebimento.relatorio.sections.vasilhame"
+              )}
+            >
+              <ReportTable
+                columns={isEmbalado ? embaladoColumns : vasilhameColumns}
+                rows={detalheRows}
+              />
+            </ReportSection>
+          )}
+
+          <ReportSignatures
+            signatures={[
+              {
+                role: t(
+                  "painel.logistica.recebimento.relatorio.signatures.responsavel",
+                  { defaultValue: "Responsável pelo recebimento" }
+                ),
+                name: orDash(validacao.criado_por_nome),
+              },
+            ]}
+          />
+
+          <ReportFooter
+            left={t("pdf.footer")}
+            right={t("painel.logistica.recebimento.relatorio.footerDoc", {
+              numero: documentId,
+              data: fmtDateTime(validacao.created_at),
+            })}
+          />
+        </A4Sheet>
+      </A4Viewer>
     );
   }
 

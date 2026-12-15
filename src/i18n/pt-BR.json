@@ -2297,7 +2297,7 @@
           "empty": "Nenhum recebimento aguardando validação.",
           "print": "Imprimir relatório",
           "columns": {
-            "id": "#",
+            "id": "REG.",
             "data": "Data",
             "destino": "Destino",
             "tipo": "Tipo",
@@ -2308,6 +2308,42 @@
             "unidade": "Un.",
             "operador": "Operador",
             "acoes": "Ações"
+          }
+        },
+        "relatorio": {
+          "title": "Recebimento",
+          "titleFull": "Recebimento - Nº {{numero}} - {{tipo}}",
+          "back": "Voltar para Recebimento",
+          "sections": {
+            "geral": "Informações gerais",
+            "embalado": "Dados do embalado",
+            "vasilhame": "Dados do vasilhame"
+          },
+          "columns": {
+            "item": "Item",
+            "lote": "Lote",
+            "notaFiscal": "NF-e",
+            "tipoEmbalagem": "Embalagem",
+            "pesoLiquido": "Peso líquido",
+            "pesoBruto": "Peso bruto",
+            "quantidadeEmbalagens": "Qtd. emb.",
+            "localArmazenagem": "Local",
+            "qtdPaletes": "Paletes",
+            "placaBarril": "Placa / Barril",
+            "volume": "Volume",
+            "tara": "Tara",
+            "lacres": "Lacres",
+            "eslinga": "Eslinga",
+            "gps": "GPS",
+            "menorTeste": "Menor teste"
+          },
+          "footerDoc": "Documento {{numero}} • Lançado em {{data}}",
+          "print": "Imprimir",
+          "viewerHint": "Visualização somente leitura — formato A4",
+          "notFound": "Recebimento não encontrado.",
+          "loadError": "Não foi possível carregar o recebimento.",
+          "signatures": {
+            "responsavel": "Responsável pelo recebimento"
           }
         }
       },
@@ -2446,10 +2482,15 @@
           "subtitle": "Confira produto, lote e quantidade e informe as embalagens de destino.",
           "conversion": "Conversão",
           "convertedToL": "Equivalente em litros",
-          "convertedToKg": "Equivalente em kg",
+          "convertedToKg": "MASSA (kg)",
+          "volumeLabel": "Volume (L)",
+          "massLabel": "MASSA (kg)",
           "noDensity": "Informe a densidade para converter",
           "densityUsed": "Densidade usada: {{density}}",
           "itemsTitle": "Itens de envase",
+          "blockOrigem": "Origem",
+          "blockDestino": "Destino",
+          "blockAdicionais": "Dados adicionais",
           "addItem": "Adicionar linha",
           "operators": "Operadores",
           "operatorsPlaceholder": "Selecionar operadores",
@@ -2458,8 +2499,9 @@
           "startTime": "Horário inicial",
           "endTime": "Horário final",
           "operationTime": "Tempo da operação",
-          "multipleLots": "{{count}} lotes (FIFO)",
+          "multipleLots": "{{count}} Lotes",
           "originsFifo": "Origens (ordem de consumo FIFO)",
+          "loteVolumeAtual": "{{volume}} L no tanka",
           "addLot": "Adicionar lote",
           "lotPlaceholder": "Informe o lote",
           "noLotsHint": "Nenhum lote informado. Clique em Adicionar lote.",

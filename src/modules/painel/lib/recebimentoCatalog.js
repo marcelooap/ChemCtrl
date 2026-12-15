@@ -345,6 +345,32 @@ function preferProdutoOption(a, b) {
 }
 
 /**
+ * No Recebimento a lista é única por código/nome: se o mesmo produto existir
+ * em Transbordo e Industrialização, prevalece o cadastro Ind (destino Ind).
+ */
+function preferProdutoRecebimento(a, b) {
+  const aUuid = UUID_RE.test(String(a?.id || ""));
+  const bUuid = UUID_RE.test(String(b?.id || ""));
+  if (aUuid !== bUuid) return aUuid ? a : b;
+  const aDens = produtoHasDensidade(a);
+  const bDens = produtoHasDensidade(b);
+  if (aDens !== bDens) return aDens ? a : b;
+
+  const score = (p) => {
+    const o = String(p?.origem || "").toUpperCase();
+    const f = String(p?.fonte || "").toLowerCase();
+    if (o === ORIGEM_INDUSTRIALIZACAO) return 3;
+    if (f === "industrializacao") return 2;
+    if (o === ORIGEM_AMBOS) return 1;
+    return 0;
+  };
+  const sa = score(a);
+  const sb = score(b);
+  if (sa !== sb) return sa > sb ? a : b;
+  return a;
+}
+
+/**
  * Um produto por cliente + código/nome (e opcionalmente fonte).
  * Evita o mesmo item repetido no select da Ordem de Transbordo.
  *
@@ -355,9 +381,11 @@ function preferProdutoOption(a, b) {
  */
 export function uniqueProdutosByIdentity(
   produtos,
-  { byFonte = false, byCliente = true } = {}
+  { byFonte = false, byCliente = true, prefer = preferProdutoOption } = {}
 ) {
   const map = new Map();
+  const preferFn =
+    typeof prefer === "function" ? prefer : preferProdutoOption;
   for (const p of produtos || []) {
     const codigo = String(p?.codigo || "").trim();
     const nome = String(p?.produto || p?.nome || "").trim();
@@ -375,7 +403,7 @@ export function uniqueProdutosByIdentity(
     const fonte = byFonte ? String(p?.fonte || "") : "";
     const key = `${clienteKey}|${ident}|${fonte}`;
     const prev = map.get(key);
-    map.set(key, prev ? preferProdutoOption(prev, p) : p);
+    map.set(key, prev ? preferFn(prev, p) : p);
   }
   return sortProdutosByNome([...map.values()]);
 }
@@ -488,7 +516,7 @@ export function catalogProdutosByDestino({
 
 /**
  * Catálogo unificado do Recebimento: Transbordo + MP + PA.
- * Mantém opções distintas por fonte para o destino ser resolvido pelo produto.
+ * Um item por código/nome (sem sufixo de fonte). Em colisão, prevalece Ind.
  */
 export function catalogProdutosRecebimento({
   produtosTb,
@@ -501,7 +529,7 @@ export function catalogProdutosRecebimento({
       ...(produtosMp || []).map((p) => ({ ...p, fonte: "industrializacao" })),
       ...(produtosPa || []).map((p) => ({ ...p, fonte: "industrializacao" })),
     ],
-    { byFonte: true }
+    { byFonte: false, prefer: preferProdutoRecebimento }
   );
 }
 
