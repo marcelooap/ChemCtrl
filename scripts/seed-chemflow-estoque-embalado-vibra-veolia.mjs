@@ -14,6 +14,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
 
 const DRY_RUN = process.argv.includes('--dry-run');
 const ONLY_ARG = process.argv.find((a) => a.startsWith('--only='));

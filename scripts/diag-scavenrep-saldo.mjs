@@ -1,3 +1,6 @@
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
+
 /**
  * Verifica saldos SCAVENREP O2BS (pátio 15×5000 = 75000 L).
  * Uso: npx vite-node scripts/diag-scavenrep-saldo.mjs

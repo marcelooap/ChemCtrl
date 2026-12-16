@@ -17,6 +17,7 @@
 // Erros gerados localmente (bucket esgotado, circuito aberto) lançam HttpError,
 // já que não existe uma Response real para devolver.
 import { toast } from '@shared/components/ui/use-toast';
+import { assertSafeSupabaseRequestUrl } from '@/lib/supabaseConfig';
 import { HttpError, parseRetryAfterHeader } from './HttpError';
 import { TokenBucket } from './tokenBucket';
 import { apiCircuitBreaker } from './circuitBreaker';
@@ -76,6 +77,7 @@ function nextCorrelationId() {
     return `${Date.now().toString(36)}-${correlationCounter.toString(36)}`;
 }
 export async function rateLimitedFetch(url, options = {}, meta) {
+    assertSafeSupabaseRequestUrl(url);
     const { kind, silent429 = false, cost = 1 } = meta;
     const method = (options.method || 'GET').toUpperCase();
     const bodyForKey = typeof options.body === 'string' ? options.body : '';

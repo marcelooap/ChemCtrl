@@ -9,6 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ExcelJS from 'exceljs';
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(root, 'ChemCtrl_Estrutura_Supabase.xlsx');

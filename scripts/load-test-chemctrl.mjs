@@ -29,11 +29,48 @@ import http from 'k6/http';
 import { check, sleep, group } from 'k6';
 import { SharedArray } from 'k6/data';
 import { Trend, Counter } from 'k6/metrics';
+import encoding from 'k6/encoding';
 
-const BASE = __ENV.SUPABASE_URL || 'https://cpzibnwytukcgxeamfhp.supabase.co';
-const ANON = __ENV.SUPABASE_ANON_KEY || '';
+const PRODUCTION_SUPABASE_PROJECT_REF = 'cpzibnwytukcgxeamfhp';
+
+function readJwtProjectRef(token) {
+  if (!token || typeof token !== 'string') return '';
+  const parts = token.split('.');
+  if (parts.length < 2) return '';
+  try {
+    const raw = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = raw + '='.repeat((4 - (raw.length % 4)) % 4);
+    const json = encoding.b64decode(padded, 'std', 's');
+    const payload = JSON.parse(json);
+    return typeof payload?.ref === 'string' ? payload.ref : '';
+  } catch {
+    return '';
+  }
+}
+
+function isProductionSupabaseTarget(value) {
+  if (!value || typeof value !== 'string') return false;
+  const text = value.trim();
+  if (!text) return false;
+  if (text.toLowerCase().includes(PRODUCTION_SUPABASE_PROJECT_REF)) return true;
+  return readJwtProjectRef(text) === PRODUCTION_SUPABASE_PROJECT_REF;
+}
+
+const BASE = (__ENV.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+const ANON = (__ENV.SUPABASE_ANON_KEY || '').trim();
 const SESSION = __ENV.SESSION_ID || '';
 const STOCK_ID = __ENV.STOCK_ID || '';
+
+if (!BASE || !ANON) {
+  throw new Error(
+    'Configuração do Supabase de testes ausente. Defina SUPABASE_URL e SUPABASE_ANON_KEY. A main-teste não utiliza o banco de produção.',
+  );
+}
+if (isProductionSupabaseTarget(BASE) || isProductionSupabaseTarget(ANON)) {
+  throw new Error(
+    'A main-teste bloqueou o acesso ao Supabase de produção. Use apenas um ambiente de testes autorizado.',
+  );
+}
 
 const opAllocDuration = new Trend('op_alloc_duration');
 const duplicateOps = new Counter('duplicate_op_codes');

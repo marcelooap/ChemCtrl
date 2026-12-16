@@ -58,6 +58,9 @@ function getSupabase() {
   if (isSharedSupabaseConfigured && sharedSupabase) {
     return sharedSupabase;
   }
+  if (!isSharedSupabaseConfigured || !supabaseUrl || !supabaseAnonKey) {
+    return null;
+  }
   if (fallbackWS) {
     return fallbackWS;
   }
@@ -187,6 +190,10 @@ function normalizePayload(payload) {
 
 function createChannel(tableName) {
   const supabase = getSupabase();
+  if (!supabase) {
+    tableStatus.set(tableName, 'error');
+    return;
+  }
   tableStatus.set(tableName, 'connecting');
 
   const channel = supabase

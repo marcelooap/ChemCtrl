@@ -5,15 +5,20 @@
 import { callRPC } from '@industrializacao/api/rpcClient';
 import { ProtectedDocumentError, PROTECTED_DOC_ERRORS } from '@industrializacao/lib/protectedDocument';
 import { rateLimitedFetch } from '@industrializacao/lib/rateLimitedFetch';
+import { assertPlatformSupabaseConfig, getPlatformSupabaseConfig, SupabaseConfigError } from '@/lib/supabaseConfig';
 
-const supabaseUrl = 'https://cpzibnwytukcgxeamfhp.supabase.co';
-const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNwemlibnd5dHVrY2d4ZWFtZmhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE3NTcyMjksImV4cCI6MjA5NzMzMzIyOX0.28Y66Ba_u1GyQNnDpsdPXLiGHvcn_BkjGOyHsBPSqR0';
+const platformConfig = getPlatformSupabaseConfig();
+const supabaseUrl = platformConfig.ok ? platformConfig.url : '';
+const supabaseAnonKey = platformConfig.ok ? platformConfig.anonKey : '';
 
-const getPublicHeaders = () => ({
-  apikey: supabaseAnonKey,
-  Authorization: `Bearer ${supabaseAnonKey}`,
-  'Content-Type': 'application/json',
-});
+const getPublicHeaders = () => {
+  assertPlatformSupabaseConfig();
+  return {
+    apikey: supabaseAnonKey,
+    Authorization: `Bearer ${supabaseAnonKey}`,
+    'Content-Type': 'application/json',
+  };
+};
 
 export const fetchPublicLotInfo = (publicToken) =>
   callRPC('get_public_lot_info', { p_token: publicToken });
@@ -70,6 +75,7 @@ const fetchPublicSdsViaRpc = async (publicToken) => {
 };
 
 export const fetchPublicSdsSignedUrl = async (publicToken) => {
+  assertPlatformSupabaseConfig();
   try {
     const resp = await rateLimitedFetch(`${supabaseUrl}/functions/v1/public-sds-url`, {
       method: 'POST',
@@ -96,7 +102,7 @@ export const fetchPublicSdsSignedUrl = async (publicToken) => {
       );
     }
   } catch (err) {
-    if (err instanceof ProtectedDocumentError) throw err;
+    if (err instanceof ProtectedDocumentError || err instanceof SupabaseConfigError) throw err;
     // Network error or edge unavailable — try RPC fallback
     return fetchPublicSdsViaRpc(publicToken);
   }

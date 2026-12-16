@@ -4,6 +4,8 @@
  * Aplicação: mesmo comando com --apply.
  */
 import { createClient } from "@supabase/supabase-js";
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
 
 const ID = "7e7d32d8-2e99-42bd-b833-ec6a744bfc45";
 const NUMERO = 140;

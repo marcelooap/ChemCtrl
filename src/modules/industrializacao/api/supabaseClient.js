@@ -17,15 +17,18 @@ import {
   createIndTransferUnifiedEntity,
   createExpedicaoEntity,
 } from '@shared/services/transbordos';
+import { assertPlatformSupabaseConfig, getPlatformSupabaseConfig } from '@/lib/supabaseConfig';
 
-const supabaseUrl = 'https://cpzibnwytukcgxeamfhp.supabase.co';
-const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNwemlibnd5dHVrY2d4ZWFtZmhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE3NTcyMjksImV4cCI6MjA5NzMzMzIyOX0.28Y66Ba_u1GyQNnDpsdPXLiGHvcn_BkjGOyHsBPSqR0';
-const restUrl = `${supabaseUrl}/rest/v1`;
+const platformConfig = getPlatformSupabaseConfig();
+const supabaseUrl = platformConfig.ok ? platformConfig.url : '';
+const supabaseAnonKey = platformConfig.ok ? platformConfig.anonKey : '';
+const restUrl = supabaseUrl ? `${supabaseUrl}/rest/v1` : '';
 
 export { supabaseUrl, supabaseAnonKey };
 export { getSessionId } from '@industrializacao/api/rpcClient';
 
 const getHeaders = (extra = {}) => {
+  assertPlatformSupabaseConfig();
   const sessionId = getSessionId();
   return {
     'apikey': supabaseAnonKey,

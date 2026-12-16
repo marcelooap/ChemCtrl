@@ -4,11 +4,13 @@ import { rateLimitedFetch } from '@industrializacao/lib/rateLimitedFetch';
 import { HttpError, parseRetryAfterHeader, getRpcErrorMessage } from '@industrializacao/lib/HttpError';
 import { compressImageForUpload } from '@industrializacao/lib/compressImageForUpload';
 import { safeLocalStorage } from '@/lib/safeStorage';
+import { assertPlatformSupabaseConfig, getPlatformSupabaseConfig } from '@/lib/supabaseConfig';
 
 const getSessionId = () => safeLocalStorage.getItem('chemctrl_session_id') || '';
 
-const supabaseUrl = 'https://cpzibnwytukcgxeamfhp.supabase.co';
-const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNwemlibnd5dHVrY2d4ZWFtZmhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE3NTcyMjksImV4cCI6MjA5NzMzMzIyOX0.28Y66Ba_u1GyQNnDpsdPXLiGHvcn_BkjGOyHsBPSqR0';
+const platformConfig = getPlatformSupabaseConfig();
+const supabaseUrl = platformConfig.ok ? platformConfig.url : '';
+const supabaseAnonKey = platformConfig.ok ? platformConfig.anonKey : '';
 
 export const TECH_DOCS_BUCKET = 'documentos-tecnicos';
 export const DOC_TYPES = { SDS: 'sds', TDS: 'tds', CERTIFICATES: 'certificates' };
@@ -69,6 +71,7 @@ export const validatePdfFile = async (file) => {
 };
 
 const storageFetch = async (path, options = {}, kind = 'write') => {
+  assertPlatformSupabaseConfig();
   const sessionId = getSessionId();
   return rateLimitedFetch(`${supabaseUrl}/storage/v1/object/${path}`, {
     ...options,
@@ -155,6 +158,7 @@ export const deleteRecipeDocument = async (recipeId, docType) => {
  * que a revisão nova herde o arquivo da revisão anterior.
  */
 export const copyRecipeDocument = async (sourceRecipeId, targetRecipeId, docType) => {
+  assertPlatformSupabaseConfig();
   const sourceKey = getRecipeDocPath(sourceRecipeId, docType);
   const destinationKey = getRecipeDocPath(targetRecipeId, docType);
   const sessionId = getSessionId();
@@ -176,6 +180,7 @@ export const copyRecipeDocument = async (sourceRecipeId, targetRecipeId, docType
 };
 
 export const getSignedFileUrl = async (url, expiresIn = 3600) => {
+  assertPlatformSupabaseConfig();
   if (!url) return null;
   let path = url;
   const publicPrefix = `${supabaseUrl}/storage/v1/object/public/`;
@@ -241,6 +246,7 @@ const downloadFromPublicFallback = () => {
  */
 export const downloadSystemManual = async () => {
   try {
+    assertPlatformSupabaseConfig();
     const sessionId = getSessionId();
     const resp = await rateLimitedFetch(`${supabaseUrl}/storage/v1/object/sign/${SYSTEM_MANUAL_STORAGE_URL}`, {
       method: 'POST',

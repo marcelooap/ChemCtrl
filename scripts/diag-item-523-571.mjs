@@ -1,3 +1,6 @@
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
+
 /**
  * Diagnóstico itens 523 e 571 (ALCOOL ANIDRO 1003687) —
  * Saldo Tanque + Saldo Tanka (grade) vs Histórico de embalagens (detalhe).

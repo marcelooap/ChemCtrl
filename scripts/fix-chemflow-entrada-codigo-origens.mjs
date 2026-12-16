@@ -9,6 +9,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
 
 const DRY_RUN = process.argv.includes('--dry-run');
 
@@ -88,7 +90,7 @@ const env = {
 const url = (
   env.VITE_CHEMFLOW_SUPABASE_URL ||
   env.VITE_SUPABASE_URL ||
-  'https://cpzibnwytukcgxeamfhp.supabase.co'
+  ''
 )
   .replace(/\/+$/, '')
   .replace(/\/rest\/v1$/i, '');

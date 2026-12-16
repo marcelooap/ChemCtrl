@@ -6,9 +6,8 @@
  * do ChemBlend (Projeto A, banco de destino), preservando ids, timestamps e
  * campos jsonb. A ordem das tabelas respeita as foreign keys.
  *
- * As credenciais de ORIGEM ficam fixas aqui de propósito: após a unificação,
- * o .env passa a apontar para o banco do ChemBlend e este script continua
- * lendo do banco antigo (fonte da migração).
+ * A origem usa somente configuração explícita de testes. Sem fallback hardcoded
+ * e com bloqueio do Supabase de produção da main-teste.
  *
  * Uso: node scripts/generate-chemflow-data-migration.mjs
  * Saída: src/modules/chemblend/sql/migration_chemflow_unification_data.sql
@@ -16,11 +15,11 @@
 import { createClient } from '@supabase/supabase-js';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { requireTestSupabaseConfig } from './lib/testSupabaseGuard.mjs';
 
-// Origem: Supabase Projeto B (ChemFlow legado). Anon key pública (RLS aberto).
-const SOURCE_URL = 'https://putkyadaefivnqyinbnz.supabase.co';
-const SOURCE_ANON_KEY =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB1dGt5YWRhZWZpdm5xeWluYm56Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODQ5MDkzNjksImV4cCI6MjEwMDQ4NTM2OX0.yGWib87SJjZoAzQWjeEsoXN_hT2bVecDtPMU9TEhMVY';
+const sourceConfig = requireTestSupabaseConfig();
+const SOURCE_URL = sourceConfig.url;
+const SOURCE_ANON_KEY = sourceConfig.anonKey;
 
 // Ordem respeitando as FKs (pais antes dos filhos).
 const TABLES = [

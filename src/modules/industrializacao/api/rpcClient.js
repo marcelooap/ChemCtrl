@@ -4,10 +4,12 @@ import { rateLimitedFetch } from '@industrializacao/lib/rateLimitedFetch';
 import { classifyRpc } from '@industrializacao/lib/rateLimitConfig';
 import { HttpError, parseRetryAfterHeader, parseRetryAfterFromBody } from '@industrializacao/lib/HttpError';
 import { safeLocalStorage } from '@/lib/safeStorage';
+import { assertPlatformSupabaseConfig, getPlatformSupabaseConfig } from '@/lib/supabaseConfig';
 
-const supabaseUrl = 'https://cpzibnwytukcgxeamfhp.supabase.co';
-const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNwemlibnd5dHVrY2d4ZWFtZmhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE3NTcyMjksImV4cCI6MjA5NzMzMzIyOX0.28Y66Ba_u1GyQNnDpsdPXLiGHvcn_BkjGOyHsBPSqR0';
-const restUrl = `${supabaseUrl}/rest/v1`;
+const platformConfig = getPlatformSupabaseConfig();
+const supabaseUrl = platformConfig.ok ? platformConfig.url : '';
+const supabaseAnonKey = platformConfig.ok ? platformConfig.anonKey : '';
+const restUrl = supabaseUrl ? `${supabaseUrl}/rest/v1` : '';
 
 export const getSessionId = () => safeLocalStorage.getItem('chemctrl_session_id') || '';
 export const setSessionId = (id) => {
@@ -17,6 +19,7 @@ export const setSessionId = (id) => {
 export const clearSessionId = () => safeLocalStorage.removeItem('chemctrl_session_id');
 
 const getHeaders = (extra = {}) => {
+  assertPlatformSupabaseConfig();
   const sessionId = getSessionId();
   return {
     'apikey': supabaseAnonKey,
@@ -28,6 +31,7 @@ const getHeaders = (extra = {}) => {
 };
 
 export const callRPC = async (functionName, params = {}) => {
+  assertPlatformSupabaseConfig();
   const kind = classifyRpc(functionName);
   const resp = await rateLimitedFetch(`${restUrl}/rpc/${functionName}`, {
     method: 'POST',

@@ -1,3 +1,6 @@
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
+
 /**
  * FIFO shares T425/T512/T549 + residual TANKA 14/15/16 (ALCOOL ANIDRO 523/571).
  * Uso: npx vite-node@3.2.4 scripts/diag-alcool-fifo-shares.mjs

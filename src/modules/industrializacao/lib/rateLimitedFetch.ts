@@ -18,6 +18,7 @@
 // já que não existe uma Response real para devolver.
 
 import { toast } from '@shared/components/ui/use-toast';
+import { assertSafeSupabaseRequestUrl } from '@/lib/supabaseConfig';
 import { HttpError, parseRetryAfterHeader } from './HttpError';
 import { TokenBucket } from './tokenBucket';
 import { apiCircuitBreaker } from './circuitBreaker';
@@ -117,6 +118,7 @@ export async function rateLimitedFetch(
   options: RequestInit = {},
   meta: RateLimitedFetchMeta,
 ): Promise<Response> {
+  assertSafeSupabaseRequestUrl(url);
   const { kind, silent429 = false, cost = 1 } = meta;
   const method = (options.method || 'GET').toUpperCase();
   const bodyForKey = typeof options.body === 'string' ? options.body : '';

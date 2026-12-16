@@ -1,3 +1,6 @@
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
+
 /**
  * Detalha contribuições de calcSaidasConvencional no item 652.
  * Uso: npx vite-node@3.2.4 scripts/diag-item-652-conv.mjs

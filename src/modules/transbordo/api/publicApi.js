@@ -2,12 +2,16 @@ import { callRPC } from '@industrializacao/api/rpcClient';
 import { supabaseUrl, supabaseAnonKey } from '@industrializacao/api/supabaseClient';
 import { ProtectedDocumentError, PROTECTED_DOC_ERRORS } from '@industrializacao/lib/protectedDocument';
 import { rateLimitedFetch } from '@industrializacao/lib/rateLimitedFetch';
+import { assertPlatformSupabaseConfig } from '@/lib/supabaseConfig';
 
-const getPublicHeaders = () => ({
-  apikey: supabaseAnonKey,
-  Authorization: `Bearer ${supabaseAnonKey}`,
-  'Content-Type': 'application/json',
-});
+const getPublicHeaders = () => {
+  assertPlatformSupabaseConfig();
+  return {
+    apikey: supabaseAnonKey,
+    Authorization: `Bearer ${supabaseAnonKey}`,
+    'Content-Type': 'application/json',
+  };
+};
 
 export const fetchPublicProdutoInfo = (publicToken) =>
   callRPC('get_public_produto_info', { p_token: publicToken });
@@ -16,6 +20,7 @@ export const fetchPublicEntradaInfo = (publicToken) =>
   callRPC('get_public_entrada_info', { p_token: publicToken });
 
 const signPublicStoragePath = async (storagePath, expiresIn = 3600) => {
+  assertPlatformSupabaseConfig();
   if (!storagePath) return null;
   const resp = await rateLimitedFetch(`${supabaseUrl}/storage/v1/object/sign/${storagePath}`, {
     method: 'POST',

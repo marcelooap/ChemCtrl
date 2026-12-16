@@ -1,3 +1,6 @@
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
+
 /**
  * Diagnóstico SISBRAX SCAVE O-39 + item estoque 335.
  * Uso: npx vite-node scripts/diag-o39-335.mjs

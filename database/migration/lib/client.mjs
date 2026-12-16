@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertMigrationClientsAllowed } from '../../../scripts/lib/testSupabaseGuard.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const MIGRATION_ROOT = resolve(__dirname, '..');
@@ -59,6 +60,8 @@ export function getClients() {
         `Preencha database/migration/.env.migration (veja .env.migration.example).`
     );
   }
+
+  assertMigrationClientsAllowed(env);
 
   const opts = {
     auth: { persistSession: false, autoRefreshToken: false },

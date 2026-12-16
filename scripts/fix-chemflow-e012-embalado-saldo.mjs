@@ -9,6 +9,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
 
 const DRY_RUN = process.argv.includes('--dry-run');
 const EST_ID = '5c29db4c-9b4f-4860-910e-8582b3291c2c';

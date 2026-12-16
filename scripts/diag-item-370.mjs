@@ -1,3 +1,6 @@
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
+
 /**
  * Diagnóstico item 370 (TRIETILENOGLICOL / VIBRA) — Saldo Tanque vs No Pátio.
  * Uso: npx vite-node@3.2.4 scripts/diag-item-370.mjs

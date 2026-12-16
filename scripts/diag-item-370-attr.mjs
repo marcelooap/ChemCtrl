@@ -1,3 +1,6 @@
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
+
 /**
  * Atribuição tanque×estoque para TRIETILENOGLICOL Vibra (foco 370).
  * Uso: npx vite-node@3.2.4 scripts/diag-item-370-attr.mjs

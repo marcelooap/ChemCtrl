@@ -10,6 +10,8 @@ import {
   computeTankaRemainingByEstoqueId,
   tankaFifoDestinoShareKey,
 } from "../src/modules/transbordo/lib/tankaVolume.js";
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
 
 function loadEnv(filePath) {
   const env = {};

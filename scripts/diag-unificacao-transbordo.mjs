@@ -6,6 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
 
 function loadEnv(filePath) {
   if (!fs.existsSync(filePath)) return {};
@@ -27,10 +29,10 @@ function loadEnv(filePath) {
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const env = { ...loadEnv(path.join(root, '.env')), ...process.env };
-const url = env.VITE_CHEMFLOW_SUPABASE_URL || 'https://cpzibnwytukcgxeamfhp.supabase.co';
+const url = env.VITE_CHEMFLOW_SUPABASE_URL || '';
 const key =
   env.VITE_CHEMFLOW_SUPABASE_ANON_KEY ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImNwemlibnd5dHVrY2d4ZWFtZmhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE3NTcyMjksImV4cCI6MjA5NzMzMzIyOX0.28Y66Ba_u1GyQNnDpsdPXLiGHvcn_BkjGOyHsBPSqR0';
+  '';
 const headers = { apikey: key, Authorization: `Bearer ${key}` };
 
 async function fetchAll(table, select = '*') {

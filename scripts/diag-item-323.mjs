@@ -1,3 +1,6 @@
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
+
 /**
  * Diagnóstico item 323 (DESCALEX) — saldo Estoque vs Reserva de Material.
  * Uso: npx vite-node@3.2.4 scripts/diag-item-323.mjs

@@ -1,3 +1,6 @@
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
+
 /**
  * Diagnóstico item 652 (IDOS 143 AGA / 10090) —
  * Quantidade 5000 L, destinos 3000 L expedidos, saldo UI 500 L (esperado 2000).

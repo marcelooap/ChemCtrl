@@ -1,3 +1,6 @@
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
+
 /**
  * Camadas FIFO TANKA 51 + OPs TRIETILENOGLICOL Vibra.
  * Uso: npx vite-node@3.2.4 scripts/diag-tanka51-layers.mjs

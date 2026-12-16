@@ -11,6 +11,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { enforceMainTesteIsolationOrExit } from './lib/testSupabaseGuard.mjs';
+enforceMainTesteIsolationOrExit();
 
 const DRY_RUN = process.argv.includes('--dry-run');
 const TRANSBORDO_ID = '5659a643-6cf7-422c-82bc-75b4ea19112d';
