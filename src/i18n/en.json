@@ -846,6 +846,20 @@
         "justificativas": "Delay Justifications - logistics",
         "justificativasHint": "Delay reasons for loadings"
       },
+      "microsoft": {
+        "title": "Microsoft account",
+        "description": "Authorizes administrative OneDrive access. Employee sign-in remains on ChemCtrl.",
+        "loading": "Checking the Microsoft connection...",
+        "connected": "Connected. Identifier ending {{suffix}}.",
+        "disconnected": "No Microsoft account is connected.",
+        "needsReauth": "The authorization expired. Connect the account again.",
+        "connect": "Connect",
+        "reconnect": "Reconnect",
+        "disconnect": "Disconnect",
+        "callbackConnected": "Microsoft account connected.",
+        "callbackError": "The Microsoft authorization could not be completed.",
+        "requestError": "The Microsoft connection could not be updated."
+      },
       "destinos": {
         "title": "Loading Destinations",
         "subtitle": "Destinations used in outbound requests and checklist validity periods",

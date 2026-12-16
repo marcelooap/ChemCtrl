@@ -1,6 +1,5 @@
 /**
- * Rotas reservadas para a autenticação Microsoft.
- * Os handlers HTTP ainda não existem nesta etapa.
+ * Rotas da autenticação Microsoft no BFF.
  */
 export const MICROSOFT_AUTH_ROUTES = Object.freeze({
   start: '/api/auth/microsoft/start',

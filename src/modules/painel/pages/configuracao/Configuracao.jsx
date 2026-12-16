@@ -10,8 +10,9 @@ import {
   Blend,
 } from 'lucide-react';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
-import { canAccessRoute } from '@industrializacao/lib/permissions';
+import { canAccessRoute, isAdminUser } from '@industrializacao/lib/permissions';
 import { cn } from '@shared/lib/utils';
+import MicrosoftConnectionCard from '@painel/components/configuracao/MicrosoftConnectionCard';
 
 const CARDS = [
   {
@@ -77,6 +78,8 @@ export default function Configuracao() {
           {t('painel.configuracao.subtitle')}
         </p>
       </div>
+
+      {isAdminUser(user) ? <MicrosoftConnectionCard /> : null}
 
       {visibleCards.length === 0 ? (
         <div className="rounded-xl border border-border bg-card px-6 py-12 text-center text-muted-foreground">

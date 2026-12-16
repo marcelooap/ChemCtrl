@@ -851,6 +851,20 @@
         "misturadores": "Misturadores",
         "misturadoresHint": "Cadastro dos misturadores usados na produção"
       },
+      "microsoft": {
+        "title": "Conta Microsoft",
+        "description": "Autoriza o acesso administrativo ao OneDrive. O login dos funcionários continua no ChemCtrl.",
+        "loading": "Consultando a conexão Microsoft...",
+        "connected": "Conectada. Identificador final {{suffix}}.",
+        "disconnected": "Nenhuma conta Microsoft conectada.",
+        "needsReauth": "A autorização expirou. Conecte a conta novamente.",
+        "connect": "Conectar",
+        "reconnect": "Reconectar",
+        "disconnect": "Desconectar",
+        "callbackConnected": "Conta Microsoft conectada.",
+        "callbackError": "Não foi possível concluir a autorização Microsoft.",
+        "requestError": "Não foi possível atualizar a conexão Microsoft."
+      },
       "destinos": {
         "title": "Destino Carregamentos",
         "subtitle": "Cadastro dos destinos usados na Solicitação de Saída e nos prazos do Check List",

@@ -143,23 +143,23 @@ describe('Service Worker API bypass', () => {
   });
 });
 
-describe('Microsoft auth structure without OAuth handlers', () => {
-  it('reserves future Microsoft routes without creating the endpoints yet', () => {
+describe('Microsoft auth handlers', () => {
+  it('exposes the reserved Microsoft route files', () => {
     assert.equal(MICROSOFT_AUTH_ROUTES.callback, '/api/auth/microsoft/callback');
-    assert.equal(existsSync(resolve(root, 'api/auth/microsoft/.gitkeep')), true);
 
     for (const relativePath of MICROSOFT_AUTH_HANDLER_FILES) {
       assert.equal(
         existsSync(resolve(root, relativePath)),
-        false,
-        `${relativePath} must not exist in this stage`,
+        true,
+        `${relativePath} must exist`,
       );
     }
   });
 
-  it('does not introduce Microsoft secrets in frontend env files', () => {
+  it('keeps Microsoft secrets out of frontend env names', () => {
     const example = readFileSync(resolve(root, '.env.example'), 'utf8');
     assert.equal(/VITE_.*MICROSOFT/i.test(example), false);
-    assert.equal(/CLIENT_SECRET/i.test(example), false);
+    assert.equal(/VITE_.*CLIENT_SECRET/i.test(example), false);
+    assert.equal(/VITE_.*TOKEN_ENCRYPTION_KEY/i.test(example), false);
   });
 });
