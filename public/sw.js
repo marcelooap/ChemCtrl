@@ -104,6 +104,15 @@ self.addEventListener('message', (event) => {
 // Always try network first; only fall back to cache for navigation requests.
 self.addEventListener('fetch', (event) => {
   const { request } = event;
+  const url = new URL(request.url);
+
+  // Vercel Functions: nunca interceptar nem cachear /api/*.
+  if (
+    url.origin === self.location.origin &&
+    (url.pathname === '/api' || url.pathname.startsWith('/api/'))
+  ) {
+    return;
+  }
 
   // Only handle GET requests
   if (request.method !== 'GET') return;
@@ -127,7 +136,6 @@ self.addEventListener('fetch', (event) => {
 
   // For everything else: network-first, no caching of API calls
   // (Supabase / external API requests bypass SW)
-  const url = new URL(request.url);
   if (
     url.origin !== self.location.origin ||
     url.pathname.startsWith('/rest/') ||
