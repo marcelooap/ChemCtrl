@@ -1,0 +1,12 @@
+[1mdiff --git a/public/sw.js b/public/sw.js[m
+[1mindex bfb95d3..cfa97b3 100644[m
+[1m--- a/public/sw.js[m
+[1m+++ b/public/sw.js[m
+[36m@@ -1,6 +1,6 @@[m
+ /* ChemCtrl Service Worker — versão gerada no build */[m
+ [m
+[31m-const CACHE_VERSION = 'chemctrl-5bcf578';[m
+[32m+[m[32mconst CACHE_VERSION = 'chemctrl-5f45212';[m
+ const APP_VERSION = '1.00.24';[m
+ [m
+ function isScriptPath(pathname) {[m

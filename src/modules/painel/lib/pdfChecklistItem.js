@@ -9,6 +9,10 @@ import {
   normalizeCheckValue,
 } from '@painel/lib/carregamentoChecklistConfig';
 import { formatDataLimiteTestes } from '@painel/lib/validadeTestesTanque';
+import {
+  formatSaidaItemEmbalagem,
+  tipoItemLabel,
+} from '@transbordo/lib/saidaOrigem';
 
 const M = 14;
 const PW = 210;
@@ -984,6 +988,59 @@ function checklistFileBase(saida, item) {
   );
 }
 
+function escapeRegExp(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Nome comercial do produto, sem o código cadastrado. */
+function produtoNomeSemCodigo(item) {
+  const nome = String(item?.produto || item?.produto_nome || '').trim();
+  const codigo = String(item?.produto_codigo || '').trim();
+  if (!nome) return '';
+  if (!codigo || nome.toLowerCase() === codigo.toLowerCase()) {
+    return nome.toLowerCase() === codigo.toLowerCase() ? '' : nome;
+  }
+
+  const re = escapeRegExp(codigo);
+  const stripped = nome
+    .replace(new RegExp(`^${re}\\s*[-–—|/:]\\s*`, 'i'), '')
+    .replace(new RegExp(`\\s*[-–—|/:]\\s*${re}$`, 'i'), '')
+    .replace(new RegExp(`^${re}\\s+`, 'i'), '')
+    .replace(new RegExp(`\\s+${re}$`, 'i'), '')
+    .trim();
+  return stripped || nome;
+}
+
+function checklistEmbalagemNumero(item) {
+  const formatted = String(formatSaidaItemEmbalagem(item) || '').trim();
+  if (formatted && formatted !== '—' && formatted !== '-') {
+    return safePdfFilenamePart(formatted);
+  }
+  return safePdfFilenamePart(
+    [item?.vasilhame_placa, item?.vasilhame_barril].filter(Boolean).join(' / ')
+  );
+}
+
+/**
+ * Nome do PDF do checklist individual:
+ * - Vasilhame: `{id saida} - {número da embalagem}`
+ * - Embalado: `{id saida} - {nome do produto}` (sem código)
+ */
+export function checklistItemPdfFilename(saida, item) {
+  const saidaId =
+    safePdfFilenamePart(saida?.codigo || item?.saida_codigo) || 'Saida';
+  const isVasilhame = tipoItemLabel(item) === 'Vasilhame';
+
+  if (isVasilhame) {
+    const embalagem = checklistEmbalagemNumero(item);
+    if (embalagem) return `${saidaId} - ${embalagem}.pdf`;
+  }
+
+  const produto = safePdfFilenamePart(produtoNomeSemCodigo(item));
+  if (produto) return `${saidaId} - ${produto}.pdf`;
+  return `${saidaId}.pdf`;
+}
+
 /**
  * Gera PDF A4 retrato do checklist do item (layout moderno em cards).
  * Ordem: dados → lacres → validade dos testes → color cod → demais verificações.
@@ -1009,7 +1066,7 @@ export async function generateChecklistItemPDF({
   });
   addFooter(doc, ctx, { fromPage: 1, toPage: doc.internal.getNumberOfPages() });
 
-  doc.save(`${checklistFileBase(saida, item)} - Checklist.pdf`);
+  doc.save(checklistItemPdfFilename(saida, item));
 }
 
 /**
