@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertCircle, CheckCircle, ChevronDown, Plus, Trash2, X } from "lucide-react";
 import { Button } from "@shared/components/ui/button";
@@ -11,6 +11,11 @@ import {
 } from "@shared/components/ui/dialog";
 import { Input } from "@shared/components/ui/input";
 import { Label } from "@shared/components/ui/label";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@shared/components/ui/popover";
 import NumberInputBr from "@transbordo/components/NumberInputBr";
 import SearchableSelect from "@transbordo/components/cadastro/SearchableSelect";
 import DestinoCard from "@transbordo/components/transbordo/DestinoCard";
@@ -291,7 +296,7 @@ export default function OrdemTransbordoEnvaseModal({
   const [hrInicia, setHrInicia] = useState("");
   const [hrFinal, setHrFinal] = useState("");
   const [densidadeEdit, setDensidadeEdit] = useState(densidade);
-  const operadoresRef = useRef(null);
+  const operadoresScrollCleanupRef = useRef(null);
 
   const dens = parseDensidade(densidadeEdit);
   const unitNorm = normalizeUnit(unidade);
@@ -693,20 +698,66 @@ export default function OrdemTransbordoEnvaseModal({
     };
   }, [open]);
 
-  useEffect(() => {
-    if (!operadoresOpen) return undefined;
-    const handleClickOutside = (e) => {
-      if (operadoresRef.current && !operadoresRef.current.contains(e.target)) {
-        setOperadoresOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [operadoresOpen]);
-
   const operadoresOpcoes = useMemo(
     () => mergeOperadoresDropdown(operadoresAtivos, operadores),
     [operadoresAtivos, operadores]
+  );
+
+  const bindOperadoresList = useCallback((node) => {
+    operadoresScrollCleanupRef.current?.();
+    operadoresScrollCleanupRef.current = null;
+    if (!node) return;
+
+    const wheelDelta = (event) => {
+      if (event.deltaMode === 1) return event.deltaY * 16;
+      if (event.deltaMode === 2) return event.deltaY * node.clientHeight;
+      return event.deltaY;
+    };
+
+    const scrollByDelta = (delta) => {
+      const max = Math.max(0, node.scrollHeight - node.clientHeight);
+      if (max <= 0 || delta === 0) return false;
+      const next = Math.min(max, Math.max(0, node.scrollTop + delta));
+      if (next === node.scrollTop) return false;
+      node.scrollTop = next;
+      return true;
+    };
+
+    const onWheel = (event) => {
+      if (!scrollByDelta(wheelDelta(event))) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
+    let lastTouchY = 0;
+    const onTouchStart = (event) => {
+      lastTouchY = event.touches[0]?.clientY ?? 0;
+    };
+    const onTouchMove = (event) => {
+      if (event.touches.length !== 1) return;
+      const y = event.touches[0].clientY;
+      const moved = scrollByDelta(lastTouchY - y);
+      lastTouchY = y;
+      if (!moved) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
+    node.addEventListener("wheel", onWheel, { passive: false });
+    node.addEventListener("touchstart", onTouchStart, { passive: true });
+    node.addEventListener("touchmove", onTouchMove, { passive: false });
+    operadoresScrollCleanupRef.current = () => {
+      node.removeEventListener("wheel", onWheel);
+      node.removeEventListener("touchstart", onTouchStart);
+      node.removeEventListener("touchmove", onTouchMove);
+    };
+  }, []);
+
+  useEffect(
+    () => () => {
+      operadoresScrollCleanupRef.current?.();
+    },
+    []
   );
 
   const toggleOperador = (nome) => {
@@ -1851,63 +1902,77 @@ export default function OrdemTransbordoEnvaseModal({
               <Label>
                 {t("painel.operacional.ordemTransbordo.envaseModal.operators")} *
               </Label>
-              <div className="relative" ref={operadoresRef}>
-                <button
-                  type="button"
-                  onClick={() => setOperadoresOpen((v) => !v)}
-                  className="flex h-10 w-full items-center justify-between rounded-md border border-border bg-card px-3 py-2 text-sm hover:border-slate-400 transition-colors"
-                >
-                  <span
-                    className={
-                      operadores.length
-                        ? "text-foreground"
-                        : "text-muted-foreground"
-                    }
+              <Popover open={operadoresOpen} onOpenChange={setOperadoresOpen}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    aria-haspopup="listbox"
+                    aria-expanded={operadoresOpen}
+                    className="flex h-10 w-full items-center justify-between rounded-md border border-border bg-card px-3 py-2 text-sm hover:border-slate-400 transition-colors"
                   >
-                    {operadores.length
-                      ? t(
-                          "painel.operacional.ordemTransbordo.envaseModal.operatorsSelected",
-                          { count: operadores.length }
-                        )
-                      : t(
-                          "painel.operacional.ordemTransbordo.envaseModal.operatorsPlaceholder"
-                        )}
-                  </span>
-                  <ChevronDown
-                    className={`h-4 w-4 text-muted-foreground transition-transform ${
-                      operadoresOpen ? "rotate-180" : ""
-                    }`}
-                  />
-                </button>
-                {operadoresOpen ? (
-                  <div className="absolute z-50 mt-1 w-full overflow-hidden rounded-md border border-border bg-card shadow-lg">
-                    <div className="max-h-48 overflow-y-auto">
-                      {operadoresOpcoes.length === 0 ? (
-                        <p className="px-3 py-3 text-sm text-muted-foreground">
-                          {t(
-                            "painel.operacional.ordemTransbordo.envaseModal.operatorsEmpty"
+                    <span
+                      className={
+                        operadores.length
+                          ? "text-foreground"
+                          : "text-muted-foreground"
+                      }
+                    >
+                      {operadores.length
+                        ? t(
+                            "painel.operacional.ordemTransbordo.envaseModal.operatorsSelected",
+                            { count: operadores.length }
+                          )
+                        : t(
+                            "painel.operacional.ordemTransbordo.envaseModal.operatorsPlaceholder"
                           )}
-                        </p>
-                      ) : (
-                        operadoresOpcoes.map((op) => (
-                          <label
-                            key={op}
-                            className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-muted/40"
-                          >
-                            <input
-                              type="checkbox"
-                              checked={operadores.includes(op)}
-                              onChange={() => toggleOperador(op)}
-                              className="h-4 w-4 rounded border-border"
-                            />
-                            <span className="text-foreground/80">{op}</span>
-                          </label>
-                        ))
-                      )}
-                    </div>
+                    </span>
+                    <ChevronDown
+                      className={`h-4 w-4 text-muted-foreground transition-transform ${
+                        operadoresOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent
+                  align="start"
+                  side="bottom"
+                  sideOffset={4}
+                  collisionPadding={12}
+                  className="pointer-events-auto z-[60] w-[var(--radix-popover-trigger-width)] overflow-hidden rounded-md border border-border bg-card p-0 shadow-lg"
+                  onOpenAutoFocus={(e) => e.preventDefault()}
+                >
+                  <div
+                    ref={bindOperadoresList}
+                    className="max-h-56 overflow-y-auto overscroll-contain"
+                    role="listbox"
+                  >
+                    {operadoresOpcoes.length === 0 ? (
+                      <p className="px-3 py-3 text-sm text-muted-foreground">
+                        {t(
+                          "painel.operacional.ordemTransbordo.envaseModal.operatorsEmpty"
+                        )}
+                      </p>
+                    ) : (
+                      operadoresOpcoes.map((op) => (
+                        <label
+                          key={op}
+                          role="option"
+                          aria-selected={operadores.includes(op)}
+                          className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm hover:bg-muted/40"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={operadores.includes(op)}
+                            onChange={() => toggleOperador(op)}
+                            className="h-4 w-4 rounded border-border"
+                          />
+                          <span className="text-foreground/80">{op}</span>
+                        </label>
+                      ))
+                    )}
                   </div>
-                ) : null}
-              </div>
+                </PopoverContent>
+              </Popover>
               {operadores.length > 0 ? (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {operadores.map((op) => (

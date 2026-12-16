@@ -683,6 +683,45 @@ export default function SaidaForm({
     return map;
   };
 
+  const findOriginalItemEdicao = (item) => {
+    if (!editingSaida || !item) return null;
+    const uid = String(item.item_uid || "").trim();
+    if (uid) {
+      const byUid = (editingSaida.itens || []).find(
+        (it) => String(it.item_uid || "").trim() === uid
+      );
+      if (byUid && !isItemSaidaVazio(byUid)) return byUid;
+    }
+    const chave = saidaItemChave(item);
+    if (!chave) return null;
+    return (
+      (editingSaida.itens || []).find((it) => saidaItemChave(it) === chave) ||
+      null
+    );
+  };
+
+  /**
+   * Na edição, o que já estava gravado nesta saída continua salvável mesmo
+   * se o saldo atual ficou abaixo do pedido (ex.: tanque ajustado depois).
+   * Item novo ou aumento de quantidade ainda precisa caber no disponível.
+   */
+  const quantidadePreservadaNaEdicao = (item, sameSource, field) => {
+    const original = findOriginalItemEdicao(item);
+    if (!original || !sameSource(item, original)) return 0;
+    return Number(original[field]) || 0;
+  };
+
+  const excedeDisponivelNaEdicao = (solicitado, disponivel, preservado) => {
+    const asked = Number(solicitado) || 0;
+    const available = Number(disponivel) || 0;
+    const kept = Number(preservado) || 0;
+    if (asked <= available) return false;
+    if (kept > 0 && asked <= kept) return false;
+    const extra = Math.max(0, asked - kept);
+    const room = Math.max(0, available - kept);
+    return extra > room;
+  };
+
   /**
    * Trava só o item que já foi baixado — não o lote/entrada inteiro.
    * Dois embalados no mesmo lote compartilham `emb:entrada_id`; item novo
@@ -914,7 +953,33 @@ export default function SaidaForm({
             unidadeFallback: um,
           });
         const available = getAvailableSaldoLote(chave, i);
-        if (item.quantidade_solicitada > available) {
+        const preservado = quantidadePreservadaNaEdicao(
+          item,
+          (atual, original) => {
+            const originalChave =
+              original.reserva_chave ||
+              chaveFromEntradaEmbalado(
+                entradas.find((e) => sameId(e.id, original.entrada_id)) || null,
+                {
+                  clienteId: formData.cliente_id,
+                  clienteNome: formData.cliente_nome,
+                  unidadeFallback: original.unidade || um,
+                }
+              );
+            return (
+              (chave && originalChave === chave) ||
+              sameId(original.entrada_id, atual.entrada_id)
+            );
+          },
+          "quantidade_solicitada"
+        );
+        if (
+          excedeDisponivelNaEdicao(
+            item.quantidade_solicitada,
+            available,
+            preservado
+          )
+        ) {
           const fmt =
             String(um).toLowerCase() === "l" ||
             String(um).toLowerCase() === "lt" ||
@@ -952,7 +1017,21 @@ export default function SaidaForm({
           return;
         }
         const available = getAvailableVolume(item.vasilhame_id, i);
-        if (item.volume_solicitado > available) {
+        const preservado = quantidadePreservadaNaEdicao(
+          item,
+          (atual, original) =>
+            (original.tipo === TIPO_CONVENCIONAL ||
+              original.tipo === "convencional") &&
+            sameId(original.vasilhame_id, atual.vasilhame_id),
+          "volume_solicitado"
+        );
+        if (
+          excedeDisponivelNaEdicao(
+            item.volume_solicitado,
+            available,
+            preservado
+          )
+        ) {
           setError(
             `Item ${i + 1}: volume solicitado maior que o disponível (${formatVolume(available)} L).`
           );
@@ -979,7 +1058,20 @@ export default function SaidaForm({
           return;
         }
         const available = getAvailableContainerVolume(item.container_id, i);
-        if (item.volume_solicitado > available) {
+        const preservado = quantidadePreservadaNaEdicao(
+          item,
+          (atual, original) =>
+            original.tipo === TIPO_IND_VASILHAME &&
+            sameId(original.container_id, atual.container_id),
+          "volume_solicitado"
+        );
+        if (
+          excedeDisponivelNaEdicao(
+            item.volume_solicitado,
+            available,
+            preservado
+          )
+        ) {
           setError(
             `Item ${i + 1}: volume solicitado maior que o disponível (${formatVolume(available)} L).`
           );
@@ -998,7 +1090,21 @@ export default function SaidaForm({
         }
         if (item.stock_id && !item.movement_id) {
           const available = getAvailableStockSaldo(item.stock_id, i);
-          if (item.quantidade_solicitada > available) {
+          const preservado = quantidadePreservadaNaEdicao(
+            item,
+            (atual, original) =>
+              original.tipo === TIPO_IND_RETORNO_MP &&
+              sameId(original.stock_id, atual.stock_id) &&
+              !original.movement_id,
+            "quantidade_solicitada"
+          );
+          if (
+            excedeDisponivelNaEdicao(
+              item.quantidade_solicitada,
+              available,
+              preservado
+            )
+          ) {
             setError(
               `Item ${i + 1}: quantidade maior que o saldo disponível (${formatMass(available)} ${item.unidade || "kg"}).`
             );
