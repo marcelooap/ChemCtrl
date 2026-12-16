@@ -9,6 +9,7 @@ import {
   litrosFromMassaKg,
   massaKgFromLitrosOperacionais,
   distributeByWeights,
+  qtdEmbalagensFromVolume,
 } from "@transbordo/lib/format";
 import {
   isUnidadeMassaEntrada,
@@ -20,6 +21,8 @@ import {
 } from "@transbordo/lib/fifo";
 import {
   TIPOS_NAO_VASILHAME,
+  VOLUME_PADRAO_EMBALAGEM,
+  getQuantidadeEmbalagensFromVasilhame,
   isDestinoEmbalagemUnitaria,
   isVasilhameLegadoEmbalado,
 } from "@transbordo/lib/tiposEmbalagem";
@@ -1373,6 +1376,84 @@ function destinoToLitrosKg(destino, origens = [], densidade, transbordo = null) 
   };
 }
 
+function quantidadePlacaUnitaria(placa) {
+  const match = String(placa || "").match(/^(\d+)\s*x\s*/i);
+  return match ? parseInt(match[1], 10) || 0 : 0;
+}
+
+function quantidadeDestinoUnitario(dest) {
+  const volume = roundVolume(dest?.volume_total || dest?.volume || 0);
+  const volPorEmb = roundVolume(
+    dest?.volume_por_embalagem ||
+      VOLUME_PADRAO_EMBALAGEM[dest?.tipo_embalagem] ||
+      0
+  );
+  return (
+    qtdEmbalagensFromVolume(volume, volPorEmb) ||
+    Math.max(0, Math.round(Number(dest?.quantidade_embalagens) || 0))
+  );
+}
+
+/**
+ * Bombona/tambor/IBC consolidados no mesmo OP viram 1 linha (ex.: 10 + 8 = 18).
+ * O destino_index da linha aponta só para o primeiro destino; o volume esperado
+ * precisa ser a soma do OP, senão o heal reduz 360 L para 200 L.
+ * Linhas já separadas (ex.: 10 x e 05 x) continuam no destino correspondente.
+ */
+function expectedVolumeUnitarioConsolidado(vasilhame, transbordos = []) {
+  if (!isDestinoEmbalagemUnitaria(vasilhame?.tipo)) return null;
+
+  const related = findTransbordosForVasilhame(vasilhame, transbordos).filter(
+    (t) => sameTransbordoDoVasilhame(vasilhame, t)
+  );
+  if (related.length !== 1) return null;
+
+  const transbordo = related[0];
+  const tipo = String(vasilhame.tipo || "").trim();
+  const destinos = (transbordo.destinos || []).filter(
+    (d) => String(d?.tipo_embalagem || "").trim() === tipo
+  );
+  if (destinos.length < 2) return null;
+
+  const dens =
+    parseDensidade(vasilhame?.densidade) ||
+    parseDensidade(transbordo?.densidade);
+  let volume = 0;
+  let massa = 0;
+  let qtd = 0;
+  for (const dest of destinos) {
+    const par = destinoToLitrosKg(
+      dest,
+      transbordo?.origens || [],
+      dens || transbordo?.densidade,
+      transbordo
+    );
+    volume += par.volume;
+    massa += par.massa;
+    qtd += quantidadeDestinoUnitario(dest);
+  }
+  volume = roundVolume(volume);
+  massa = roundMass(massa);
+  qtd = Math.max(0, Math.round(qtd));
+  if (!(volume > 0) || !(qtd > 0)) return null;
+
+  const placaQtd = quantidadePlacaUnitaria(vasilhame.placa);
+  const storedQtd = getQuantidadeEmbalagensFromVasilhame(vasilhame);
+  const storedVol = roundVolume(vasilhame.volume || 0);
+  const consolidado =
+    placaQtd === qtd ||
+    storedQtd === qtd ||
+    (storedVol > 0 && Math.abs(storedVol - volume) < 0.01);
+  if (!consolidado) return null;
+
+  if (!(massa > 0) && dens > 0) {
+    massa = massaKgFromLitrosOperacionais(volume, dens);
+  } else if (massa > 0 && dens > 0) {
+    massa = massaKgFromLitrosOperacionais(volume, dens, massa);
+  }
+  return { volume, massa, densidade: dens };
+}
+
 function destinosDoVasilhame(vasilhame, transbordos = []) {
   const related = findTransbordosForVasilhame(vasilhame, transbordos);
   const hits = [];
@@ -1454,6 +1535,12 @@ export function scopeTransbordosToVasilhameLinks(vasilhame, transbordos = []) {
 
 /** Volume/massa esperados pelos destinos do transbordo. Null se não houver vínculo. */
 export function expectedVolumeFromDestinos(vasilhame, transbordos = []) {
+  const unitarioConsolidado = expectedVolumeUnitarioConsolidado(
+    vasilhame,
+    transbordos
+  );
+  if (unitarioConsolidado) return unitarioConsolidado;
+
   if ((vasilhame?.tipo || "Vasilhame") === "Vasilhame" && vasilhame?.placa) {
     const scoped = scopeTransbordosToVasilhameLinks(vasilhame, transbordos);
     // Sem vínculo explícito, NÃO agrega por placa: evita órfão sem numero_op

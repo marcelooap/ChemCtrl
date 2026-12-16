@@ -3,6 +3,61 @@
 const CACHE_VERSION = 'chemctrl-5bcf578';
 const APP_VERSION = '1.00.24';
 
+function isScriptPath(pathname) {
+  return /\.(?:js|mjs)$/i.test(pathname);
+}
+
+function isStylePath(pathname) {
+  return /\.css$/i.test(pathname);
+}
+
+function contentTypeMatchesAsset(pathname, contentType) {
+  const type = String(contentType || '').toLowerCase();
+  if (isScriptPath(pathname)) {
+    return type.includes('javascript') || type.includes('ecmascript');
+  }
+  if (isStylePath(pathname)) {
+    return type.includes('css');
+  }
+  return true;
+}
+
+function isCacheableAssetResponse(pathname, response) {
+  if (!response || !response.ok) return false;
+  return contentTypeMatchesAsset(pathname, response.headers.get('content-type'));
+}
+
+async function respondWithStaticAsset(request, url) {
+  try {
+    const response = await fetch(request);
+    // Rewrite SPA pode devolver index.html (200, text/html) para chunk ausente.
+    // Isso quebra o import dinâmico e, se cacheado, perpetua o erro.
+    if ((isScriptPath(url.pathname) || isStylePath(url.pathname)) &&
+        !contentTypeMatchesAsset(url.pathname, response.headers.get('content-type'))) {
+      return new Response('Not found', {
+        status: 404,
+        statusText: 'Not Found',
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+    }
+    if (isCacheableAssetResponse(url.pathname, response)) {
+      const clone = response.clone();
+      caches.open(CACHE_VERSION).then((cache) => cache.put(request, clone));
+    }
+    return response;
+  } catch {
+    const cached = await caches.match(request);
+    if (cached && isCacheableAssetResponse(url.pathname, cached)) {
+      return cached;
+    }
+    return new Response('Not found', {
+      status: 404,
+      statusText: 'Not Found',
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  }
+}
+
 // ── Install: cache shell assets ───────────────────────────────────────────────
 self.addEventListener('install', (event) => {
   // Skip waiting immediately so the new SW becomes active as soon as possible
@@ -86,7 +141,7 @@ self.addEventListener('fetch', (event) => {
     return; // let browser handle it normally (always fresh from Vite dev server)
   }
 
-  // Production static assets: cache-first (they have hashed filenames from Vite)
+  // Production static assets: network-first (hashed filenames from Vite)
   if (
     url.pathname.startsWith('/assets/') ||
     url.pathname.endsWith('.png') ||
@@ -95,14 +150,6 @@ self.addEventListener('fetch', (event) => {
     url.pathname.endsWith('.webmanifest') ||
     (url.pathname.endsWith('.json') && url.pathname.includes('manifest'))
   ) {
-    event.respondWith(
-      fetch(request).then((response) => {
-        if (response.ok) {
-          const clone = response.clone();
-          caches.open(CACHE_VERSION).then((cache) => cache.put(request, clone));
-        }
-        return response;
-      }).catch(() => caches.match(request))
-    );
+    event.respondWith(respondWithStaticAsset(request, url));
   }
 });

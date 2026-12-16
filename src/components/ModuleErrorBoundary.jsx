@@ -2,31 +2,13 @@ import { Component } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft } from 'lucide-react';
 import { safeSessionStorage } from '@/lib/safeStorage';
-
-const SELF_HEAL_KEY = 'chemctrl_module_reload';
-
-/** Mensagens de falha de import dinâmico variam por navegador (Chrome/Safari/Firefox/WebView). */
-const DYNAMIC_IMPORT_FAILURE =
-  /Failed to fetch dynamically imported module|error loading dynamically imported module|Loading chunk|Loading CSS chunk|Importing a module script failed|expected a JavaScript(-or-Wasm)? module/i;
-
-/**
- * Um deploy novo invalida os nomes com hash dos chunks. Em dispositivos com o
- * PWA instalado, o Service Worker pode servir um index.html antigo que aponta
- * para chunks inexistentes. Limpamos os caches e recarregamos uma única vez.
- */
-async function selfHealStaleCache() {
-  try {
-    if ('caches' in window) {
-      const keys = await caches.keys();
-      await Promise.all(keys.map((key) => caches.delete(key)));
-    }
-    const regs = (await navigator.serviceWorker?.getRegistrations?.()) || [];
-    await Promise.all(regs.map((reg) => reg.unregister().catch(() => {})));
-  } catch {
-    /* segue para o reload mesmo assim */
-  }
-  window.location.reload();
-}
+import {
+  clearStaleModuleReloadFlag,
+  hasAttemptedStaleModuleReload,
+  isDynamicImportFailure,
+  markStaleModuleReloadAttempt,
+  selfHealStaleCache,
+} from '@/lib/staleModuleRecovery';
 
 /**
  * Captura falhas de carregamento do módulo (lazy import / runtime)
@@ -78,10 +60,10 @@ export default class ModuleErrorBoundary extends Component {
       }
     }
 
-    if (!DYNAMIC_IMPORT_FAILURE.test(payload.message)) return;
-    if (safeSessionStorage.getItem(SELF_HEAL_KEY) === '1') return;
+    if (!isDynamicImportFailure(error)) return;
+    if (hasAttemptedStaleModuleReload()) return;
 
-    safeSessionStorage.setItem(SELF_HEAL_KEY, '1');
+    markStaleModuleReloadAttempt();
     selfHealStaleCache();
   }
 
@@ -89,16 +71,16 @@ export default class ModuleErrorBoundary extends Component {
     const { error } = this.state;
     if (!error) return this.props.children;
 
-    const isDynamicImportFailure = DYNAMIC_IMPORT_FAILURE.test(error?.message || '');
+    const staleModule = isDynamicImportFailure(error);
 
     // Nunca expor detalhes internos (tabelas, PostgREST, stacks) ao usuário
-    const safeMessage = isDynamicImportFailure
+    const safeMessage = staleModule
       ? 'Falha ao carregar um módulo atualizado. Recarregue a página.'
       : 'Ocorreu um erro inesperado. Você pode tentar novamente ou voltar ao início.';
 
     const handleRetry = () => {
-      if (isDynamicImportFailure) {
-        safeSessionStorage.removeItem(SELF_HEAL_KEY);
+      if (staleModule) {
+        clearStaleModuleReloadFlag();
         selfHealStaleCache();
         return;
       }
@@ -119,7 +101,7 @@ export default class ModuleErrorBoundary extends Component {
                 {this.props.title || 'Não foi possível carregar o módulo'}
               </h1>
               <p className="mt-2 text-sm text-muted-foreground break-words">{safeMessage}</p>
-              {isDynamicImportFailure && (
+              {staleModule && (
                 <p className="mt-2 text-xs text-muted-foreground">
                   Isso costuma acontecer após um deploy. Confirme a conexão e
                   recarregue a página.

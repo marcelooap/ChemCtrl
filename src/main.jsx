@@ -2,8 +2,11 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 // Deve vir antes de `App`: inicia o download das traduções em paralelo à avaliação do bundle.
 import { i18nReady } from '@/i18n/bootstrap'
+import { installStaleModuleRecovery } from '@/lib/staleModuleRecovery'
 import App from '@/App.jsx'
 import '@/index.css'
+
+installStaleModuleRecovery()
 
 i18nReady.then(() => {
   ReactDOM.createRoot(document.getElementById('root')).render(

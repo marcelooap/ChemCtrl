@@ -1,0 +1,9 @@
+import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
+import { Package, Cylinder } from "lucide-react";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@shared/components/ui/tabs";
+import ProdutosTab from "@transbordo/components/cadastro/ProdutosTab";
+import IsotanquesTab from "@transbordo/components/cadastro/IsotanquesTab";
+const TAB_TRIGGER_CLASS = "gap-1.5 px-4 py-2 text-sm font-semibold bg-card text-foreground data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md";
+export default function Cadastro() {
+    return (_jsx("div", { className: "flex h-full min-h-0 flex-col overflow-hidden gap-3", children: _jsxs(Tabs, { defaultValue: "produto", className: "flex flex-1 min-h-0 flex-col overflow-hidden", children: [_jsxs("div", { className: "shrink-0 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between", children: [_jsxs("div", { className: "min-w-0", children: [_jsx("h1", { className: "text-2xl font-bold text-foreground leading-tight", children: "Cadastros" }), _jsx("p", { className: "text-sm text-muted-foreground mt-0.5", children: "Gerencie produtos e isotanques cadastrados no sistema" })] }), _jsxs(TabsList, { className: "h-auto p-1 gap-1 bg-muted/80 border border-border shadow-sm w-fit shrink-0", children: [_jsxs(TabsTrigger, { value: "produto", className: TAB_TRIGGER_CLASS, children: [_jsx(Package, { className: "w-4 h-4" }), "Produto"] }), _jsxs(TabsTrigger, { value: "isotanque", className: TAB_TRIGGER_CLASS, children: [_jsx(Cylinder, { className: "w-4 h-4" }), "Isotanque"] })] })] }), _jsx(TabsContent, { value: "produto", className: "mt-3 flex flex-1 min-h-0 flex-col overflow-hidden data-[state=inactive]:hidden", children: _jsx(ProdutosTab, {}) }), _jsx(TabsContent, { value: "isotanque", className: "mt-3 flex flex-1 min-h-0 flex-col overflow-hidden data-[state=inactive]:hidden", children: _jsx(IsotanquesTab, {}) })] }) }));
+}

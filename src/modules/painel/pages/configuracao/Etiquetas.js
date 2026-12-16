@@ -1,0 +1,208 @@
+import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Copy, Search, Tag } from 'lucide-react';
+import { Button } from '@shared/components/ui/button';
+import { Input } from '@shared/components/ui/input';
+import { useToast } from '@shared/components/ui/use-toast';
+import EtiquetaCamposEditor from '@painel/components/configuracao/EtiquetaCamposEditor';
+import EtiquetaPreview from '@painel/components/configuracao/EtiquetaPreview';
+import ConfigBackLink from '@painel/components/configuracao/ConfigBackLink';
+import { ETIQUETA_PREVIEW_MOCK, extractDateFormat, extractOrientation, findConfigInList, getDefaultCampos, isEtiquetaTableAvailable, listEtiquetaClientes, listEtiquetaConfigs, normalizeCampos, saveEtiquetaConfig, } from '@transbordo/lib/etiquetaConfig';
+import etiquetaSql from '@transbordo/sql/026_t_etiqueta_configs.sql?raw';
+import { useSubmitGuard } from '@/shared/hooks/useSubmitGuard';
+const CONTEXTO = 'convencional';
+export default function Etiquetas() {
+    const { t } = useTranslation();
+    const { toast } = useToast();
+    const [clientes, setClientes] = useState([]);
+    const [configs, setConfigs] = useState([]);
+    const [selectedKey, setSelectedKey] = useState(null);
+    const [campos, setCampos] = useState(() => getDefaultCampos(CONTEXTO));
+    const [search, setSearch] = useState('');
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [dirty, setDirty] = useState(false);
+    const [responsavelTecnico, setResponsavelTecnico] = useState('');
+    const [dateFormat, setDateFormat] = useState('dmy');
+    const [orientation, setOrientation] = useState('horizontal');
+    const [tableMissing, setTableMissing] = useState(false);
+    const { busy: submitBusy, run: runSubmit } = useSubmitGuard();
+    const loadData = useCallback(async () => {
+        setLoading(true);
+        try {
+            const [cli, cfg] = await Promise.all([
+                listEtiquetaClientes(),
+                listEtiquetaConfigs(),
+            ]);
+            setClientes(cli);
+            setConfigs(cfg);
+            setTableMissing(!isEtiquetaTableAvailable());
+        }
+        catch (err) {
+            console.error('[Etiquetas] load:', err);
+            toast({
+                title: t('painel.configuracao.etiquetas.loadError'),
+                description: err?.message,
+                variant: 'destructive',
+            });
+            setClientes([]);
+            setConfigs([]);
+        }
+        finally {
+            setLoading(false);
+        }
+    }, [t, toast]);
+    useEffect(() => {
+        loadData();
+    }, [loadData]);
+    const filteredClientes = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        if (!q)
+            return clientes;
+        return clientes.filter((c) => c.nome.toLowerCase().includes(q));
+    }, [clientes, search]);
+    const selected = useMemo(() => clientes.find((c) => (c.id || c.nome) === selectedKey) || null, [clientes, selectedKey]);
+    const stateRef = useRef({});
+    stateRef.current = { selected, campos, dirty, responsavelTecnico, dateFormat, orientation };
+    const persistCurrent = useCallback(async () => {
+        const s = stateRef.current;
+        if (!s.dirty || !s.selected)
+            return null;
+        const saved = await saveEtiquetaConfig({
+            clienteId: s.selected.id,
+            clienteNome: s.selected.nome,
+            contexto: CONTEXTO,
+            campos: s.campos,
+            dateFormat: s.dateFormat,
+            orientation: s.orientation,
+            responsavelTecnico: s.responsavelTecnico,
+        });
+        setConfigs((prev) => {
+            const without = prev.filter((c) => {
+                if (c.id === saved.id)
+                    return false;
+                if (c.contexto !== saved.contexto)
+                    return true;
+                const sameId = saved.cliente_id && c.cliente_id && String(c.cliente_id) === String(saved.cliente_id);
+                const sameNome = String(c.cliente_nome || '').trim().toLowerCase() ===
+                    String(saved.cliente_nome || '').trim().toLowerCase();
+                return !(sameId || sameNome);
+            });
+            return [saved, ...without];
+        });
+        const rt = String(s.responsavelTecnico || '').trim();
+        setClientes((prev) => prev.map((c) => (c.id || c.nome) === (s.selected.id || s.selected.nome)
+            ? { ...c, responsavel_tecnico: rt }
+            : c));
+        setTableMissing(!isEtiquetaTableAvailable());
+        setDirty(false);
+        return saved;
+    }, []);
+    useEffect(() => {
+        if (!selected) {
+            setCampos(getDefaultCampos(CONTEXTO));
+            setResponsavelTecnico('');
+            setDateFormat('dmy');
+            setOrientation('horizontal');
+            setDirty(false);
+            return;
+        }
+        const saved = findConfigInList(configs, {
+            clienteId: selected.id,
+            clienteNome: selected.nome,
+            contexto: CONTEXTO,
+        });
+        setCampos(normalizeCampos(saved?.campos, CONTEXTO));
+        setResponsavelTecnico(String(selected.responsavel_tecnico || '').trim());
+        setDateFormat(extractDateFormat(saved));
+        setOrientation(extractOrientation(saved));
+        setDirty(false);
+    }, [selected, configs]);
+    const handleCamposChange = (next) => {
+        setCampos(next);
+        setDirty(true);
+    };
+    const handleResponsavelChange = (value) => {
+        setResponsavelTecnico(value);
+        setDirty(true);
+    };
+    const handleDateFormatChange = (value) => {
+        setDateFormat(value);
+        setDirty(true);
+    };
+    const handleOrientationChange = (value) => {
+        setOrientation(value);
+        setDirty(true);
+    };
+    const saveErrorDescription = (err) => {
+        if (err?.code === 'RESPONSAVEL_TECNICO_REQUIRED') {
+            return t('painel.configuracao.etiquetas.responsavelRequired');
+        }
+        return err?.message;
+    };
+    const handleCopySql = async () => {
+        try {
+            await navigator.clipboard.writeText(etiquetaSql);
+            toast({ title: t('painel.configuracao.etiquetas.sqlCopied') });
+        }
+        catch {
+            toast({
+                title: t('painel.configuracao.etiquetas.sqlCopyError'),
+                variant: 'destructive',
+            });
+        }
+    };
+    const selectClient = async (key) => {
+        if (key === selectedKey)
+            return;
+        try {
+            await persistCurrent();
+        }
+        catch (err) {
+            toast({
+                title: t('painel.configuracao.etiquetas.saveError'),
+                description: saveErrorDescription(err),
+                variant: 'destructive',
+            });
+            return;
+        }
+        setSelectedKey(key);
+    };
+    const handleSave = () => runSubmit(async () => {
+        if (!selected)
+            return;
+        setSaving(true);
+        try {
+            await persistCurrent();
+            toast({ title: t('painel.configuracao.etiquetas.saved') });
+        }
+        catch (err) {
+            toast({
+                title: t('painel.configuracao.etiquetas.saveError'),
+                description: saveErrorDescription(err),
+                variant: 'destructive',
+            });
+        }
+        finally {
+            setSaving(false);
+        }
+    });
+    const previewValues = useMemo(() => ({
+        ...ETIQUETA_PREVIEW_MOCK,
+        client: selected?.nome || ETIQUETA_PREVIEW_MOCK.client,
+        responsavel_tecnico: responsavelTecnico || '—',
+    }), [selected, responsavelTecnico]);
+    return (_jsxs("div", { className: "flex h-full min-h-0 flex-col overflow-hidden gap-4", children: [_jsxs("div", { className: "shrink-0 space-y-2", children: [_jsx(ConfigBackLink, {}), _jsxs("div", { className: "flex items-start justify-between gap-4 flex-wrap", children: [_jsxs("div", { children: [_jsx("h1", { className: "text-2xl font-bold text-foreground", children: t('painel.configuracao.etiquetas.title') }), _jsx("p", { className: "text-sm text-muted-foreground mt-0.5", children: t('painel.configuracao.etiquetas.subtitle') })] }), _jsx(Button, { onClick: handleSave, disabled: !selected || !dirty || saving || submitBusy, className: "bg-primary hover:bg-primary/90", children: saving || submitBusy ? t('common.saving') : t('buttons.save') })] })] }), tableMissing && (_jsxs("div", { className: "shrink-0 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 flex flex-col sm:flex-row sm:items-center gap-3", children: [_jsx("p", { className: "flex-1", children: t('painel.configuracao.etiquetas.tableMissingBanner') }), _jsxs(Button, { type: "button", variant: "outline", className: "shrink-0 bg-card gap-2", onClick: handleCopySql, children: [_jsx(Copy, { className: "w-4 h-4" }), t('painel.configuracao.etiquetas.copySql')] })] })), _jsxs("div", { className: "flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-4", children: [_jsxs("aside", { className: "bg-card rounded-xl border border-border shadow-sm flex flex-col min-h-0 overflow-hidden", children: [_jsxs("div", { className: "p-3 border-b border-border space-y-2 shrink-0", children: [_jsx("h2", { className: "text-sm font-semibold", children: t('painel.configuracao.etiquetas.clients') }), _jsxs("div", { className: "relative", children: [_jsx(Search, { className: "absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" }), _jsx(Input, { value: search, onChange: (e) => setSearch(e.target.value), placeholder: t('painel.configuracao.etiquetas.searchClient'), className: "pl-8 h-8 text-sm" })] })] }), _jsx("div", { className: "flex-1 min-h-0 overflow-auto", children: loading ? (_jsx("p", { className: "px-3 py-8 text-sm text-center text-muted-foreground", children: t('painel.configuracao.etiquetas.loading') })) : filteredClientes.length === 0 ? (_jsxs("div", { className: "px-3 py-8 text-center text-muted-foreground", children: [_jsx(Tag, { className: "w-7 h-7 mx-auto mb-2 opacity-50" }), _jsx("p", { className: "text-sm", children: t('painel.configuracao.etiquetas.noClients') })] })) : (_jsx("ul", { children: filteredClientes.map((c) => {
+                                        const key = c.id || c.nome;
+                                        const active = selectedKey === key;
+                                        const hasConfig = Boolean(findConfigInList(configs, {
+                                            clienteId: c.id,
+                                            clienteNome: c.nome,
+                                            contexto: CONTEXTO,
+                                        }));
+                                        return (_jsx("li", { children: _jsxs("button", { type: "button", onClick: () => selectClient(key), className: `w-full text-left px-3 py-2.5 text-sm border-b border-border last:border-0 transition-colors ${active
+                                                    ? 'bg-primary/10 text-primary font-medium'
+                                                    : 'hover:bg-muted/50 text-foreground'}`, children: [_jsx("span", { className: "block truncate", children: c.nome }), hasConfig && (_jsx("span", { className: "text-[10px] uppercase tracking-wide text-muted-foreground", children: t('painel.configuracao.etiquetas.configured') }))] }) }, key));
+                                    }) })) })] }), _jsx("div", { className: "min-h-0 min-w-0", children: !selected ? (_jsxs("div", { className: "h-full bg-card rounded-xl border border-border shadow-sm flex flex-col items-center justify-center text-muted-foreground gap-2 p-8", children: [_jsx(Tag, { className: "w-10 h-10 opacity-40" }), _jsx("p", { className: "text-sm text-center max-w-sm", children: t('painel.configuracao.etiquetas.selectClient') })] })) : (_jsxs("div", { className: "h-full grid grid-cols-1 xl:grid-cols-2 gap-4 min-h-0", children: [_jsx("div", { className: "bg-card rounded-xl border border-border shadow-sm p-3 flex flex-col min-h-0 overflow-hidden", children: _jsx(EtiquetaCamposEditor, { campos: campos, onChange: handleCamposChange, responsavelTecnico: responsavelTecnico, onResponsavelTecnicoChange: handleResponsavelChange, dateFormat: dateFormat, onDateFormatChange: handleDateFormatChange, orientation: orientation, onOrientationChange: handleOrientationChange }) }), _jsx("div", { className: "bg-muted/30 rounded-xl border border-border shadow-sm p-4 flex items-center justify-center overflow-auto", children: _jsx(EtiquetaPreview, { campos: campos, values: previewValues, dateFormat: dateFormat, orientation: orientation, consultaPath: "/consulta-produto", convencional: true }) })] })) })] })] }));
+}

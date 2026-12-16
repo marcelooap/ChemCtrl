@@ -1,0 +1,17 @@
+import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
+import { Eye, Lock, Pencil } from "lucide-react";
+import { formatVolume, formatPercent } from "@transbordo/lib/format";
+export default function TankSilo({ tanka, capacidade, volume, produto, fillColor, observacao, bloqueadoVolume = 0, bloqueioMotivo = "", onView, onEdit, }) {
+    const pct = capacidade > 0 ? (volume / capacidade) * 100 : 0;
+    const pctClamped = Math.min(pct, 100);
+    const hasBloqueado = Number(bloqueadoVolume) > 0;
+    const bloqueioTitle = bloqueioMotivo
+        ? `Saldo bloqueado (${formatVolume(bloqueadoVolume)} L): ${bloqueioMotivo}`
+        : `Saldo bloqueado: ${formatVolume(bloqueadoVolume)} L`;
+    return (_jsxs("div", { className: "flex flex-col items-center", children: [_jsxs("div", { className: `relative w-24 h-44 rounded-[2rem] border-2 bg-card overflow-hidden ${hasBloqueado
+                    ? "border-red-400 dark:border-red-700"
+                    : "border-border"}`, children: [_jsx("div", { className: "absolute bottom-0 left-0 right-0 transition-all duration-500", style: {
+                            height: `${pctClamped}%`,
+                            backgroundColor: fillColor || "#E5E7EB",
+                        } }), hasBloqueado && (_jsx("span", { className: "absolute top-2 right-2 z-20 inline-flex items-center justify-center w-5 h-5 rounded-full bg-red-600 text-white shadow-sm", title: bloqueioTitle, "aria-label": bloqueioTitle, children: _jsx(Lock, { className: "w-3 h-3" }) })), _jsxs("div", { className: "absolute inset-0 flex flex-col items-center justify-center z-10", children: [_jsxs("span", { className: "text-sm font-bold text-foreground", children: [formatVolume(volume), " L"] }), _jsxs("span", { className: "text-xs text-foreground/80", children: [formatPercent(pct), "%"] })] })] }), _jsxs("div", { className: "text-center mt-2 space-y-0.5 w-full", children: [_jsxs("div", { className: "flex items-center justify-center gap-1.5 min-w-0", children: [_jsx("p", { className: "text-sm font-bold text-foreground truncate", children: tanka || "—" }), onView && (_jsx("button", { type: "button", onClick: onView, className: "shrink-0 text-muted-foreground hover:text-primary transition-colors p-0.5", title: "Visualizar tanka", "aria-label": `Visualizar ${tanka || "tanka"}`, children: _jsx(Eye, { className: "w-3.5 h-3.5" }) })), onEdit && (_jsx("button", { type: "button", onClick: onEdit, className: "shrink-0 text-muted-foreground hover:text-primary transition-colors p-0.5", title: "Editar observa\u00E7\u00E3o", "aria-label": `Editar observação de ${tanka || "tanka"}`, children: _jsx(Pencil, { className: "w-3.5 h-3.5" }) }))] }), _jsx("p", { className: "text-xs text-foreground truncate", children: produto || "—" }), hasBloqueado && (_jsxs("span", { className: "mt-1 inline-flex items-center gap-1 max-w-full rounded-full bg-red-100 dark:bg-red-950/60 px-2 py-0.5 text-[10px] font-semibold leading-snug text-red-700 dark:text-red-300", title: bloqueioTitle, children: [_jsx(Lock, { className: "w-2.5 h-2.5 shrink-0" }), _jsxs("span", { className: "truncate", children: ["Bloq: ", formatVolume(bloqueadoVolume), " L"] })] })), String(observacao || "").trim() ? (_jsx("span", { className: "mt-1 inline-flex max-w-full rounded-full bg-orange-100 px-2 py-0.5 text-[10px] font-semibold leading-snug text-orange-800 line-clamp-2", title: String(observacao).trim(), children: String(observacao).trim() })) : null] })] }));
+}

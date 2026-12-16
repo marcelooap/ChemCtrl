@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   FileText,
   Loader2,
@@ -26,6 +26,10 @@ import { resolveOrigemGranelRecebimento } from "@transbordo/lib/origemGranelRece
 import { buildTransbordoViewModel } from "@transbordo/lib/transbordoViewData";
 import { loadConvencionalLabelContext } from "@transbordo/lib/printSaidaAgendamento";
 import { TIPO_CONVENCIONAL } from "@transbordo/lib/saidaOrigem";
+import {
+  isDynamicImportFailure,
+  recoverFromStaleModule,
+} from "@/lib/staleModuleRecovery";
 
 function destinoPodeImprimirEtiqueta(destino) {
   const tipo = String(destino?.tipo_embalagem || "").trim();
@@ -118,6 +122,18 @@ export default function TransbordoViewDialog({
   const [origemLabelDialog, setOrigemLabelDialog] = useState(null);
   const [origemLabelLoadingKey, setOrigemLabelLoadingKey] = useState(null);
 
+  useEffect(() => {
+    if (!open || !transbordo) return undefined;
+    let cancelled = false;
+    import("@transbordo/lib/pdfTransbordoView").catch((err) => {
+      if (cancelled) return;
+      void recoverFromStaleModule(err);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, transbordo]);
+
   if (!transbordo) return null;
 
   const view = buildTransbordoViewModel({
@@ -151,7 +167,14 @@ export default function TransbordoViewDialog({
         vasilhames,
       });
     } catch (err) {
-      window.alert(err?.message || "Não foi possível gerar o PDF.");
+      if (await recoverFromStaleModule(err)) return;
+      toast({
+        title: "Gerar PDF",
+        description: isDynamicImportFailure(err)
+          ? "Não foi possível carregar o gerador de PDF. Recarregue a página e tente novamente."
+          : err?.message || "Não foi possível gerar o PDF.",
+        variant: "destructive",
+      });
     } finally {
       setGeneratingPdf(false);
     }
