@@ -50,7 +50,11 @@ import { effectiveOriginsOfContainer, applyProportionalOriginReduction } from '@
 import { initialVolumeForProductionPackaging } from '@industrializacao/lib/productionViewUtils';
 import { appendPackageExit, listIndContainerExitHistory } from '@industrializacao/lib/packageExitHistory';
 import PackageExitHistory from '@industrializacao/components/vasilhames/PackageExitHistory';
-import { createTransferRelationLookup } from '@industrializacao/lib/containerTransferIndex';
+import {
+  createTransferRelationLookup,
+  IND_OPERATIONAL_LIST_LIMIT,
+} from '@industrializacao/lib/containerTransferIndex';
+import { reconcileMissingIndTransferDestinations } from '@industrializacao/lib/indTransferDestinationReconcile';
 import { loadChemflowSaidasCached } from '@industrializacao/lib/chemflowSaidasCache';
 import {
   buildContainerRowIndex,
@@ -70,13 +74,13 @@ export default function Vasilhames() {
   const canEdit = !isReadOnly && hasPermission('containers.edit');
   const canDeleteContainer = !isReadOnly && hasPermission('containers.delete');
   // `refresh` (sem ligar `loading`): após salvar/expedir/excluir a tabela segue visível.
-  const { data: containers, loading, refresh: load } = useRealtimeEntity('Container', () => base44.entities.Container.list('-created_date', 500));
+  const { data: containers, loading, refresh: load } = useRealtimeEntity('Container', () => base44.entities.Container.list('-created_date', IND_OPERATIONAL_LIST_LIMIT));
   const { data: recipes } = useRecipes('-updated_date', 500);
   const { data: productions } = useRealtimeEntity('Production', () =>
-    base44.entities.Production.list('-created_date', 500, { select: LIST_PROJECTIONS.Production })
+    base44.entities.Production.list('-created_date', IND_OPERATIONAL_LIST_LIMIT, { select: LIST_PROJECTIONS.Production })
   );
-  const { data: transfers } = useRealtimeEntity('Transfer', () => base44.entities.Transfer.list('-created_date', 500));
-  const { data: containerOrigins } = useRealtimeEntity('ContainerOrigin', () => base44.entities.ContainerOrigin.list('-created_date', 2000));
+  const { data: transfers, loading: transfersLoading } = useRealtimeEntity('Transfer', () => base44.entities.Transfer.list('-created_date', IND_OPERATIONAL_LIST_LIMIT));
+  const { data: containerOrigins } = useRealtimeEntity('ContainerOrigin', () => base44.entities.ContainerOrigin.list('-created_date', IND_OPERATIONAL_LIST_LIMIT));
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [clientFilter, setClientFilter] = useState('all');
@@ -99,6 +103,9 @@ export default function Vasilhames() {
   const [highlightId, setHighlightId] = useState(null);
   const highlightRef = useRef(null);
   const expedicaoReconciledRef = useRef(false);
+  const transferDestReconciledRef = useRef(false);
+  const canReconcileDestinations =
+    !isReadOnly && (hasPermission('containers.create') || hasPermission('transfer.edit'));
   const { toast } = useToast();
   const [viewSaidas, setViewSaidas] = useState([]);
   const [loadingViewSaidas, setLoadingViewSaidas] = useState(false);
@@ -161,7 +168,8 @@ export default function Vasilhames() {
       const hasOp = Boolean(
         String(c.op_number || '').trim() ||
           c.production_id ||
-          rowMeta?.hasOpOrigin
+          rowMeta?.hasOpOrigin ||
+          rowMeta?.transferRel
       );
       if (isTank && !hasOp) return false;
 
@@ -190,6 +198,8 @@ export default function Vasilhames() {
           c.barril_number,
           c.lot,
           c.op_number,
+          rowMeta?.displayOpNumber,
+          rowMeta?.transferRel?.transfer?.transfer_number,
           ...originSearchFields,
         ].some((v) => matchesSearchText(v, q));
       }
@@ -598,6 +608,46 @@ export default function Vasilhames() {
     setSearchParams(next, { replace: true });
   }, [searchParams, loading, containers, setSearchParams]);
 
+  // Destinos de transbordo registrados sem o vasilhame correspondente voltam ao pátio.
+  useEffect(() => {
+    if (loading || transfersLoading || transferDestReconciledRef.current) {
+      return undefined;
+    }
+    if (!canReconcileDestinations || !transfers?.length) {
+      return undefined;
+    }
+    transferDestReconciledRef.current = true;
+    (async () => {
+      try {
+        const operatorName = user?.nome || user?.full_name || user?.email || '';
+        const { created } = await reconcileMissingIndTransferDestinations({
+          transfers,
+          containers,
+          entities: base44.entities,
+          operatorName,
+        });
+        if (created > 0) {
+          load();
+        }
+      } catch (err) {
+        transferDestReconciledRef.current = false;
+        console.error(
+          '[Vasilhames] Falha ao recriar destinos de transbordo:',
+          err
+        );
+      }
+    })();
+    return undefined;
+  }, [
+    loading,
+    transfersLoading,
+    transfers,
+    containers,
+    canReconcileDestinations,
+    load,
+    user,
+  ]);
+
   // Corrige containers validados na saída que ficaram "No Pátio" sem data.
   useEffect(() => {
     if (loading || !containers?.length || expedicaoReconciledRef.current) {
@@ -803,7 +853,7 @@ export default function Vasilhames() {
                   <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wide">{t('containers.vasilhames.opData')}</h4>
                 </div>
                 <div className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm bg-muted/50/50 rounded-lg p-4">
-                  <div className="flex items-center justify-between border-b border-border pb-2"><span className="text-muted-foreground">{t('production.opNumber')}</span><span className="font-bold" style={{ color: '#2575D1' }}>{viewing.op_number || na}</span></div>
+                  <div className="flex items-center justify-between border-b border-border pb-2"><span className="text-muted-foreground">{t('production.opNumber')}</span><span className="font-bold" style={{ color: '#2575D1' }}>{rowIndex.get(viewing.id)?.displayOpNumber || viewing.op_number || na}</span></div>
                   <div className="flex items-center justify-between border-b border-border pb-2"><span className="text-muted-foreground">{t('quality.fields.lot')}</span><span className="font-medium">{viewing.lot || na}</span></div>
                   <div className="flex items-center justify-between border-b border-border pb-2"><span className="text-muted-foreground">{t('containers.fields.product')}</span><span className="font-bold text-right">{viewing.product || na}</span></div>
                   <div className="flex items-center justify-between border-b border-border pb-2"><span className="text-muted-foreground">{t('containers.fields.client')}</span><span className="font-medium text-right">{viewing.client || na}</span></div>

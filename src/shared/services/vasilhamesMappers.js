@@ -347,6 +347,7 @@ export function presentIndContainer(row, onRegisterOrigin) {
     tipo_origem_cadastro: row.tipo_origem_cadastro ?? null,
     numero_op: row.numero_op ?? null,
     production_id: row.production_id ?? null,
+    transbordo_id: row.transbordo_id ?? null,
     registration_id: row.id_registro ?? null,
     placa: row.placa ?? null,
     barril: row.barril ?? null,

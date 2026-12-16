@@ -25,6 +25,11 @@ import {
   sliceOriginsForWithdrawal,
 } from '@industrializacao/lib/containerOrigins';
 import { getLatestRecipeForProduct } from '@industrializacao/lib/recipeRevisions';
+import {
+  containersOfTransferDestination,
+  IND_OPERATIONAL_LIST_LIMIT,
+  isTransbordoDestination,
+} from '@industrializacao/lib/containerTransferIndex';
 import { usePermissions } from '@industrializacao/lib/rbac/PermissionProvider';
 import { useSubmitGuard } from '@industrializacao/hooks/useSubmitGuard';
 import {
@@ -105,7 +110,7 @@ export default function Transbordo() {
   const { hasPermission } = usePermissions();
   const canEdit = !isReadOnly && hasPermission('transfer.edit');
   const canDelete = !isReadOnly && hasPermission('transfer.delete');
-  const { data: transfersRaw, loading, reload: load } = useRealtimeEntity('Transfer', () => base44.entities.Transfer.list('-created_date', 500));
+  const { data: transfersRaw, loading, reload: load } = useRealtimeEntity('Transfer', () => base44.entities.Transfer.list('-created_date', IND_OPERATIONAL_LIST_LIMIT));
   const transfers = (transfersRaw || []).filter(
     (t) =>
       String(t?.validacao || '').toUpperCase() !== 'PENDENTE' &&
@@ -121,7 +126,7 @@ export default function Transbordo() {
       if (typeof unsub === 'function') unsub();
     };
   }, [load]);
-  const { data: allContainers } = useRealtimeEntity('Container', () => base44.entities.Container.list('-created_date', 500));
+  const { data: allContainers } = useRealtimeEntity('Container', () => base44.entities.Container.list('-created_date', IND_OPERATIONAL_LIST_LIMIT));
   const { data: recipes } = useRecipes('-created_date', 500);
   const [search, setSearch] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -362,15 +367,12 @@ export default function Transbordo() {
   const reverseTransferEffects = async (transfer, containerSnapshot) => {
     const origins = parseArr(transfer.origins);
     const dests = parseArr(transfer.destinations);
-    const transferNumber = transfer.transfer_number || '';
     const dens = parseFloat(getLatestRecipeForProduct(recipes, transfer.product)?.density) || 0;
     const operatorName = user?.nome || user?.full_name || user?.email || '';
     const originIds = origins.map((o) => o.container_id).filter(Boolean);
     const list = containerSnapshot || allContainers;
 
-    const createdDests = transferNumber
-      ? list.filter((c) => c.op_number === transferNumber)
-      : [];
+    const createdDests = containersOfTransferDestination(list, transfer, transfers);
     const createdDestIds = new Set(createdDests.map((c) => c.id));
 
     for (const o of origins) {
@@ -417,7 +419,7 @@ export default function Transbordo() {
     }
 
     for (const d of dests) {
-      if (d.type !== 'Transbordo') continue;
+      if (!isTransbordoDestination(d)) continue;
       const destVol = parseFloat(d.volume) || 0;
       if (destVol <= 0) continue;
       const wasCreatedHere = createdDests.some(
@@ -523,7 +525,7 @@ export default function Transbordo() {
       await base44.entities.Container.update(o.container_id, updates);
     }
 
-    const allContainersList = await base44.entities.Container.list('-created_date', 500);
+    const allContainersList = await base44.entities.Container.list('-created_date', IND_OPERATIONAL_LIST_LIMIT);
     let maxRegId = 0;
     allContainersList.forEach((c) => {
       if (c.registration_id != null && c.registration_id > maxRegId) maxRegId = c.registration_id;
@@ -553,7 +555,7 @@ export default function Transbordo() {
     const originIds = workingOrigins.map((o) => o.container_id).filter(Boolean);
 
     for (const d of dests) {
-      if (d.type !== 'Transbordo') continue;
+      if (!isTransbordoDestination(d)) continue;
 
       const destVol = parseFloat(d.volume) || 0;
       const scaledSlices = destOriginSlices.length > 0
@@ -719,7 +721,7 @@ export default function Transbordo() {
             : await allocateTransbordoCodigo(transfers);
 
         if (isEditing) {
-          const freshContainers = await base44.entities.Container.list('-created_date', 500);
+          const freshContainers = await base44.entities.Container.list('-created_date', IND_OPERATIONAL_LIST_LIMIT);
           await reverseTransferEffects(editingTransfer, freshContainers);
           await applyTransferEffects(workingOrigins, dests, transferNumber, form);
           const transferUpdates = {
@@ -779,7 +781,7 @@ export default function Transbordo() {
     if (!deleteTarget || deleting) return;
     setDeleting(true);
     try {
-      const freshContainers = await base44.entities.Container.list('-created_date', 500);
+      const freshContainers = await base44.entities.Container.list('-created_date', IND_OPERATIONAL_LIST_LIMIT);
       await reverseTransferEffects(deleteTarget, freshContainers);
       await base44.entities.Transfer.delete(deleteTarget.id);
       toast({ title: t('containers.transferPage.messages.deleted') });

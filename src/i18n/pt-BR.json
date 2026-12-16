@@ -5124,7 +5124,7 @@
     "vasilhames": {
       "title": "📦 Vasilhames / Envase",
       "subtitle": "{{count}} embalagem(ns)",
-      "searchPlaceholder": "Buscar produto, nº placa, nº barril, cliente...",
+      "searchPlaceholder": "Buscar produto, OP, transbordo, nº placa, nº barril, cliente...",
       "allClients": "Todos os clientes",
       "generating": "Gerando...",
       "sendData": "Enviar Dados ({{count}})",

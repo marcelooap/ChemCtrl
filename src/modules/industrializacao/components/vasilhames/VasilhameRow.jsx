@@ -84,9 +84,9 @@ function VasilhameRowImpl({
         />
       </td>
       <td className="px-4 py-2.5 font-semibold text-sm" style={{ color: '#2575D1' }}>
-        {(c.op_number || rowMeta?.primaryOpNumber) ? (
+        {(rowMeta?.displayOpNumber || c.op_number || rowMeta?.primaryOpNumber) ? (
           <span className="inline-flex items-center gap-1">
-            {c.op_number || rowMeta?.primaryOpNumber}
+            {rowMeta?.displayOpNumber || c.op_number || rowMeta?.primaryOpNumber}
             {(rowMeta?.extraOriginCount ?? 0) > 0 && (
               <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-50 text-blue-700">
                 +{rowMeta.extraOriginCount}

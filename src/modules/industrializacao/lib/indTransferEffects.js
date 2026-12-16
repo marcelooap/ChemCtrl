@@ -14,6 +14,10 @@ import {
 import { splitIndFormPayload } from "@shared/services/transbordosMappers";
 import { normTankName, zeroOutTankaStock } from "@industrializacao/lib/tankUtils";
 import { syncSaidaVolumeDoContainer } from "@transbordo/lib/saidaIndContainer";
+import {
+  IND_OPERATIONAL_LIST_LIMIT,
+  isTransbordoDestination,
+} from "@industrializacao/lib/containerTransferIndex";
 
 export const emptyDest = (type = "Transbordo") => ({
   type,
@@ -204,7 +208,7 @@ export async function applyTransferEffects({
 
   const allContainersList = await base44.entities.Container.list(
     "-created_date",
-    500
+    IND_OPERATIONAL_LIST_LIMIT
   );
 
   // Tanka sem volume no pátio → zera estoque MP residual (não volta glacial etc.).
@@ -265,7 +269,7 @@ export async function applyTransferEffects({
   const originIds = workingOrigins.map((o) => o.container_id).filter(Boolean);
 
   for (const d of dests) {
-    if (d.type !== "Transbordo") continue;
+    if (!isTransbordoDestination(d)) continue;
 
     const destVol = parseFloat(d.volume) || 0;
     const scaledSlices =

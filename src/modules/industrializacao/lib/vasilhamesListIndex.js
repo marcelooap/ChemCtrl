@@ -5,7 +5,10 @@ import {
   productionOfContainer,
   containerDisplayVolume,
 } from '@industrializacao/lib/fractionalSupply';
-import { createTransferRelationLookup } from '@industrializacao/lib/containerTransferIndex';
+import {
+  createTransferRelationLookup,
+  resolveContainerDisplayOp,
+} from '@industrializacao/lib/containerTransferIndex';
 
 export function buildProductionMaps(productions = []) {
   const byId = new Map();
@@ -41,19 +44,23 @@ export function buildContainerRowIndex({
     const originOpNumbers = origins
       .map((o) => String(o?.op_number || o?.numero_op || '').trim())
       .filter(Boolean);
+    const transferRel = transferLookup(c);
+    const displayOpNumber = resolveContainerDisplayOp(c, transferRel);
     const primaryOpNumber =
-      String(c.op_number || '').trim() || originOpNumbers[0] || '';
+      displayOpNumber || originOpNumbers[0] || '';
     const hasOpOrigin = Boolean(
       primaryOpNumber ||
         c.production_id ||
+        transferRel ||
         origins.some((o) => Boolean(o?.production_id)),
     );
     meta.set(c.id, {
       production: prod,
-      transferRel: transferLookup(c),
+      transferRel,
       origins,
       originOpNumbers,
       primaryOpNumber,
+      displayOpNumber,
       hasOpOrigin,
       extraOriginCount: Math.max(0, origins.length - 1),
       displayVolume: containerDisplayVolume(c, productions),

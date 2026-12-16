@@ -5196,7 +5196,7 @@
     "vasilhames": {
       "title": "📦 Containers / Packaging",
       "subtitle": "{{count}} packaging unit(s)",
-      "searchPlaceholder": "Search product, plate no., barrel no., client...",
+      "searchPlaceholder": "Search product, OP, transfer, plate no., barrel no., client...",
       "allClients": "All clients",
       "generating": "Generating...",
       "sendData": "Send Data ({{count}})",
