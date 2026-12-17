@@ -403,8 +403,71 @@ export async function saveCarregamentoChecklistProgress({
     patch.checklist_validado_em = null;
   }
 
-  await Promise.all(ids.map((id) => entities.agendamentosCarregamento.update(id, patch)));
+  await patchAgendamentosChecklist(ids, patch);
   return { validated, patch };
+}
+
+const CHECKLIST_NETWORK_RE = /failed to fetch|networkerror|load failed|network request failed|fetch failed/i;
+
+function isChecklistNetworkError(error) {
+  return CHECKLIST_NETWORK_RE.test(String(error?.message || error || ''));
+}
+
+function waitMs(ms) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/**
+ * Grava o checklist em um único PATCH e pede só `id` na resposta.
+ * `select *` devolvia o JSONB inteiro de novo; no tablet essa volta,
+ * somada ao corpo do checklist, derrubava o fetch (`TypeError: Failed to fetch`).
+ * PATCH aqui é idempotente: repetir a mesma gravação após queda de rede é seguro.
+ */
+async function patchAgendamentosChecklist(ids, patch) {
+  const unique = uniqueIds(ids);
+  if (unique.length === 0) {
+    throw new Error('Agendamento inválido.');
+  }
+
+  let lastError = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const { data, error } = await chemflowSupabase
+      .from('t_agendamentos_carregamento')
+      .update(patch)
+      .in('id', unique)
+      .select('id');
+
+    if (!error) {
+      const updatedIds = new Set(
+        (Array.isArray(data) ? data : []).map((row) => String(row?.id || ''))
+      );
+      const missing = unique.filter((id) => !updatedIds.has(id));
+      if (missing.length > 0) {
+        throw new Error(
+          '[ChemFlow:t_agendamentos_carregamento.update] Registro não encontrado ou sem permissão para atualizar. Atualize a página ou faça login novamente.'
+        );
+      }
+      return;
+    }
+
+    lastError = error;
+    if (!isChecklistNetworkError(error) || attempt === 2) break;
+    await waitMs(450 * (attempt + 1));
+  }
+
+  if (isChecklistNetworkError(lastError)) {
+    throw new Error(
+      'Não foi possível salvar o checklist por falha de conexão. Verifique a rede do tablet e toque em Salvar progresso novamente.'
+    );
+  }
+
+  const detail = [lastError?.details, lastError?.hint].filter(Boolean).join(' — ');
+  const message = lastError?.message || 'Erro desconhecido';
+  throw new Error(
+    `[ChemFlow:t_agendamentos_carregamento.update] ${message}${detail ? ` (${detail})` : ''}`
+  );
 }
 
 export function normalizeBookings(bookings) {

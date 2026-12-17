@@ -34,6 +34,7 @@ import { appendPackageExit, listIndContainerExitHistory } from '@industrializaca
 import PackageExitHistory from '@industrializacao/components/vasilhames/PackageExitHistory';
 import { createTransferRelationLookup, IND_OPERATIONAL_LIST_LIMIT, } from '@industrializacao/lib/containerTransferIndex';
 import { reconcileMissingIndTransferDestinations } from '@industrializacao/lib/indTransferDestinationReconcile';
+import { healStaleFractionalMpVolumes } from '@industrializacao/lib/syncProductionMpVolumes';
 import { loadChemflowSaidasCached } from '@industrializacao/lib/chemflowSaidasCache';
 import { buildContainerRowIndex, buildFractionalTransferContainerIds, buildProductionMaps, containerMatchesFractionalKeyword, } from '@industrializacao/lib/vasilhamesListIndex';
 const parseArr = (v) => Array.isArray(v) ? v : (typeof v === 'string' ? (() => { try {
@@ -53,9 +54,9 @@ export default function Vasilhames() {
     // `refresh` (sem ligar `loading`): após salvar/expedir/excluir a tabela segue visível.
     const { data: containers, loading, refresh: load } = useRealtimeEntity('Container', () => base44.entities.Container.list('-created_date', IND_OPERATIONAL_LIST_LIMIT));
     const { data: recipes } = useRecipes('-updated_date', 500);
-    const { data: productions } = useRealtimeEntity('Production', () => base44.entities.Production.list('-created_date', IND_OPERATIONAL_LIST_LIMIT, { select: LIST_PROJECTIONS.Production }));
+    const { data: productions, refresh: refreshProductions } = useRealtimeEntity('Production', () => base44.entities.Production.list('-created_date', IND_OPERATIONAL_LIST_LIMIT, { select: LIST_PROJECTIONS.Production }));
     const { data: transfers, loading: transfersLoading } = useRealtimeEntity('Transfer', () => base44.entities.Transfer.list('-created_date', IND_OPERATIONAL_LIST_LIMIT));
-    const { data: containerOrigins } = useRealtimeEntity('ContainerOrigin', () => base44.entities.ContainerOrigin.list('-created_date', IND_OPERATIONAL_LIST_LIMIT));
+    const { data: containerOrigins, refresh: refreshOrigins } = useRealtimeEntity('ContainerOrigin', () => base44.entities.ContainerOrigin.list('-created_date', IND_OPERATIONAL_LIST_LIMIT));
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('all');
     const [clientFilter, setClientFilter] = useState('all');
@@ -567,6 +568,33 @@ export default function Vasilhames() {
             cancelled = true;
         };
     }, [loading, containers?.length, load]);
+    useEffect(() => {
+        if (loading || !productions?.length || !recipes?.length || !containers?.length) {
+            return undefined;
+        }
+        let cancelled = false;
+        healStaleFractionalMpVolumes({
+            entities: base44.entities,
+            productions,
+            recipes,
+            containers,
+            origins: containerOrigins,
+            transfers,
+        })
+            .then((count) => {
+            if (cancelled || !count)
+                return;
+            load();
+            refreshProductions?.();
+            refreshOrigins?.();
+        })
+            .catch((err) => {
+            console.error('[Vasilhames] Falha ao realinhar volume após edição de MP:', err);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [loading, productions, recipes, containers, containerOrigins, transfers, load, refreshProductions, refreshOrigins]);
     useEffect(() => {
         if (!highlightId || !highlightRef.current)
             return;

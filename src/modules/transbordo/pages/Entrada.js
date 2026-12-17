@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo } from "react";
 import { entities } from '@transbordo/services/entities';
 import { listProdutos } from '@transbordo/lib/cadastroProdutosCentral';
 import { listTankas } from '@transbordo/lib/cadastroTankaCentral';
-import { loadTransbordoWorkspaceLists } from '@transbordo/services/transbordoWorkspace';
+import { loadTransbordoWorkspaceLists, invalidateTransbordoWorkspaceCache, } from '@transbordo/services/transbordoWorkspace';
 import { Plus, Search, Eye, Pencil, Printer, Trash2 } from "lucide-react";
 import { Button } from "@shared/components/ui/button";
 import { RowActionButton } from "@shared/components/ui/RowActionButton";
@@ -20,6 +20,7 @@ import { getEntradaLotes } from "@transbordo/lib/entradaEtiqueta";
 import { asLoteList } from "@transbordo/lib/lotesList";
 import ComunicacaoRecebimentoDialog from "@transbordo/components/entrada/ComunicacaoRecebimentoDialog";
 import { buildEntradaCodigoById } from "@transbordo/lib/entradaCodigo";
+import { reconcileEntradasComVasilhames, reconcileOrigemVasilhameTransbordo, } from "@transbordo/lib/vasilhameOrigemTransbordo";
 import { loteQuantidadeEstoque, loteUnidadeEstoque } from "@transbordo/lib/conversao";
 import { formatQuantidade } from "@transbordo/lib/format";
 import { applyDeclaredVolumeDecimals, persistDeclaredVolumeDecimals, } from "@transbordo/lib/declaredVolume";
@@ -150,25 +151,54 @@ export default function Entrada() {
                 const transbs = workspace.transbordos || [];
                 const ests = workspace.estoque || [];
                 const vascs = workspace.vasilhames || [];
+                let entradasLista = ents || [];
+                try {
+                    const recovered = await reconcileEntradasComVasilhames({
+                        entradas: entradasLista,
+                        vasilhames: vascs,
+                        entities,
+                    });
+                    entradasLista = recovered.entradas || entradasLista;
+                }
+                catch (err) {
+                    console.error("[Entrada] Falha ao recuperar entradas do pátio:", err);
+                }
+                let vasilhamesLista = vascs;
+                try {
+                    const origemHeal = await reconcileOrigemVasilhameTransbordo({
+                        vasilhames: vasilhamesLista,
+                        transbordos: transbs,
+                        entradas: entradasLista,
+                        estoque: ests,
+                        entities,
+                    });
+                    if (origemHeal.changed) {
+                        vasilhamesLista = origemHeal.vasilhames;
+                        invalidateTransbordoWorkspaceCache();
+                    }
+                }
+                catch (err) {
+                    console.error("[Entrada] Falha ao corrigir tanque de origem:", err);
+                }
                 const volumes = applyDeclaredVolumeDecimals({
                     estoque: ests,
-                    entradas: ents,
+                    entradas: entradasLista,
                     transbordos: transbs,
-                    vasilhames: vascs,
+                    vasilhames: vasilhamesLista,
                 });
                 void persistDeclaredVolumeDecimals(volumes);
                 const baseExtras = [
                     ...(prods || []).map((p) => p.cliente_nome),
-                    ...(ents || []).map((e) => e.cliente_nome),
-                    ...(vascs || []).map((v) => v.cliente_nome),
+                    ...(entradasLista || []).map((e) => e.cliente_nome),
+                    ...(vasilhamesLista || []).map((v) => v.cliente_nome),
                     ...(isotanques || []).map((iso) => iso.cliente_nome),
                 ];
-                setEntradas(ents);
+                setEntradas(entradasLista);
                 setProdutos(prods);
                 setClientes(buildSaidaClienteOptions(cliens, baseExtras));
                 setTransbordos(volumes.transbordos);
                 setEstoque(volumes.estoque);
-                setVasilhames(vascs);
+                setVasilhames(vasilhamesLista);
                 if (!silent)
                     setLoading(false);
                 // Complementa clientes da Industrialização e cadastra clientes faltantes em segundo plano
@@ -253,6 +283,8 @@ export default function Entrada() {
             const estoqueItens = estoqueByEntradaId[e.id] || [];
             const matchSearch = !q ||
                 matchesText(idMap[e.id], q) ||
+                matchesText(e.id_entrada, q) ||
+                matchesText(e.entrada_codigo, q) ||
                 matchesText(e.produto_codigo, q) ||
                 matchesText(e.produto_nome, q) ||
                 matchesText(e.cliente_nome, q) ||
@@ -262,6 +294,8 @@ export default function Entrada() {
                 lotes.some((l) => matchesText(l.produto_codigo, q) ||
                     matchesText(l.produto_nome, q) ||
                     matchesText(l.lote, q) ||
+                    matchesText(l.placa, q) ||
+                    matchesText(l.barril, q) ||
                     matchesText(l.nota_fiscal, q) ||
                     matchesText(l.nota_fiscal_troca, q)) ||
                 estoqueItens.some((item) => matchesText(item.nota_fiscal, q) ||
@@ -574,7 +608,7 @@ export default function Entrada() {
                 : e));
         }
     };
-    return (_jsxs("div", { className: "flex h-full min-h-0 flex-col overflow-hidden gap-4", children: [_jsxs("div", { className: "shrink-0 space-y-4", children: [_jsxs("div", { className: "flex items-center justify-between", children: [_jsxs("div", { children: [_jsx("h1", { className: "text-2xl font-bold text-foreground", children: "Entradas" }), _jsxs("p", { className: "text-sm text-muted-foreground mt-0.5", children: [entradas.length, " registro(s) de recebimento"] })] }), _jsx(Can, { permission: "tb_entrada.create", children: _jsxs(Button, { onClick: handleNew, className: "bg-primary hover:bg-primary/90 gap-2", children: [_jsx(Plus, { className: "w-4 h-4" }), "Nova Entrada"] }) })] }), _jsxs("div", { className: "flex items-center gap-4 flex-wrap", children: [_jsxs("div", { className: "relative flex-1 min-w-[260px] max-w-md", children: [_jsx(Search, { className: "absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" }), _jsx(Input, { value: search, onChange: (e) => setSearch(e.target.value), placeholder: "Buscar por produto, cliente, lote ou NF...", className: "pl-10 bg-card" })] }), _jsx("div", { className: "w-56", children: _jsx(SearchableSelect, { value: clienteFilter, onChange: (label) => setClienteFilter(label), options: clienteFilterOptions, getOptionLabel: (c) => c.nome, getOptionValue: (c) => c.id, placeholder: "Cliente", ariaLabel: "Filtrar por cliente", inputClassName: "h-9 bg-card text-base font-normal text-foreground shadow-sm placeholder:text-muted-foreground md:text-sm" }) }), _jsx("div", { className: "w-52", children: _jsx(SearchableSelect, { value: origemFilter, onChange: (label) => setOrigemFilter(label), options: ORIGEM_OPTIONS, getOptionLabel: (o) => o.label, getOptionValue: (o) => o.value, placeholder: "Origem", inputClassName: "h-9 bg-card text-base font-normal text-foreground shadow-sm placeholder:text-muted-foreground md:text-sm" }) })] })] }), _jsxs("div", { className: "bg-card rounded-xl border border-border shadow-sm flex flex-col flex-1 min-h-0 overflow-hidden", children: [_jsx("div", { className: "overflow-auto flex-1 min-h-0", children: _jsxs("table", { className: "w-full text-sm", children: [_jsx("thead", { children: _jsxs("tr", { className: "text-left text-xs text-muted-foreground border-b border-border bg-muted/40 uppercase sticky top-0 z-10", children: [_jsx("th", { className: "px-5 py-3 font-medium", children: "ID" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Data" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Origem" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "C\u00F3d" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Produto" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Cliente" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Lote(s)" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Qtd. Total" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Unidade" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Envio E-mail" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "A\u00E7\u00F5es" })] }) }), _jsx("tbody", { children: loading ? (_jsx("tr", { children: _jsx("td", { colSpan: 11, className: "px-5 py-8 text-center text-muted-foreground", children: "Carregando recebimentos..." }) })) : filtered.length === 0 ? (_jsx("tr", { children: _jsx("td", { colSpan: 11, className: "px-5 py-8 text-center text-muted-foreground", children: "Nenhum recebimento encontrado." }) })) : (pagedFiltered.map((e, i) => {
+    return (_jsxs("div", { className: "flex h-full min-h-0 flex-col overflow-hidden gap-4", children: [_jsxs("div", { className: "shrink-0 space-y-4", children: [_jsxs("div", { className: "flex items-center justify-between", children: [_jsxs("div", { children: [_jsx("h1", { className: "text-2xl font-bold text-foreground", children: "Entradas" }), _jsxs("p", { className: "text-sm text-muted-foreground mt-0.5", children: [entradas.length, " registro(s) de recebimento"] })] }), _jsx(Can, { permission: "tb_entrada.create", children: _jsxs(Button, { onClick: handleNew, className: "bg-primary hover:bg-primary/90 gap-2", children: [_jsx(Plus, { className: "w-4 h-4" }), "Nova Entrada"] }) })] }), _jsxs("div", { className: "flex items-center gap-4 flex-wrap", children: [_jsxs("div", { className: "relative flex-1 min-w-[260px] max-w-md", children: [_jsx(Search, { className: "absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" }), _jsx(Input, { value: search, onChange: (e) => setSearch(e.target.value), placeholder: "Buscar por ID, produto, cliente, lote, NF ou tanque...", className: "pl-10 bg-card" })] }), _jsx("div", { className: "w-56", children: _jsx(SearchableSelect, { value: clienteFilter, onChange: (label) => setClienteFilter(label), options: clienteFilterOptions, getOptionLabel: (c) => c.nome, getOptionValue: (c) => c.id, placeholder: "Cliente", ariaLabel: "Filtrar por cliente", inputClassName: "h-9 bg-card text-base font-normal text-foreground shadow-sm placeholder:text-muted-foreground md:text-sm" }) }), _jsx("div", { className: "w-52", children: _jsx(SearchableSelect, { value: origemFilter, onChange: (label) => setOrigemFilter(label), options: ORIGEM_OPTIONS, getOptionLabel: (o) => o.label, getOptionValue: (o) => o.value, placeholder: "Origem", inputClassName: "h-9 bg-card text-base font-normal text-foreground shadow-sm placeholder:text-muted-foreground md:text-sm" }) })] })] }), _jsxs("div", { className: "bg-card rounded-xl border border-border shadow-sm flex flex-col flex-1 min-h-0 overflow-hidden", children: [_jsx("div", { className: "overflow-auto flex-1 min-h-0", children: _jsxs("table", { className: "w-full text-sm", children: [_jsx("thead", { children: _jsxs("tr", { className: "text-left text-xs text-muted-foreground border-b border-border bg-muted/40 uppercase sticky top-0 z-10", children: [_jsx("th", { className: "px-5 py-3 font-medium", children: "ID" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Data" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Origem" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "C\u00F3d" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Produto" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Cliente" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Lote(s)" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Qtd. Total" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Unidade" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Envio E-mail" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "A\u00E7\u00F5es" })] }) }), _jsx("tbody", { children: loading ? (_jsx("tr", { children: _jsx("td", { colSpan: 11, className: "px-5 py-8 text-center text-muted-foreground", children: "Carregando recebimentos..." }) })) : filtered.length === 0 ? (_jsx("tr", { children: _jsx("td", { colSpan: 11, className: "px-5 py-8 text-center text-muted-foreground", children: "Nenhum recebimento encontrado." }) })) : (pagedFiltered.map((e, i) => {
                                         const lotes = getEntradaLotes(e);
                                         const sistema = getSistemaOrigem(e);
                                         const isMateriaPrima = origemOperacional(e) === "MATERIA_PRIMA";

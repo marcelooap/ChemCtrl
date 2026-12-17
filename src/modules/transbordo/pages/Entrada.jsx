@@ -2,7 +2,10 @@ import { useState, useEffect, useMemo } from "react";
 import { entities } from '@transbordo/services/entities';
 import { listProdutos } from '@transbordo/lib/cadastroProdutosCentral';
 import { listTankas } from '@transbordo/lib/cadastroTankaCentral';
-import { loadTransbordoWorkspaceLists } from '@transbordo/services/transbordoWorkspace';
+import {
+  loadTransbordoWorkspaceLists,
+  invalidateTransbordoWorkspaceCache,
+} from '@transbordo/services/transbordoWorkspace';
 import { Plus, Search, Eye, Pencil, Printer, Trash2 } from "lucide-react";
 import { Button } from "@shared/components/ui/button";
 import { RowActionButton } from "@shared/components/ui/RowActionButton";
@@ -28,6 +31,10 @@ import { getEntradaLotes } from "@transbordo/lib/entradaEtiqueta";
 import { asLoteList } from "@transbordo/lib/lotesList";
 import ComunicacaoRecebimentoDialog from "@transbordo/components/entrada/ComunicacaoRecebimentoDialog";
 import { buildEntradaCodigoById } from "@transbordo/lib/entradaCodigo";
+import {
+  reconcileEntradasComVasilhames,
+  reconcileOrigemVasilhameTransbordo,
+} from "@transbordo/lib/vasilhameOrigemTransbordo";
 import { loteQuantidadeEstoque, loteUnidadeEstoque } from "@transbordo/lib/conversao";
 import { formatQuantidade } from "@transbordo/lib/format";
 import {
@@ -190,28 +197,56 @@ export default function Entrada() {
         const transbs = workspace.transbordos || [];
         const ests = workspace.estoque || [];
         const vascs = workspace.vasilhames || [];
+        let entradasLista = ents || [];
+        try {
+          const recovered = await reconcileEntradasComVasilhames({
+            entradas: entradasLista,
+            vasilhames: vascs,
+            entities,
+          });
+          entradasLista = recovered.entradas || entradasLista;
+        } catch (err) {
+          console.error("[Entrada] Falha ao recuperar entradas do pátio:", err);
+        }
+
+        let vasilhamesLista = vascs;
+        try {
+          const origemHeal = await reconcileOrigemVasilhameTransbordo({
+            vasilhames: vasilhamesLista,
+            transbordos: transbs,
+            entradas: entradasLista,
+            estoque: ests,
+            entities,
+          });
+          if (origemHeal.changed) {
+            vasilhamesLista = origemHeal.vasilhames;
+            invalidateTransbordoWorkspaceCache();
+          }
+        } catch (err) {
+          console.error("[Entrada] Falha ao corrigir tanque de origem:", err);
+        }
 
         const volumes = applyDeclaredVolumeDecimals({
           estoque: ests,
-          entradas: ents,
+          entradas: entradasLista,
           transbordos: transbs,
-          vasilhames: vascs,
+          vasilhames: vasilhamesLista,
         });
         void persistDeclaredVolumeDecimals(volumes);
 
         const baseExtras = [
           ...(prods || []).map((p) => p.cliente_nome),
-          ...(ents || []).map((e) => e.cliente_nome),
-          ...(vascs || []).map((v) => v.cliente_nome),
+          ...(entradasLista || []).map((e) => e.cliente_nome),
+          ...(vasilhamesLista || []).map((v) => v.cliente_nome),
           ...(isotanques || []).map((iso) => iso.cliente_nome),
         ];
 
-        setEntradas(ents);
+        setEntradas(entradasLista);
         setProdutos(prods);
         setClientes(buildSaidaClienteOptions(cliens, baseExtras));
         setTransbordos(volumes.transbordos);
         setEstoque(volumes.estoque);
-        setVasilhames(vascs);
+        setVasilhames(vasilhamesLista);
         if (!silent) setLoading(false);
 
         // Complementa clientes da Industrialização e cadastra clientes faltantes em segundo plano
@@ -317,6 +352,8 @@ export default function Entrada() {
       const matchSearch =
         !q ||
         matchesText(idMap[e.id], q) ||
+        matchesText(e.id_entrada, q) ||
+        matchesText(e.entrada_codigo, q) ||
         matchesText(e.produto_codigo, q) ||
         matchesText(e.produto_nome, q) ||
         matchesText(e.cliente_nome, q) ||
@@ -328,6 +365,8 @@ export default function Entrada() {
             matchesText(l.produto_codigo, q) ||
             matchesText(l.produto_nome, q) ||
             matchesText(l.lote, q) ||
+            matchesText(l.placa, q) ||
+            matchesText(l.barril, q) ||
             matchesText(l.nota_fiscal, q) ||
             matchesText(l.nota_fiscal_troca, q)
         ) ||
@@ -741,7 +780,7 @@ export default function Entrada() {
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por produto, cliente, lote ou NF..."
+              placeholder="Buscar por ID, produto, cliente, lote, NF ou tanque..."
               className="pl-10 bg-card"
             />
           </div>

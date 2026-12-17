@@ -32,6 +32,10 @@ import {
   resolveVasilhameNumeroOp,
 } from '@transbordo/lib/vasilhameComposicao';
 import { syncTankaVasilhamesAfterOrigem } from '@transbordo/lib/tankaVolume';
+import {
+  litrosRecebidosDoVasilhame,
+  volumeGravadoComoMassa,
+} from '@transbordo/lib/vasilhameOrigemTransbordo';
 import { relinkSaidasVasilhameIds } from '@transbordo/lib/vasilhameSaidaLink';
 import { relinkReservasVasilhamesTransbordo } from '@painel/lib/vasilhameReservas';
 import { allocateTransbordoCodigo } from '@transbordo/lib/allocateBusinessCodes';
@@ -214,16 +218,50 @@ async function syncOrigemVasilhameSaldos({
 }) {
   if (!entitiesApi?.vasilhames) return;
   const list = vasilhamesList || [];
+  let entradasOrigem = [];
+  let estoqueOrigem = [];
+  if ((origens || []).some((o) => String(o?.tipo_origem || "").trim().toLowerCase() === "vasilhame")) {
+    try {
+      entradasOrigem = (await entitiesApi.entradas?.list?.()) || [];
+    } catch {
+      entradasOrigem = [];
+    }
+    try {
+      estoqueOrigem = (await entitiesApi.estoque?.list?.()) || [];
+    } catch {
+      estoqueOrigem = [];
+    }
+  }
 
   for (const o of origens) {
-    if (o.tipo_origem !== "vasilhame" || !o.entrada_id) continue;
-    const v = list.find((row) => row.id === o.entrada_id);
+    if (String(o.tipo_origem || "").trim().toLowerCase() !== "vasilhame") continue;
+    const v =
+      (o.entrada_id && list.find((row) => String(row.id) === String(o.entrada_id))) ||
+      list.find(
+        (row) =>
+          (row.status || "No Pátio") === "No Pátio" &&
+          !row.data_saida &&
+          sameTanqueIdentity(row.placa, row.barril, o.placa, o.barril)
+      );
     if (!v) continue;
 
     const volOut = roundVolume(o.volume_retirado || 0);
     if (volOut <= 0) continue;
 
-    const newVol = Math.max(0, roundVolume((v.volume || 0) - volOut));
+    const densAtual = dens || parseDensidade(v.densidade);
+    const litrosReais = litrosRecebidosDoVasilhame(v, {
+      entradas: entradasOrigem,
+      estoque: estoqueOrigem,
+    });
+    const volumeBase = volumeGravadoComoMassa(
+      v.volume,
+      v.peso_liquido,
+      densAtual,
+      litrosReais
+    )
+      ? litrosReais
+      : roundVolume(v.volume || 0) || litrosReais;
+    const newVol = Math.max(0, roundVolume(volumeBase - volOut));
     let composicao = seedComposicaoFromVasilhame(v).map((c) => ({ ...c }));
 
     const lotesRet = (o.lotes_retirados || []).filter(
@@ -294,6 +332,16 @@ async function syncOrigemVasilhameSaldos({
       lote: getDominantLote(composicao) || v.lote || "",
     };
     if (newVol <= 0) {
+      // Saída integral: o cadastro guarda o conteúdo que saiu (L e kg)
+      // e o status passa a Expedido na data do transbordo.
+      const litrosAuditoria = volumeBase > 0 ? volumeBase : litrosReais;
+      const massaAuditoria =
+        densAtual > 0
+          ? roundMass(litrosAuditoria * densAtual)
+          : roundMass(v.peso_liquido || 0);
+      patch.volume = litrosAuditoria;
+      patch.peso_liquido = massaAuditoria;
+      patch.peso_bruto = roundMass((v.tara || 0) + massaAuditoria);
       patch.status = "Expedido";
       patch.data_saida = dataSaida || null;
     }

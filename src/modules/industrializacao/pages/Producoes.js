@@ -23,6 +23,7 @@ import QrCodeDialog from '@industrializacao/components/productions/QrCodeDialog'
 import ProductionViewDialog from '@industrializacao/components/production/ProductionViewDialog';
 import FractionalBadge from '@industrializacao/components/production/FractionalBadge';
 import { isComplementPending } from '@industrializacao/lib/fractionalSupply';
+import { healStaleFractionalMpVolumes, resolveProductionRecipe, syncFractionalVolumesAfterMpChange, } from '@industrializacao/lib/syncProductionMpVolumes';
 import { parseArr, containersOfProductionLot, formatContainerPackagingForProduction, formatProductionListPackagingLabel, resolveProductionEnvaseContainers, } from '@industrializacao/lib/productionViewUtils';
 import { packagingRowsForProduction } from '@industrializacao/lib/containerOrigins';
 import { fmtDate, fmtNumber, fmtCurrency } from '@/i18n/formatters';
@@ -62,7 +63,7 @@ export default function Producoes() {
             select: LIST_PROJECTIONS.Production,
         }).finally(() => perfMark('screen:producoes:fetch-end'));
     });
-    const { data: containers } = useRealtimeEntity('Container', () => base44.entities.Container.list('-created_date', 500, {
+    const { data: containers, refresh: refreshContainers } = useRealtimeEntity('Container', () => base44.entities.Container.list('-created_date', 500, {
         select: LIST_PROJECTIONS.Container,
     }));
     const { data: stocks } = useRealtimeEntity('RawMaterialStock', () => base44.entities.RawMaterialStock.list('-created_date', 1000, {
@@ -70,7 +71,7 @@ export default function Producoes() {
     }));
     const { data: recipes } = useRecipes('-created_date', 500);
     const { data: transfers } = useRealtimeEntity('Transfer', () => base44.entities.Transfer.list('-created_date', 500));
-    const { data: containerOrigins } = useRealtimeEntity('ContainerOrigin', () => base44.entities.ContainerOrigin.list('-created_date', 1000));
+    const { data: containerOrigins, refresh: refreshOrigins } = useRealtimeEntity('ContainerOrigin', () => base44.entities.ContainerOrigin.list('-created_date', 1000));
     const [search, setSearch] = useState(() => searchParams.get('product') || '');
     const debouncedSearch = useDebouncedValue(search, 300);
     const [page, setPage] = useState(1);
@@ -97,6 +98,8 @@ export default function Producoes() {
     const [qrToken, setQrToken] = useState(null);
     const [qrLabel, setQrLabel] = useState('');
     const openViewRequestRef = useRef(0);
+    const viewingRef = useRef(null);
+    viewingRef.current = viewing;
     // Corrige legado: OP Cancelado por CQ Reprovado → Finalizado (ex.: OP146).
     // A chave vive no módulo: reabrir a tela na mesma sessão não repete o reparo
     // enquanto o conjunto de OPs canceladas for o mesmo.
@@ -117,9 +120,50 @@ export default function Producoes() {
                 load?.();
         })
             .catch(() => {
-            lastCqCancelHealKey = '';
-        });
+                lastCqCancelHealKey = '';
+            });
     }, [productions, load]);
+    useEffect(() => {
+        if (!productions?.length || !recipes?.length)
+            return undefined;
+        let cancelled = false;
+        healStaleFractionalMpVolumes({
+            entities: base44.entities,
+            productions,
+            recipes,
+            containers,
+            origins: containerOrigins,
+            transfers,
+        })
+            .then(async (count) => {
+            if (cancelled || !count)
+                return;
+            await Promise.all([
+                load?.(),
+                refreshContainers?.(),
+                refreshOrigins?.(),
+            ]);
+            const current = viewingRef.current;
+            if (!current?.id)
+                return;
+            try {
+                const full = await base44.entities.Production.get(current.id);
+                if (cancelled || !full)
+                    return;
+                setViewing(full);
+                applyPackagingState(full, containers, containerOrigins);
+            }
+            catch (_err) {
+                /* a lista recarregada já reflete o apontado corrigido */
+            }
+        })
+            .catch((err) => {
+            console.error('[Producoes] Falha ao realinhar volume após edição de MP:', err);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [productions, recipes, containers, containerOrigins, transfers, load, refreshContainers, refreshOrigins]);
     const { toast } = useToast();
     const navigate = useNavigate();
     const clearDateFilter = () => {
@@ -328,8 +372,26 @@ export default function Producoes() {
             await base44.entities.Production.update(viewing.id, {
                 raw_materials_used: normalized,
             });
-            setViewing((prev) => (prev ? { ...prev, raw_materials_used: normalized } : prev));
-            setProductions((prev) => prev.map((p) => (p.id === viewing.id ? { ...p, raw_materials_used: normalized } : p)));
+            let nextProduction = { ...viewing, raw_materials_used: normalized };
+            let nextContainers = containers;
+            let nextOrigins = containerOrigins;
+            if (viewing.fractional_supply) {
+                const synced = await syncFractionalVolumesAfterMpChange({
+                    entities: base44.entities,
+                    production: nextProduction,
+                    recipe: resolveProductionRecipe(viewing, recipes),
+                    containers,
+                    origins: containerOrigins,
+                    transfers,
+                    forcePackaging: true,
+                });
+                nextProduction = synced.production || nextProduction;
+                nextContainers = synced.containers || nextContainers;
+                nextOrigins = synced.origins || nextOrigins;
+            }
+            setViewing(nextProduction);
+            setProductions((prev) => prev.map((p) => (p.id === viewing.id ? { ...p, ...nextProduction } : p)));
+            applyPackagingState(nextProduction, nextContainers, nextOrigins);
             load();
             toast({ title: t('production.messages.mpUpdated') });
         }

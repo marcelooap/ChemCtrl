@@ -6,6 +6,7 @@ import {
   expandOrigensForFifo,
 } from "@transbordo/lib/fifo";
 import { restoreTankaVasilhamesAfterExclude } from "@transbordo/lib/tankaVolume";
+import { restoreOrigemVasilhamesAfterExclude } from "@transbordo/lib/vasilhameOrigemTransbordo";
 import { deleteEstoqueDoTransbordo } from "@transbordo/lib/transbordoEmbalado";
 import { revertTopUpsDoTransbordo } from "@transbordo/lib/persistTransbordo";
 import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
@@ -127,6 +128,13 @@ export async function excluirTransbordo({
     transbordos,
     entities,
     vasilhamesList: vasilhames,
+  });
+
+  await restoreOrigemVasilhamesAfterExclude({
+    transbordo,
+    transbordos,
+    vasilhames,
+    entities,
   });
 
   await entities.vasilhames.deleteMany({ transbordo_id: transbordo.id });

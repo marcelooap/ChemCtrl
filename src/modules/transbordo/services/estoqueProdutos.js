@@ -349,7 +349,9 @@ async function fetchAll(decorate, { limit, includePending = false } = {}) {
     async (from, size) => {
       let base = chemflowSupabase.from(TABLE).select('*');
       if (!includePending) {
-        base = base.neq('validacao', 'PENDENTE');
+        // `neq` no PostgREST descarta NULL. Linhas antigas sem validação
+        // continuam operacionais e precisam entrar na listagem.
+        base = base.or('validacao.is.null,validacao.neq.PENDENTE');
       }
       const builder = decorate(base)
         .order('id', { ascending: true })
@@ -639,16 +641,23 @@ async function mapEstoque(rows, options = {}) {
   return rows.map((row) => toEstoque(row, tankMap));
 }
 
+function codigoEntradaDaLinha(row) {
+  const code = String(row?.id_entrada || '').trim().toUpperCase();
+  return /^E[1-9]\d*$/.test(code) ? code : '';
+}
+
 function toEntrada(lines, tanks) {
   const ordered = [...lines].sort((a, b) => Number(a.id) - Number(b.id));
   const first = ordered[0];
+  const codigo =
+    ordered.map(codigoEntradaDaLinha).find(Boolean) || first.id_entrada;
   const lotes = ordered.map((row) => loteFromRow(row, row.vasilhame_id ? tanks.get(row.vasilhame_id) : null));
   const sum = (key) => ordered.reduce((acc, row) => acc + (Number(row[key]) || 0), 0);
   const sumQuantidade = ordered.reduce((acc, row) => acc + (Number(receivedQty(row)) || 0), 0);
   const tankEntries = mergeTankEntriesFromRows(ordered);
   return {
-    id: first.legacy_entrada_id,
-    id_entrada: first.id_entrada,
+    id: first.legacy_entrada_id || codigo,
+    id_entrada: codigo,
     cliente_id: first.cliente_id,
     cliente_nome: first.cliente_nome,
     produto_id: first.produto_id,
@@ -691,7 +700,7 @@ function toEntrada(lines, tanks) {
     granel_peso_minimo: first.granel_peso_minimo,
     granel_peso_maximo: first.granel_peso_maximo,
     granel_margem: first.granel_margem,
-    grupo_entrada: first.id_entrada,
+    grupo_entrada: codigo,
     tank_storage: tankEntries.length > 0 || ordered.some((row) => row.tank_storage),
     tanque_mp: tankEntries,
     tank_entries: tankEntries,
@@ -732,11 +741,13 @@ async function groupEntradas(rows, options = {}) {
   }
   const groups = new Map();
   for (const row of cleaned) {
-    if (!row.legacy_entrada_id) continue;
-    if (String(row.grupo_entrada || '').startsWith('TB')) continue;
-    const list = groups.get(row.legacy_entrada_id) || [];
+    const codigo = codigoEntradaDaLinha(row);
+    const groupKey = row.legacy_entrada_id || (codigo ? `codigo:${codigo}` : '');
+    if (!groupKey) continue;
+    if (String(row.id_entrada || row.grupo_entrada || '').startsWith('TB')) continue;
+    const list = groups.get(groupKey) || [];
     list.push(row);
-    groups.set(row.legacy_entrada_id, list);
+    groups.set(groupKey, list);
   }
   const grouped = [];
   for (const lines of groups.values()) {
@@ -1009,7 +1020,8 @@ export function createEntradaEntity() {
         const slice = ids.slice(i, i + 100);
         full.push(...await fetchAll((q) => q.in('legacy_entrada_id', slice)));
       }
-      let grouped = await groupEntradas(full);
+      const semLegacy = rows.filter((row) => !row.legacy_entrada_id);
+      let grouped = await groupEntradas([...full, ...semLegacy]);
       if (query.origem) {
         const origem = origemCanon(query.origem);
         grouped = grouped.filter((row) => row.origem === origem);
@@ -1269,6 +1281,21 @@ export function createEstoqueEntity() {
       }
       for (const key of ['produto_id', 'cliente_id', 'vasilhame_id']) {
         if (Object.prototype.hasOwnProperty.call(patch, key)) patch[key] = nullIfEmpty(patch[key]);
+      }
+      if (
+        Object.prototype.hasOwnProperty.call(payload, 'entrada_codigo') ||
+        Object.prototype.hasOwnProperty.call(payload, 'id_entrada')
+      ) {
+        const code = String(payload.entrada_codigo || payload.id_entrada || '')
+          .trim()
+          .toUpperCase();
+        if (/^E[1-9]\d*$/.test(code)) patch.id_entrada = code;
+      }
+      if (Object.prototype.hasOwnProperty.call(payload, 'legacy_entrada_id')) {
+        const legacyId = String(payload.legacy_entrada_id || '').trim();
+        if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(legacyId)) {
+          patch.legacy_entrada_id = legacyId;
+        }
       }
       // Nunca gravar colunas geradas ou excluídas
       delete patch.expedido;

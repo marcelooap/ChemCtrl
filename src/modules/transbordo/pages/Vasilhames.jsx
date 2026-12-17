@@ -130,6 +130,10 @@ import {
   resolveVasilhameExpedidoDisplay,
 } from "@transbordo/lib/vasilhamePatio";
 import { reconcileVasilhamesFromEntradas } from "@transbordo/lib/syncVasilhamesFromEntrada";
+import {
+  reconcileEntradasComVasilhames,
+  reconcileOrigemVasilhameTransbordo,
+} from "@transbordo/lib/vasilhameOrigemTransbordo";
 import { relinkSaidasVasilhameIds } from "@transbordo/lib/vasilhameSaidaLink";
 import { relinkReservasVasilhamesTransbordo } from "@painel/lib/vasilhameReservas";
 
@@ -849,6 +853,34 @@ export default function Vasilhames() {
           saidasAlinhadas = volHealed.saidas || saidasAlinhadas;
         } catch (err) {
           console.error("[Transbordo] Falha ao alinhar volume das saídas:", err);
+        }
+      }
+
+      if (!isStale()) {
+        try {
+          const recovered = await reconcileEntradasComVasilhames({
+            entradas: ents,
+            vasilhames: patioAligned,
+            entities,
+          });
+          const origemHeal = await reconcileOrigemVasilhameTransbordo({
+            vasilhames: patioAligned,
+            transbordos: alignedTransbordos,
+            entradas: recovered.entradas || ents,
+            estoque: volumes.estoque,
+            entities,
+          });
+          if (origemHeal.changed) {
+            wroteSomething = true;
+            patioAligned = origemHeal.vasilhames.map((row) =>
+              normalizeVasilhameLote(row)
+            );
+          }
+        } catch (err) {
+          console.error(
+            "[Transbordo] Falha ao corrigir tanque de origem do transbordo:",
+            err
+          );
         }
       }
 
