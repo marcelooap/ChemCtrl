@@ -1,7 +1,7 @@
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertCircle, Plus, X } from "lucide-react";
+import { AlertCircle, Lock, Plus, X } from "lucide-react";
 import ConfirmDialog from "@shared/components/ConfirmDialog";
 import {
   Dialog,
@@ -71,6 +71,7 @@ function ReservaEditModal({
   const saldoAtual = Math.round(Number(row.saldoAtual) || 0);
   const bloqueio = Math.round(Number(row.bloqueioPendente) || 0);
   const bloqueioLote = Math.round(Number(row.saldoBloqueadoLote) || 0);
+  const bloqueioMotivos = Array.isArray(row.bloqueioMotivos) ? row.bloqueioMotivos.filter(Boolean) : [];
   const reservado = ativas.reduce((sum, r) => sum + (Number(r.quantidade) || 0), 0);
   const disponivel = Math.max(0, saldoAtual - reservado - bloqueio - bloqueioLote);
   const editingQty = Math.round(Number(editing?.quantidade) || 0);
@@ -229,6 +230,17 @@ function ReservaEditModal({
                     }
                   )
                 ] }),
+                bloqueioLote > 0 ? /* @__PURE__ */ jsxs("div", { role: "status", className: "flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-100", children: [
+                  /* @__PURE__ */ jsx(Lock, { className: "mt-0.5 h-4 w-4 shrink-0" }),
+                  /* @__PURE__ */ jsxs("div", { className: "space-y-0.5", children: [
+                    /* @__PURE__ */ jsx("p", { className: "font-medium", children: t("painel.comercial.reservarMaterial.blockedBalanceNotice", {
+                      qty: `${formatQty(bloqueioLote, row.unidade)} ${row.unidade}`
+                    }) }),
+                    bloqueioMotivos.length > 0 ? /* @__PURE__ */ jsx("p", { className: "text-xs text-amber-800 dark:text-amber-200", children: t("painel.comercial.reservarMaterial.blockedBalanceReason", {
+                      reason: bloqueioMotivos.join(" · ")
+                    }) }) : null
+                  ] })
+                ] }) : null,
                 bloqueio > 0 ? /* @__PURE__ */ jsx("p", { className: "text-xs text-muted-foreground", children: t("painel.comercial.reservarMaterial.pendingExitBlock", {
                   qty: `${formatQty(bloqueio, row.unidade)} ${row.unidade}`
                 }) }) : null,

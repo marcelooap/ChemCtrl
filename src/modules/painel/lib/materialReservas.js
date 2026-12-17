@@ -15,7 +15,10 @@ import {
 } from '@painel/lib/saidaReservas';
 import { sameClienteRecord } from '@transbordo/lib/saidaOrigem';
 import { entities } from '@transbordo/services/entities';
-import { quantidadeBloqueadaEmbalado } from '@shared/lib/bloqueiosSaldo';
+import {
+  getResumoBloqueioEstoque,
+  quantidadeBloqueadaEmbalado,
+} from '@shared/lib/bloqueiosSaldo';
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -115,14 +118,22 @@ export function aggregateEstoqueByLote(
     const dataFabricacao = item.data_fabricacao || null;
     const dataValidade = item.data_validade || null;
 
+    const bloqueadoLinha = quantidadeBloqueadaEmbalado(
+      bloqueiosIndex,
+      item,
+      saldo
+    );
+    const motivosLinha = motivosBloqueioEmbalado(
+      bloqueiosIndex,
+      item,
+      bloqueadoLinha
+    );
+
     const prev = map.get(chave);
     if (prev) {
       prev.saldoAtual += saldo;
-      prev.saldoBloqueadoLote += quantidadeBloqueadaEmbalado(
-        bloqueiosIndex,
-        item,
-        saldo
-      );
+      prev.saldoBloqueadoLote += bloqueadoLinha;
+      mergeMotivos(prev, motivosLinha);
       prev.estoqueIds.push(item.id);
       if (entradaCodigo && !prev.entradaCodigos.includes(entradaCodigo)) {
         prev.entradaCodigos.push(entradaCodigo);
@@ -152,11 +163,8 @@ export function aggregateEstoqueByLote(
         lote,
         unidade,
         saldoAtual: saldo,
-        saldoBloqueadoLote: quantidadeBloqueadaEmbalado(
-          bloqueiosIndex,
-          item,
-          saldo
-        ),
+        saldoBloqueadoLote: bloqueadoLinha,
+        bloqueioMotivos: [...motivosLinha],
         estoqueIds: item.id ? [item.id] : [],
         entradaCodigos: entradaCodigo ? [entradaCodigo] : [],
         estoqueCodigos:
@@ -210,6 +218,7 @@ export function aggregateEstoqueByLote(
       unidade: sample.unidade_medida || 'kg',
       saldoAtual: 0,
       saldoBloqueadoLote: 0,
+      bloqueioMotivos: [],
       estoqueIds: [],
       entradaCodigos: [],
       estoqueCodigos: [],
@@ -277,6 +286,7 @@ export function aggregateEstoqueByLote(
         saldoFinal,
         bloqueioPendente,
         saldoBloqueadoLote,
+        bloqueioMotivos: [...(row.bloqueioMotivos || [])],
       };
     })
     .filter((row) => row.saldoAtual > 0 || row.saldoReservado > 0)
@@ -365,6 +375,31 @@ function sumAtivas(reservas = []) {
   return (reservas || [])
     .filter((r) => r?.status === 'ativa')
     .reduce((s, r) => s + (Number(r.quantidade) || 0), 0);
+}
+
+/** Motivos do bloqueio de embalado que reduz o saldo reservável do lote. */
+function motivosBloqueioEmbalado(bloqueiosIndex, estoqueItem, quantidadeBloqueada) {
+  if (!(Number(quantidadeBloqueada) > 0)) return [];
+  const motivos = [];
+  const push = (value) => {
+    const text = String(value || '').trim();
+    if (text && !motivos.includes(text)) motivos.push(text);
+  };
+
+  const resumo = getResumoBloqueioEstoque(bloqueiosIndex, estoqueItem);
+  for (const item of resumo.items || []) {
+    if (item?.tipo_local === 'tanque' || item?.tipo_local === 'tanka') continue;
+    push(item?.motivo);
+  }
+  if (motivos.length === 0) push(estoqueItem?.bloqueio_motivo);
+  return motivos;
+}
+
+function mergeMotivos(target, motivos) {
+  if (!Array.isArray(target.bloqueioMotivos)) target.bloqueioMotivos = [];
+  for (const motivo of motivos || []) {
+    if (!target.bloqueioMotivos.includes(motivo)) target.bloqueioMotivos.push(motivo);
+  }
 }
 
 function assertWithinStock(total, saldoAtual, unidade) {
