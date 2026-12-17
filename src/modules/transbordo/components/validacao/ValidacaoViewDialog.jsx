@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle,
   Container,
+  Loader2,
   Package,
   Pencil,
   Printer,
@@ -20,10 +21,17 @@ import {
   DialogTitle,
 } from "@shared/components/ui/dialog";
 import { Button } from "@shared/components/ui/button";
+import { useToast } from "@shared/components/ui/use-toast";
 import { Input } from "@shared/components/ui/input";
 import { Label } from "@shared/components/ui/label";
 import TransbordoViewDialog from "@transbordo/components/transbordo/TransbordoViewDialog";
 import PrintContainerLabelDialog from "@industrializacao/components/vasilhames/PrintContainerLabelDialog";
+import EntradaEtiquetaDialog, {
+  EMBALAGEM_ORIGEM_GRANEL_OPTIONS,
+} from "@transbordo/components/entrada/EntradaEtiquetaDialog";
+import { buildEstoqueDisplayCodigoMap } from "@transbordo/lib/entradaCodigo";
+import { resolveOrigemGranelRecebimento } from "@transbordo/lib/origemGranelRecebimento";
+import { buildTransbordoViewModel } from "@transbordo/lib/transbordoViewData";
 import NumberInputBr from "@transbordo/components/NumberInputBr";
 import DateInputBr from "@transbordo/components/cadastro/DateInputBr";
 import {
@@ -770,7 +778,10 @@ export default function ValidacaoViewDialog({
   saving = false,
 }) {
   const { t } = useTranslation();
+  const { toast } = useToast();
   const [labelDestino, setLabelDestino] = useState(null);
+  const [origemLabelDialog, setOrigemLabelDialog] = useState(null);
+  const [origemLabelLoadingKey, setOrigemLabelLoadingKey] = useState(null);
   const [editingCard, setEditingCard] = useState(null); // 'resumo' | 'recebimento' | null
   const [resumoDraft, setResumoDraft] = useState(null);
   const [recebDraft, setRecebDraft] = useState(null);
@@ -780,6 +791,26 @@ export default function ValidacaoViewDialog({
   const granel = view?.granel_payload || null;
   const transbordo = view?.transbordo_payload || null;
   const destinos = Array.isArray(transbordo?.destinos) ? transbordo.destinos : [];
+  const origemRows = useMemo(() => {
+    if (!transbordo) return [];
+    const model = buildTransbordoViewModel({
+      transbordo: {
+        ...transbordo,
+        id: transbordo.id || view?.transbordo_id || null,
+        cliente_id: transbordo.cliente_id || view?.cliente_id || null,
+        produto_id: transbordo.produto_id || view?.produto_id || null,
+        produto_nome: transbordo.produto_nome || view?.produto_nome || "",
+        produto_codigo: transbordo.produto_codigo || view?.produto_codigo || "",
+      },
+      produtos,
+      entradas,
+    });
+    return model?.origemRows || [];
+  }, [transbordo, view, produtos, entradas]);
+  const estoqueCodigoMap = useMemo(
+    () => buildEstoqueDisplayCodigoMap(entradas),
+    [entradas]
+  );
   const isExpedicao = view?.tipo === "expedicao";
   const isMpGranelEntrada = isValidacaoMpGranel(view);
   const expedicaoOrigens = useMemo(
@@ -831,6 +862,8 @@ export default function ValidacaoViewDialog({
       setRecebDraft(null);
       setSaveError("");
       setLabelDestino(null);
+      setOrigemLabelDialog(null);
+      setOrigemLabelLoadingKey(null);
     }
   }, [open]);
 
@@ -888,6 +921,68 @@ export default function ValidacaoViewDialog({
   const printLabelTitle = t("containers.vasilhames.printLabel", {
     defaultValue: "Imprimir etiqueta",
   });
+
+  const handlePrintOrigemEtiqueta = async (origemRow) => {
+    if (!origemRow?.isGranel || origemLabelLoadingKey != null) return;
+    const loadingKey = `${origemRow.origemIndex}-${origemRow.groupIndex}`;
+    setOrigemLabelLoadingKey(loadingKey);
+    try {
+      const origem =
+        (transbordo?.origens || [])[origemRow.origemIndex] || null;
+      const transbordoRef = {
+        ...(transbordo || {}),
+        id: transbordo?.id || view?.transbordo_id || null,
+        cliente_id: transbordo?.cliente_id || view?.cliente_id || null,
+        produto_id: transbordo?.produto_id || view?.produto_id || null,
+      };
+      let entrada = null;
+      let entradaCodigo = "";
+      try {
+        const resolved = await resolveOrigemGranelRecebimento({
+          origem,
+          transbordo: transbordoRef,
+          estoqueList: entradas,
+          estoqueCodigoMap,
+        });
+        entrada = resolved?.entrada || null;
+        entradaCodigo = resolved?.entradaCodigo || "";
+      } catch (resolveErr) {
+        // Recebimento ainda pendente: a etiqueta sai do payload granel da validação.
+        if (!granel) throw resolveErr;
+        entrada = {
+          ...granel,
+          id: granel.id || view?._recordId || view?.id || "validacao-granel",
+          produto_id: granel.produto_id || view?.produto_id || null,
+          produto_nome: granel.produto_nome || view?.produto_nome || null,
+          produto_codigo: granel.produto_codigo || view?.produto_codigo || null,
+          cliente_id: granel.cliente_id || view?.cliente_id || null,
+          cliente_nome: granel.cliente_nome || view?.cliente_nome || null,
+          lote: granel.lote || origem?.lote || view?.lote || null,
+        };
+        entradaCodigo =
+          granel.entrada_codigo ||
+          origem?.entrada_codigo ||
+          view?.codigo_referencia ||
+          "";
+      }
+      if (!entrada) {
+        throw new Error("Não foi possível abrir a etiqueta desta origem.");
+      }
+      setOrigemLabelDialog({
+        entrada,
+        entradaCodigo,
+        initialLote: origemRow.loteKey || origem?.lote || "",
+      });
+    } catch (err) {
+      toast({
+        title: printLabelTitle,
+        description: err?.message || "Não foi possível abrir a etiqueta.",
+        variant: "destructive",
+      });
+    } finally {
+      setOrigemLabelLoadingKey(null);
+    }
+  };
   const editLabel = t("common.edit", { defaultValue: "Editar" });
   const saveLabel = t("common.save", { defaultValue: "Salvar" });
   const cancelLabel = t("common.cancel", { defaultValue: "Cancelar" });
@@ -1664,6 +1759,53 @@ export default function ValidacaoViewDialog({
                 }
               >
                 <div className="space-y-4">
+                  {origemRows.length > 0 ? (
+                    <div className="space-y-1.5">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        {t("transbordo.validacao.sections.origem", {
+                          defaultValue: "Origem",
+                        })}
+                      </p>
+                      <ul className="space-y-1.5">
+                        {origemRows.map((row, i) => {
+                          const showPrint =
+                            row.isGranel &&
+                            (row.groupSize <= 1 || row.groupIndex === 0);
+                          const loadingKey = `${row.origemIndex}-${row.groupIndex}`;
+                          const printingThis =
+                            origemLabelLoadingKey === loadingKey;
+                          return (
+                            <ListRow
+                              key={`${row.origemIndex}-${row.groupIndex}-${i}`}
+                              primary={row.origem || "Origem"}
+                              secondary={[row.produto, row.lote]
+                                .filter(Boolean)
+                                .join(" · ")}
+                              trailing={row.volume || "—"}
+                              action={
+                                showPrint ? (
+                                  <button
+                                    type="button"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-primary/5 hover:text-primary hover:border-primary/30 transition-colors disabled:opacity-50"
+                                    title={printLabelTitle}
+                                    aria-label={printLabelTitle}
+                                    disabled={origemLabelLoadingKey != null}
+                                    onClick={() => handlePrintOrigemEtiqueta(row)}
+                                  >
+                                    {printingThis ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Printer className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
+                                ) : null
+                              }
+                            />
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ) : null}
                   <div>
                     {destinos.length > 0 ? (
                       <ul className="space-y-1.5">
@@ -1777,6 +1919,18 @@ export default function ValidacaoViewDialog({
                 }).catch(() => null)
             : undefined
         }
+      />
+
+      <EntradaEtiquetaDialog
+        key={origemLabelDialog?.entrada?.id || "origem-label-closed"}
+        open={Boolean(origemLabelDialog?.entrada)}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setOrigemLabelDialog(null);
+        }}
+        entrada={origemLabelDialog?.entrada || null}
+        entradaCodigo={origemLabelDialog?.entradaCodigo || ""}
+        initialLote={origemLabelDialog?.initialLote || ""}
+        embalagemOptions={EMBALAGEM_ORIGEM_GRANEL_OPTIONS}
       />
     </>
   );

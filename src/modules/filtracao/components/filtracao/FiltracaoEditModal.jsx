@@ -52,7 +52,11 @@ export default function FiltracaoEditModal({
     if (!open || !filtracao) return;
     setSae(toInputValue(filtracao.sae));
     const emUso = elementos.find((e) => e.status === "Em uso");
-    setFiltroId(filtracao.filtro_id || emUso?.id || "");
+    setFiltroId(
+      mode === "lancar"
+        ? emUso?.id || filtracao.filtro_id || ""
+        : filtracao.filtro_id || emUso?.id || ""
+    );
     setParticulas({
       particulas_6: toInputValue(filtracao.particulas_6),
       particulas_14: toInputValue(filtracao.particulas_14),
@@ -60,7 +64,7 @@ export default function FiltracaoEditModal({
       particulas_38: toInputValue(filtracao.particulas_38),
       particulas_70: toInputValue(filtracao.particulas_70),
     });
-  }, [open, filtracao, elementos]);
+  }, [open, filtracao, elementos, mode]);
 
   const filtroOptions = [
     { id: "", codigo: "Sem filtro", status: "" },

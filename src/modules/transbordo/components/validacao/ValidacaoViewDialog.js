@@ -1,13 +1,18 @@
 import { jsx as _jsx, jsxs as _jsxs, Fragment as _Fragment } from "react/jsx-runtime";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertCircle, Check, CheckCircle, Container, Package, Pencil, Printer, Scale, User, Warehouse, X, } from "lucide-react";
+import { AlertCircle, Check, CheckCircle, Container, Loader2, Package, Pencil, Printer, Scale, User, Warehouse, X, } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, } from "@shared/components/ui/dialog";
 import { Button } from "@shared/components/ui/button";
+import { useToast } from "@shared/components/ui/use-toast";
 import { Input } from "@shared/components/ui/input";
 import { Label } from "@shared/components/ui/label";
 import TransbordoViewDialog from "@transbordo/components/transbordo/TransbordoViewDialog";
 import PrintContainerLabelDialog from "@industrializacao/components/vasilhames/PrintContainerLabelDialog";
+import EntradaEtiquetaDialog, { EMBALAGEM_ORIGEM_GRANEL_OPTIONS, } from "@transbordo/components/entrada/EntradaEtiquetaDialog";
+import { buildEstoqueDisplayCodigoMap } from "@transbordo/lib/entradaCodigo";
+import { resolveOrigemGranelRecebimento } from "@transbordo/lib/origemGranelRecebimento";
+import { buildTransbordoViewModel } from "@transbordo/lib/transbordoViewData";
 import NumberInputBr from "@transbordo/components/NumberInputBr";
 import DateInputBr from "@transbordo/components/cadastro/DateInputBr";
 import { computeOperationDuration, formatTimeHHMMInput, isValidTimeHHMM, } from "@shared/lib/operationHours";
@@ -505,7 +510,10 @@ function mergeRecebimentoIntoGranel(granel, draft) {
  */
 export default function ValidacaoViewDialog({ open, onClose, validacao, produtos = [], entradas = [], canEdit = false, allowEditValidated = false, onSaveCampos, onEditTransbordo, saving = false, }) {
     const { t } = useTranslation();
+    const { toast } = useToast();
     const [labelDestino, setLabelDestino] = useState(null);
+    const [origemLabelDialog, setOrigemLabelDialog] = useState(null);
+    const [origemLabelLoadingKey, setOrigemLabelLoadingKey] = useState(null);
     const [editingCard, setEditingCard] = useState(null); // 'resumo' | 'recebimento' | null
     const [resumoDraft, setResumoDraft] = useState(null);
     const [recebDraft, setRecebDraft] = useState(null);
@@ -514,6 +522,24 @@ export default function ValidacaoViewDialog({ open, onClose, validacao, produtos
     const granel = view?.granel_payload || null;
     const transbordo = view?.transbordo_payload || null;
     const destinos = Array.isArray(transbordo?.destinos) ? transbordo.destinos : [];
+    const origemRows = useMemo(() => {
+        if (!transbordo)
+            return [];
+        const model = buildTransbordoViewModel({
+            transbordo: {
+                ...transbordo,
+                id: transbordo.id || view?.transbordo_id || null,
+                cliente_id: transbordo.cliente_id || view?.cliente_id || null,
+                produto_id: transbordo.produto_id || view?.produto_id || null,
+                produto_nome: transbordo.produto_nome || view?.produto_nome || "",
+                produto_codigo: transbordo.produto_codigo || view?.produto_codigo || "",
+            },
+            produtos,
+            entradas,
+        });
+        return model?.origemRows || [];
+    }, [transbordo, view, produtos, entradas]);
+    const estoqueCodigoMap = useMemo(() => buildEstoqueDisplayCodigoMap(entradas), [entradas]);
     const isExpedicao = view?.tipo === "expedicao";
     const isMpGranelEntrada = isValidacaoMpGranel(view);
     const expedicaoOrigens = useMemo(() => (isExpedicao ? expedicaoOrigemRows(transbordo) : []), [isExpedicao, transbordo]);
@@ -553,6 +579,8 @@ export default function ValidacaoViewDialog({ open, onClose, validacao, produtos
             setRecebDraft(null);
             setSaveError("");
             setLabelDestino(null);
+            setOrigemLabelDialog(null);
+            setOrigemLabelLoadingKey(null);
         }
     }, [open]);
     useEffect(() => {
@@ -602,6 +630,70 @@ export default function ValidacaoViewDialog({ open, onClose, validacao, produtos
     const printLabelTitle = t("containers.vasilhames.printLabel", {
         defaultValue: "Imprimir etiqueta",
     });
+    const handlePrintOrigemEtiqueta = async (origemRow) => {
+        if (!origemRow?.isGranel || origemLabelLoadingKey != null)
+            return;
+        const loadingKey = `${origemRow.origemIndex}-${origemRow.groupIndex}`;
+        setOrigemLabelLoadingKey(loadingKey);
+        try {
+            const origem = (transbordo?.origens || [])[origemRow.origemIndex] || null;
+            const transbordoRef = {
+                ...(transbordo || {}),
+                id: transbordo?.id || view?.transbordo_id || null,
+                cliente_id: transbordo?.cliente_id || view?.cliente_id || null,
+                produto_id: transbordo?.produto_id || view?.produto_id || null,
+            };
+            let entrada = null;
+            let entradaCodigo = "";
+            try {
+                const resolved = await resolveOrigemGranelRecebimento({
+                    origem,
+                    transbordo: transbordoRef,
+                    estoqueList: entradas,
+                    estoqueCodigoMap,
+                });
+                entrada = resolved?.entrada || null;
+                entradaCodigo = resolved?.entradaCodigo || "";
+            }
+            catch (resolveErr) {
+                if (!granel)
+                    throw resolveErr;
+                entrada = {
+                    ...granel,
+                    id: granel.id || view?._recordId || view?.id || "validacao-granel",
+                    produto_id: granel.produto_id || view?.produto_id || null,
+                    produto_nome: granel.produto_nome || view?.produto_nome || null,
+                    produto_codigo: granel.produto_codigo || view?.produto_codigo || null,
+                    cliente_id: granel.cliente_id || view?.cliente_id || null,
+                    cliente_nome: granel.cliente_nome || view?.cliente_nome || null,
+                    lote: granel.lote || origem?.lote || view?.lote || null,
+                };
+                entradaCodigo =
+                    granel.entrada_codigo ||
+                        origem?.entrada_codigo ||
+                        view?.codigo_referencia ||
+                        "";
+            }
+            if (!entrada) {
+                throw new Error("Não foi possível abrir a etiqueta desta origem.");
+            }
+            setOrigemLabelDialog({
+                entrada,
+                entradaCodigo,
+                initialLote: origemRow.loteKey || origem?.lote || "",
+            });
+        }
+        catch (err) {
+            toast({
+                title: printLabelTitle,
+                description: err?.message || "Não foi possível abrir a etiqueta.",
+                variant: "destructive",
+            });
+        }
+        finally {
+            setOrigemLabelLoadingKey(null);
+        }
+    };
     const editLabel = t("common.edit", { defaultValue: "Editar" });
     const saveLabel = t("common.save", { defaultValue: "Salvar" });
     const cancelLabel = t("common.cancel", { defaultValue: "Cancelar" });
@@ -864,7 +956,12 @@ export default function ValidacaoViewDialog({ open, onClose, validacao, produtos
                                         ? t("painel.operacional.ordemTransbordo.expedicao.toggle", {
                                             defaultValue: "Expedição",
                                         })
-                                        : t("transbordo.validacao.sections.transbordo"), action: _jsxs(_Fragment, { children: [destinos.length > 0 ? (_jsx("span", { className: "rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold tabular-nums text-foreground/70", children: destinos.length })) : null, editTransbordoButton] }), children: _jsx("div", { className: "space-y-4", children: _jsx("div", { children: destinos.length > 0 ? (_jsx("ul", { className: "space-y-1.5", children: destinos.map((d, i) => {
+                                        : t("transbordo.validacao.sections.transbordo"), action: _jsxs(_Fragment, { children: [destinos.length > 0 ? (_jsx("span", { className: "rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold tabular-nums text-foreground/70", children: destinos.length })) : null, editTransbordoButton] }), children: _jsxs("div", { className: "space-y-4", children: [origemRows.length > 0 ? (_jsxs("div", { className: "space-y-1.5", children: [_jsx("p", { className: "text-[10px] font-semibold uppercase tracking-wide text-muted-foreground", children: t("transbordo.validacao.sections.origem", { defaultValue: "Origem" }) }), _jsx("ul", { className: "space-y-1.5", children: origemRows.map((row, i) => {
+                                                    const showPrint = row.isGranel && (row.groupSize <= 1 || row.groupIndex === 0);
+                                                    const loadingKey = `${row.origemIndex}-${row.groupIndex}`;
+                                                    const printingThis = origemLabelLoadingKey === loadingKey;
+                                                    return (_jsx(ListRow, { primary: row.origem || "Origem", secondary: [row.produto, row.lote].filter(Boolean).join(" · "), trailing: row.volume || "—", action: showPrint ? (_jsx("button", { type: "button", className: "inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-primary/5 hover:text-primary hover:border-primary/30 transition-colors disabled:opacity-50", title: printLabelTitle, "aria-label": printLabelTitle, disabled: origemLabelLoadingKey != null, onClick: () => handlePrintOrigemEtiqueta(row), children: printingThis ? (_jsx(Loader2, { className: "h-3.5 w-3.5 animate-spin" })) : (_jsx(Printer, { className: "h-3.5 w-3.5" })) })) : null }, `${row.origemIndex}-${row.groupIndex}-${i}`));
+                                                }) })] })) : null, _jsx("div", { children: destinos.length > 0 ? (_jsx("ul", { className: "space-y-1.5", children: destinos.map((d, i) => {
                                                     const { primary, secondary } = describeDestino(d);
                                                     const canPrint = destinoPodeImprimirEtiqueta(d);
                                                     const volL = destinoVolumeOperacionalL(d, transbordo);
@@ -876,7 +973,7 @@ export default function ValidacaoViewDialog({ open, onClose, validacao, produtos
                                                     return (_jsx(ListRow, { primary: primary, secondary: secondary, trailing: qty, action: canPrint ? (_jsx("button", { type: "button", className: "inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-primary/5 hover:text-primary hover:border-primary/30 transition-colors", title: printLabelTitle, "aria-label": printLabelTitle, onClick: () => setLabelDestino(d), children: _jsx(Printer, { className: "h-3.5 w-3.5" }) })) : null }, d._uid || i));
                                                 }) })) : (_jsx("p", { className: "text-xs text-muted-foreground", children: t("transbordo.validacao.emptyDestinos", {
                                                     defaultValue: "Nenhum destino registrado neste envase.",
-                                                }) })) }) }) })) : null, _jsx(SectionCard, { icon: User, title: t("transbordo.validacao.sections.auditoria", {
+                                                }) })) }) ] }) })) : null, _jsx(SectionCard, { icon: User, title: t("transbordo.validacao.sections.auditoria", {
                                         defaultValue: "Auditoria",
                                     }), children: _jsxs("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-4", children: [_jsx(InfoField, { label: t("transbordo.validacao.fields.criadoPor"), value: view.criado_por_nome
                                                     ? `${view.criado_por_nome} — ${fmtDateTime(view.created_at || view.created_date)}`
@@ -893,6 +990,9 @@ export default function ValidacaoViewDialog({ open, onClose, validacao, produtos
                         codigo: view.produto_codigo,
                         nome: view.produto_nome,
                     }).catch(() => null)
-                    : undefined }, labelContainer?.id || "closed")] }));
+                    : undefined }, labelContainer?.id || "closed"), _jsx(EntradaEtiquetaDialog, { open: Boolean(origemLabelDialog?.entrada), onOpenChange: (nextOpen) => {
+                    if (!nextOpen)
+                        setOrigemLabelDialog(null);
+                }, entrada: origemLabelDialog?.entrada || null, entradaCodigo: origemLabelDialog?.entradaCodigo || "", initialLote: origemLabelDialog?.initialLote || "", embalagemOptions: EMBALAGEM_ORIGEM_GRANEL_OPTIONS }, origemLabelDialog?.entrada?.id || "origem-label-closed")] }));
 }
 export { TransbordoViewDialog };

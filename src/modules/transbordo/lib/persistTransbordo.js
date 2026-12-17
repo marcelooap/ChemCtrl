@@ -48,6 +48,8 @@ import {
   alignFiltracoesComVasilhames,
   snapshotFiltracaoAnalises,
   takePreservedFiltracaoAnalise,
+  filtracaoTemSae,
+  vincularFiltroPendenteAoFiltroEmUso,
 } from '@transbordo/lib/filtracao';
 import {
   TIPOS_EMBALAGEM_ESTOQUE,
@@ -1018,10 +1020,18 @@ export async function persistTransbordo({
           .map((v) => v?.id)
           .filter(Boolean)
       );
-      const vasilhamesAtuais =
-        previousOwnedIds.size > 0
-          ? allVasilhamesAtuais.filter((v) => !previousOwnedIds.has(v.id))
-          : allVasilhamesAtuais;
+      const vasilhamesAtuais = allVasilhamesAtuais.filter((v) => {
+        if (previousOwnedIds.has(v.id)) return false;
+        // O registro aprovado ainda está No Pátio até a materialização terminar.
+        // Ele não é o tanque de destino: reaproveitá-lo ou unificá-lo apagava a validação.
+        if (
+          excludeValidacaoId &&
+          String(v.id) === String(excludeValidacaoId)
+        ) {
+          return false;
+        }
+        return true;
+      });
 
       const vasilhameRecords = [];
       // Destinos do mesmo OP na mesma placa acumulam no mesmo tanque.
@@ -1245,12 +1255,17 @@ export async function persistTransbordo({
               filtracaoAnalisesPreservadas,
               v
             );
-            return buildFiltracaoFromVasilhame(v, {
+            const extrasFiltracao = {
               codigo,
               transbordo_id: savedTransbordo.id,
               ...filtroExtras,
               ...analisePreservada,
-            });
+            };
+            if (!filtracaoTemSae(analisePreservada) && filtroExtras.filtro_id) {
+              extrasFiltracao.filtro_id = filtroExtras.filtro_id;
+              extrasFiltracao.filtro_codigo = filtroExtras.filtro_codigo || "";
+            }
+            return buildFiltracaoFromVasilhame(v, extrasFiltracao);
           });
         if (filtracaoRecords.length > 0) {
           await entities.filtracoes.bulkCreate(filtracaoRecords);
@@ -1303,6 +1318,9 @@ export async function persistTransbordo({
           vasilhames: vasilhamesFinais,
           transbordos,
         });
+        if (produtoFiltrado && filtroEmUso) {
+          await vincularFiltroPendenteAoFiltroEmUso(entities, filtroEmUso);
+        }
       } catch (err) {
         console.error("[Transbordo] Falha ao alinhar volume das filtrações:", err);
       }

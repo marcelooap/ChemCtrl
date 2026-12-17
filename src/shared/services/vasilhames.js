@@ -33,6 +33,11 @@ import {
   normalizeContainerOriginRealtimePayload,
   degradeFiltracaoOmitidaSelect,
 } from './vasilhamesMappers';
+import { isCabecalhoHistoricoValidacao } from './validacaoUnificadaRules';
+
+function semCabecalhoHistorico(rows) {
+  return (rows || []).filter((row) => !isCabecalhoHistoricoValidacao(row));
+}
 
 export {
   VASILHAMES_TABLE,
@@ -238,7 +243,7 @@ export function createTransbordoVasilhamesEntity() {
         signal: options.signal,
         context: 'transbordo.list',
       });
-      return rows.map(presentTransbordoVasilhame);
+      return semCabecalhoHistorico(rows.map(presentTransbordoVasilhame));
     },
 
     async listPage({
@@ -291,7 +296,7 @@ export function createTransbordoVasilhamesEntity() {
         ({ data, error, count: total } = await runListPage(selectClause));
       }
       throwIfError(error, 'transbordo.listPage');
-      const rows = (data || []).map(presentTransbordoVasilhame);
+      const rows = semCabecalhoHistorico((data || []).map(presentTransbordoVasilhame));
       return {
         rows,
         total: typeof total === 'number' ? total : rows.length,
@@ -357,7 +362,7 @@ export function createTransbordoVasilhamesEntity() {
         signal: options.signal,
         context: 'transbordo.filter',
       });
-      return rows.map(presentTransbordoVasilhame);
+      return semCabecalhoHistorico(rows.map(presentTransbordoVasilhame));
     },
 
     async create(payload) {

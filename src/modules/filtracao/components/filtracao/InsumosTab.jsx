@@ -23,6 +23,8 @@ import {
   promoverFiltroEmUso,
   statusElementoBadgeClass,
   alignFiltracoesComVasilhames,
+  aplicarFiltroEmUsoNasPendentes,
+  vincularFiltroPendenteAoFiltroEmUso,
 } from "@transbordo/lib/filtracao";
 import { peekScrollAnchor, scheduleScrollRestore } from "@shared/lib/preserveScroll";
 
@@ -49,8 +51,26 @@ export default function InsumosTab({ readOnly = false }) {
         entities.elementos_filtrantes.list("-created_date"),
         alignFiltracoesComVasilhames(entities, { persist: !readOnly }),
       ]);
+      let filtracaoRows = aligned.rows;
+      const emUso = (elems || []).find((e) => e.status === "Em uso");
+      if (emUso) {
+        filtracaoRows = aplicarFiltroEmUsoNasPendentes(filtracaoRows, emUso);
+        if (!readOnly) {
+          try {
+            const synced = await vincularFiltroPendenteAoFiltroEmUso(entities, emUso, {
+              filtracoes: aligned.rows,
+            });
+            filtracaoRows = synced.rows;
+          } catch (err) {
+            console.error(
+              "[Insumos] Falha ao alinhar filtro dos pendentes de análise:",
+              err
+            );
+          }
+        }
+      }
       setElementos(elems);
-      setVolumeMap(volumeTotalPorFiltro(aligned.rows));
+      setVolumeMap(volumeTotalPorFiltro(filtracaoRows));
     } catch {
       if (!silent) {
         setElementos([]);

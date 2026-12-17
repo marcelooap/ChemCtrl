@@ -34,6 +34,10 @@ import {
   presentEstoqueAsValidacao,
   presentVasilhameAsValidacao,
 } from "@shared/services/validacaoUnificada";
+import {
+  isCabecalhoHistoricoValidacao,
+  isCabecalhoValidacaoVasilhame,
+} from "@shared/services/validacaoUnificadaRules";
 import { isOrigemEmbaladoMassa } from "@transbordo/lib/vasilhameComposicao";
 
 /**
@@ -1255,7 +1259,12 @@ export async function persistOperacaoFromValidacao({
       entities.transbordos.list("-created_date"),
       entities.produtos.list(),
       listTankas(),
-      entities.vasilhames.list(),
+      entities.vasilhames.list().then((rows) =>
+        (rows || []).filter(
+          (row) =>
+            !excludeValidacaoId || String(row.id) !== String(excludeValidacaoId)
+        )
+      ),
       listValidacoesUnificadas({
         modulo: VALIDACAO_MODULO.TRANSBORDO,
         onlyPending: true,
@@ -1339,7 +1348,11 @@ async function materializarOperacaoAposAprovacao(atual) {
     .from(VALIDACAO_TABELA.VASILHAME)
     .update({
       transbordo_id: opResult.transbordoId || null,
-      validacao_meta: nextMeta,
+      validacao_meta: { ...nextMeta, cabecalho_historico: true },
+      // A placa fica no tanque operacional. O cabeçalho permanece na Validação
+      // e deixa de ser uma segunda linha do mesmo tanque no pátio.
+      placa: null,
+      barril: null,
     })
     .eq("id", atual._recordId);
 
@@ -1444,4 +1457,249 @@ export async function efetivarValidacao({ id, tabela = null, validadoPor = null 
       validado_em: result.validado_em,
     }
   );
+}
+
+const PLACA_NORM = (value) => String(value || "").trim().toUpperCase();
+
+async function fetchAllChemflow(table, select, apply) {
+  const pageSize = 1000;
+  const rows = [];
+  for (let from = 0; from < 20000; from += pageSize) {
+    let query = chemflowSupabase.from(table).select(select).range(from, from + pageSize - 1);
+    if (apply) query = apply(query);
+    const { data, error } = await query;
+    if (error) throw error;
+    const batch = data || [];
+    rows.push(...batch);
+    if (batch.length < pageSize) break;
+  }
+  return rows;
+}
+
+function headerLinkedKeys(headers) {
+  const linked = new Set();
+  for (const header of headers || []) {
+    if (!isCabecalhoValidacaoVasilhame(header)) continue;
+    if (header.transbordo_id) linked.add(`id:${header.transbordo_id}`);
+    const metaId = header.validacao_meta?.transbordo_id;
+    if (metaId) linked.add(`id:${metaId}`);
+    if (header.numero_op) linked.add(`op:${String(header.numero_op).trim().toUpperCase()}`);
+  }
+  return linked;
+}
+
+function transbordoJaTemCabecalho(transbordo, linked) {
+  if (!transbordo) return true;
+  if (linked.has(`id:${transbordo.id}`)) return true;
+  const codigo = String(transbordo.codigo_transbordo || "").trim().toUpperCase();
+  return Boolean(codigo) && linked.has(`op:${codigo}`);
+}
+
+function destinoColideComTanqueAnterior(transbordo, tanksByPlaca) {
+  const first = Array.isArray(transbordo?.destinos) ? transbordo.destinos[0] : null;
+  if (!first || String(first.tipo_embalagem || "") !== "Vasilhame") return false;
+  const placa = PLACA_NORM(first.placa);
+  if (!placa) return false;
+  const created = new Date(transbordo.created_at || 0).getTime();
+  return (tanksByPlaca.get(placa) || []).some((tank) => {
+    if (isCabecalhoValidacaoVasilhame(tank)) return false;
+    const tankCreated = new Date(tank.created_at || 0).getTime();
+    return tankCreated > 0 && created > 0 && tankCreated < created;
+  });
+}
+
+function cabecalhoRestaurado(transbordo) {
+  const origem = Array.isArray(transbordo.origens) ? transbordo.origens[0] || {} : {};
+  const origemTipo = origem.tipo_origem || origem.tipo || null;
+  const granel = origemTipo === "granel" || origemTipo == null;
+  const quantidade =
+    Number(origem.massa_retirada) ||
+    Number(origem.volume_retirado) ||
+    Number(transbordo.massa_total) ||
+    Number(transbordo.volume_total) ||
+    0;
+  const unidade = origem.unidade_medida || (granel ? "kg" : "L");
+  const operadores = Array.isArray(transbordo.operadores)
+    ? transbordo.operadores.filter(Boolean)
+    : [];
+  const granelPayload = granel
+    ? {
+        data: transbordo.data || null,
+        cliente_id: transbordo.cliente_id || null,
+        cliente_nome: transbordo.cliente_nome || null,
+        produto_id: transbordo.produto_id || null,
+        produto_nome: transbordo.produto_nome || null,
+        produto_codigo: transbordo.produto_codigo || null,
+        densidade: transbordo.densidade || null,
+        lote: origem.lote || null,
+        quantidade,
+        unidade_medida: unidade,
+        lotes: [
+          {
+            produto_id: transbordo.produto_id || null,
+            produto_nome: transbordo.produto_nome || null,
+            produto_codigo: transbordo.produto_codigo || null,
+            lote: origem.lote || null,
+            quantidade,
+            unidade_medida: unidade,
+            densidade: transbordo.densidade || null,
+          },
+        ],
+      }
+    : null;
+  const transbordoPayload = {
+    data: transbordo.data || null,
+    cliente_id: transbordo.cliente_id || null,
+    cliente_nome: transbordo.cliente_nome || null,
+    produto_id: transbordo.produto_id || null,
+    produto_nome: transbordo.produto_nome || null,
+    produto_codigo: transbordo.produto_codigo || null,
+    densidade: transbordo.densidade || null,
+    volume_total: transbordo.volume_total || 0,
+    massa_total: transbordo.massa_total || 0,
+    operadores,
+    observacoes: transbordo.observacoes || null,
+    origens: transbordo.origens || [],
+    destinos: transbordo.destinos || [],
+    codigo_transbordo: transbordo.codigo_transbordo || null,
+  };
+  const stampedAt = transbordo.created_at || new Date().toISOString();
+  return {
+    origem: "transbordo",
+    tipo_origem_cadastro: "transbordo",
+    tipo: "Vasilhame",
+    status: "No Pátio",
+    placa: null,
+    barril: null,
+    produto_id: transbordo.produto_id || null,
+    produto_nome: transbordo.produto_nome || null,
+    produto_codigo: transbordo.produto_codigo || null,
+    cliente_id: transbordo.cliente_id || null,
+    cliente_nome: transbordo.cliente_nome || null,
+    lote: origem.lote || null,
+    densidade: transbordo.densidade || null,
+    volume: Number(transbordo.volume_total) || 0,
+    numero_op: transbordo.codigo_transbordo || null,
+    transbordo_id: transbordo.id,
+    responsavel: operadores.join(", ") || transbordo.criado_por_nome || null,
+    criado_por_nome: transbordo.criado_por_nome || operadores[0] || null,
+    created_by_id: transbordo.created_by_id || null,
+    created_at: stampedAt,
+    validacao: VALIDACAO_STATUS.VALIDADO,
+    validado_em: stampedAt,
+    validado_por_nome: null,
+    validacao_meta: {
+      tipo: granel ? "granel_transbordo" : "transbordo",
+      origem_tipo: origemTipo,
+      data: transbordo.data || null,
+      granel_payload: granelPayload,
+      transbordo_payload: transbordoPayload,
+      transbordo_id: transbordo.id,
+      entrada_id: origem.entrada_id || origem.estoque_id || null,
+      restaurado: true,
+      cabecalho_historico: true,
+    },
+  };
+}
+
+let restoreInFlight = null;
+
+/**
+ * Recoloca na Validação os transbordos cujo cabeçalho foi apagado
+ * quando o destino reaproveitou um tanque que já estava no pátio.
+ * Também tira do pátio o cabeçalho que ainda divide a placa com o tanque operacional.
+ */
+export async function restaurarValidacoesTransbordoApagadas() {
+  if (restoreInFlight) return restoreInFlight;
+  restoreInFlight = (async () => {
+    if (!chemflowSupabase) return 0;
+
+    const [transbordos, tanks] = await Promise.all([
+      fetchAllChemflow(
+        "01_transbordos",
+        "id,codigo_transbordo,origem_modulo,data,cliente_id,cliente_nome,produto_id,produto_nome,produto_codigo,densidade,volume_total,massa_total,operadores,observacoes,origens,destinos,criado_por_nome,created_by_id,created_at",
+        (query) => query.eq("origem_modulo", "TRANSBORDO")
+      ),
+      fetchAllChemflow(
+        VALIDACAO_TABELA.VASILHAME,
+        "id,placa,status,created_at,numero_op,transbordo_id,validacao_meta,validado_em,validacao",
+        (query) => query.eq("origem", "TRANSBORDO")
+      ),
+    ]);
+
+    const headers = tanks.filter((row) => isCabecalhoValidacaoVasilhame(row));
+    const linked = headerLinkedKeys(headers);
+    const tanksByPlaca = new Map();
+    for (const tank of tanks) {
+      const placa = PLACA_NORM(tank.placa);
+      if (!placa) continue;
+      if (!tanksByPlaca.has(placa)) tanksByPlaca.set(placa, []);
+      tanksByPlaca.get(placa).push(tank);
+    }
+
+    const patioPlacas = new Set(
+      tanks
+        .filter(
+          (tank) =>
+            !isCabecalhoValidacaoVasilhame(tank) &&
+            String(tank.status || "No Pátio") === "No Pátio" &&
+            PLACA_NORM(tank.placa)
+        )
+        .map((tank) => PLACA_NORM(tank.placa))
+    );
+
+    const collidingHeaders = headers.filter((header) => {
+      if (isCabecalhoHistoricoValidacao(header)) return false;
+      const placa = PLACA_NORM(header.placa);
+      return Boolean(placa) && patioPlacas.has(placa);
+    });
+    for (const header of collidingHeaders) {
+      const { error } = await chemflowSupabase
+        .from(VALIDACAO_TABELA.VASILHAME)
+        .update({
+          placa: null,
+          barril: null,
+          validacao_meta: {
+            ...(header.validacao_meta || {}),
+            cabecalho_historico: true,
+          },
+        })
+        .eq("id", header.id);
+      if (error) console.error("[validacao] cabeçalho no pátio:", error.message);
+    }
+
+    const missing = transbordos.filter(
+      (transbordo) =>
+        !transbordoJaTemCabecalho(transbordo, linked) &&
+        destinoColideComTanqueAnterior(transbordo, tanksByPlaca)
+    );
+
+    let restored = 0;
+    for (const transbordo of missing) {
+      try {
+        const { data: existing } = await chemflowSupabase
+          .from(VALIDACAO_TABELA.VASILHAME)
+          .select("id,validacao_meta,transbordo_id,numero_op")
+          .eq("origem", "TRANSBORDO")
+          .eq("transbordo_id", transbordo.id)
+          .limit(5);
+        if ((existing || []).some((row) => isCabecalhoValidacaoVasilhame(row))) {
+          linked.add(`id:${transbordo.id}`);
+          continue;
+        }
+        await entities.vasilhames.create(cabecalhoRestaurado(transbordo));
+        restored += 1;
+        linked.add(`id:${transbordo.id}`);
+        if (transbordo.codigo_transbordo) {
+          linked.add(`op:${String(transbordo.codigo_transbordo).trim().toUpperCase()}`);
+        }
+      } catch (err) {
+        console.error("[validacao] restaurar cabeçalho:", transbordo.codigo_transbordo, err);
+      }
+    }
+    return restored + collidingHeaders.length;
+  })().finally(() => {
+    restoreInFlight = null;
+  });
+  return restoreInFlight;
 }

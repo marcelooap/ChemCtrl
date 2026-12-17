@@ -8,7 +8,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import EntradaElementosModal from "@filtracao/components/filtracao/EntradaElementosModal";
 import ElementoEditModal from "@filtracao/components/filtracao/ElementoEditModal";
 import { formatVolume } from "@transbordo/lib/format";
-import { generateProximosCodigosFiltro, allocateProximosCodigosFiltro, volumeTotalPorFiltro, promoverFiltroEmUso, statusElementoBadgeClass, alignFiltracoesComVasilhames, } from "@transbordo/lib/filtracao";
+import { generateProximosCodigosFiltro, allocateProximosCodigosFiltro, volumeTotalPorFiltro, promoverFiltroEmUso, statusElementoBadgeClass, alignFiltracoesComVasilhames, aplicarFiltroEmUsoNasPendentes, vincularFiltroPendenteAoFiltroEmUso, } from "@transbordo/lib/filtracao";
 import { peekScrollAnchor, scheduleScrollRestore } from "@shared/lib/preserveScroll";
 const formatDate = (d) => {
     if (!d)
@@ -33,8 +33,24 @@ export default function InsumosTab({ readOnly = false }) {
                 entities.elementos_filtrantes.list("-created_date"),
                 alignFiltracoesComVasilhames(entities, { persist: !readOnly }),
             ]);
+            let filtracaoRows = aligned.rows;
+            const emUso = (elems || []).find((e) => e.status === "Em uso");
+            if (emUso) {
+                filtracaoRows = aplicarFiltroEmUsoNasPendentes(filtracaoRows, emUso);
+                if (!readOnly) {
+                    try {
+                        const synced = await vincularFiltroPendenteAoFiltroEmUso(entities, emUso, {
+                            filtracoes: aligned.rows,
+                        });
+                        filtracaoRows = synced.rows;
+                    }
+                    catch (err) {
+                        console.error("[Insumos] Falha ao alinhar filtro dos pendentes de análise:", err);
+                    }
+                }
+            }
             setElementos(elems);
-            setVolumeMap(volumeTotalPorFiltro(aligned.rows));
+            setVolumeMap(volumeTotalPorFiltro(filtracaoRows));
         }
         catch {
             if (!silent) {

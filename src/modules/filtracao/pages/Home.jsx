@@ -77,7 +77,6 @@ export default function Home() {
           title={t('filtracao.home.volumeWeek')}
           weekVolume={metrics.weekVolume}
           analyzedWeekCount={metrics.analyzedWeekCount}
-          weekProducts={metrics.weekProducts}
           weekPeriodText={t('filtracao.home.weekPeriod', {
             start: fmtDate(metrics.weekStart.toDate()),
             end: fmtDate(metrics.weekEnd.toDate()),

@@ -12,7 +12,7 @@ import FiltracaoViewDialog from "@filtracao/components/filtracao/FiltracaoViewDi
 import PrintContainerLabelDialog from "@industrializacao/components/vasilhames/PrintContainerLabelDialog";
 import { formatVolume } from "@transbordo/lib/format";
 import { getDominantLote, LOTE_APORTE_ANTERIOR, } from "@transbordo/lib/vasilhameComposicao";
-import { PARTICULA_TAMANHOS, formatParticulaCount, alignFiltracoesComVasilhames, compareFiltracaoPorResultado, filtracaoTemSae, markFiltracaoOmitida, } from "@transbordo/lib/filtracao";
+import { PARTICULA_TAMANHOS, formatParticulaCount, alignFiltracoesComVasilhames, compareFiltracaoPorResultado, filtracaoTemSae, markFiltracaoOmitida, aplicarFiltroEmUsoNasPendentes, vincularFiltroPendenteAoFiltroEmUso, } from "@transbordo/lib/filtracao";
 import { loadFiltracaoLabelContext } from "@transbordo/lib/printSaidaAgendamento";
 import { peekScrollAnchor, scheduleScrollRestore } from "@shared/lib/preserveScroll";
 import { sameClientName } from "@industrializacao/lib/permissions";
@@ -53,7 +53,23 @@ export default function FiltracaoTab({ readOnly = false, lockedCliente = "" }) {
                 readOnly ? Promise.resolve([]) : entities.clientes.list(),
                 entities.elementos_filtrantes.list("-created_date"),
             ]);
-            setFiltracoes(aligned.rows);
+            let rows = aligned.rows;
+            const emUso = (elems || []).find((e) => e.status === "Em uso");
+            if (emUso) {
+                rows = aplicarFiltroEmUsoNasPendentes(rows, emUso);
+                if (!readOnly) {
+                    try {
+                        const synced = await vincularFiltroPendenteAoFiltroEmUso(entities, emUso, {
+                            filtracoes: aligned.rows,
+                        });
+                        rows = synced.rows;
+                    }
+                    catch (err) {
+                        console.error("[Filtração] Falha ao alinhar filtro dos pendentes de análise:", err);
+                    }
+                }
+            }
+            setFiltracoes(rows);
             setClientes(cliens);
             setElementos(elems);
         }

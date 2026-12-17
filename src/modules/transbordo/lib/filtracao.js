@@ -164,6 +164,7 @@ export async function getFiltroEmUso(entities) {
 /**
  * Coloca um elemento Em uso.
  * O que estava Em uso passa automaticamente para Descartado.
+ * Filtrações pendentes de análise acompanham o novo cartucho.
  */
 export async function promoverFiltroEmUso(entities, elementoId, elementosAtuais = []) {
   if (!elementoId) return null;
@@ -179,7 +180,23 @@ export async function promoverFiltroEmUso(entities, elementoId, elementosAtuais 
       entities.elementos_filtrantes.update(e.id, { status: "Descartado" })
     )
   );
-  return entities.elementos_filtrantes.update(elementoId, { status: "Em uso" });
+  const promoted = await entities.elementos_filtrantes.update(elementoId, {
+    status: "Em uso",
+  });
+  const atual = lista.find((e) => e.id === elementoId);
+  const filtro = {
+    id: promoted?.id || elementoId,
+    codigo: promoted?.codigo || atual?.codigo || "",
+  };
+  try {
+    await vincularFiltroPendenteAoFiltroEmUso(entities, filtro);
+  } catch (err) {
+    console.error(
+      "[Filtração] Falha ao atualizar filtro dos pendentes de análise:",
+      err
+    );
+  }
+  return promoted;
 }
 
 export const STATUS_ELEMENTO = ["Em uso", "Almoxarifado", "Descartado"];
@@ -226,6 +243,60 @@ export function volumeTotalPorFiltro(filtracoes = []) {
 /** SAE informado — o tanque deixa de estar pendente de resultado. */
 export function filtracaoTemSae(filtracao) {
   return filtracao?.sae !== null && filtracao?.sae !== undefined && filtracao?.sae !== "";
+}
+
+function filtroPendentePatch(filtracao, filtro) {
+  if (!filtracao?.id || !filtro?.id || filtracaoTemSae(filtracao)) return null;
+  const codigo = filtro.codigo || "";
+  if (
+    filtracao.filtro_id === filtro.id &&
+    String(filtracao.filtro_codigo || "") === String(codigo)
+  ) {
+    return null;
+  }
+  return { id: filtracao.id, filtro_id: filtro.id, filtro_codigo: codigo };
+}
+
+/** Espelha o cartucho Em uso só nas filtrações ainda sem SAE. */
+export function aplicarFiltroEmUsoNasPendentes(filtracoes = [], filtro) {
+  if (!filtro?.id) return filtracoes || [];
+  return (filtracoes || []).map((filtracao) => {
+    const patch = filtroPendentePatch(filtracao, filtro);
+    if (!patch) return filtracao;
+    return {
+      ...filtracao,
+      filtro_id: patch.filtro_id,
+      filtro_codigo: patch.filtro_codigo,
+    };
+  });
+}
+
+/**
+ * Grava o filtro Em uso nas filtrações pendentes de análise.
+ * Tanques já analisados mantêm o cartucho histórico.
+ */
+export async function vincularFiltroPendenteAoFiltroEmUso(
+  entities,
+  filtro,
+  { filtracoes = null, persist = true } = {}
+) {
+  const list = filtracoes || (await entities.filtracoes.list("-created_date"));
+  const rows = aplicarFiltroEmUsoNasPendentes(list, filtro);
+  const patches = [];
+  for (const filtracao of list || []) {
+    const patch = filtroPendentePatch(filtracao, filtro);
+    if (patch) patches.push(patch);
+  }
+  if (persist && patches.length > 0 && entities?.filtracoes) {
+    if (entities.filtracoes.bulkUpdate) {
+      await entities.filtracoes.bulkUpdate(patches);
+    } else {
+      await Promise.all(
+        patches.map(({ id, ...changes }) => entities.filtracoes.update(id, changes))
+      );
+    }
+  }
+  return { rows, patches };
 }
 
 /**
@@ -547,14 +618,19 @@ async function resolveFiltracaoOmitida(entities, vasilhame) {
 /**
  * Cria ou atualiza registro de filtração ligado a um vasilhame.
  * Ignora Tankagem, outros tipos, tanque fracionado e tanque omitido na Filtração.
- * Em update, nunca sobrescreve SAE / partículas / filtro já lançados.
+ * Em update, nunca sobrescreve SAE / partículas.
+ * Pendente de análise acompanha o filtro Em uso informado em extras.
+ * Analisada mantém o filtro já lançado.
  */
 export async function upsertFiltracaoForVasilhame(entities, vasilhame, extras = {}) {
   if (!vasilhame?.id || !isFiltracaoElegivel(vasilhame)) return null;
   const existing = await entities.filtracoes.filter({ vasilhame_id: vasilhame.id });
   if (existing.length > 0) {
     const patch = syncFiltracaoFromVasilhame(vasilhame);
-    if (!existing[0].filtro_id && extras.filtro_id) {
+    if (!filtracaoTemSae(existing[0]) && extras.filtro_id) {
+      patch.filtro_id = extras.filtro_id;
+      patch.filtro_codigo = extras.filtro_codigo || "";
+    } else if (!existing[0].filtro_id && extras.filtro_id) {
       patch.filtro_id = extras.filtro_id;
       patch.filtro_codigo = extras.filtro_codigo || "";
     }

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { BarChart3, CalendarDays, FlaskConical, Gauge, Package } from 'lucide-react';
+import { BarChart3, CalendarDays, FlaskConical, Gauge } from 'lucide-react';
 import { fmtNumber, fmtVolume } from '@/i18n/formatters';
 import { formatParticulaCount } from '@transbordo/lib/filtracao';
 import { MONTHLY_VOLUME_GOAL } from '@filtracao/lib/homeMetrics';
@@ -148,7 +148,6 @@ export function WeekVolumeKpiCard({
   title,
   weekVolume,
   analyzedWeekCount,
-  weekProducts = [],
   weekPeriodText,
 }) {
   return (
@@ -171,34 +170,8 @@ export function WeekVolumeKpiCard({
         </p>
       </div>
 
-      <div className="mt-auto space-y-2 pt-1">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-          <Package className="w-3.5 h-3.5" />
-          Produtos filtrados
-        </div>
-        {weekProducts.length === 0 ? (
-          <p className="text-xs text-muted-foreground">Nenhum produto filtrado nesta semana.</p>
-        ) : (
-          <ul className="space-y-1.5 max-h-[7.5rem] overflow-y-auto pr-1">
-            {weekProducts.map((product) => (
-              <li
-                key={product.name}
-                className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/40 px-2.5 py-1.5"
-              >
-                <span className="text-xs font-medium text-foreground truncate" title={product.name}>
-                  {product.name}
-                </span>
-                <span className="text-[11px] tabular-nums text-muted-foreground shrink-0">
-                  {fmtVolume(Math.round(product.volume || 0))}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
       {weekPeriodText && (
-        <p className="text-[11px] text-muted-foreground pt-1 border-t border-border/60">
+        <p className="text-[11px] text-muted-foreground mt-auto pt-1 border-t border-border/60">
           {weekPeriodText}
         </p>
       )}

@@ -200,6 +200,36 @@ const withoutId = {
   ],
 };
 
+const header = {
+  id: "header",
+  origem: "transbordo",
+  tipo: "Vasilhame",
+  status: "No Pátio",
+  placa: "31362-8",
+  barril: "",
+  numero_op: null,
+  volume: 2841,
+  fracionado: false,
+  created_at: "2026-12-11T08:00:00Z",
+  validacao_meta: {
+    tipo: "granel_transbordo",
+    transbordo_payload: { destinos: [{ placa: "31362-8" }] },
+  },
+};
+const unifiedHeader = await unifyDuplicateVasilhames([header, withId], api);
+assert(
+  !unifiedHeader.deletedIds.includes("header"),
+  "cabeçalho de validação não pode ser apagado ao unificar a placa"
+);
+assert(
+  unifiedHeader.kept.some((row) => row.id === "header"),
+  "cabeçalho de validação permanece na lista"
+);
+assert(
+  unifiedHeader.kept.some((row) => row.id === "a"),
+  "tanque operacional da mesma placa permanece"
+);
+
 const unified = await unifyDuplicateVasilhames([withId, withoutId], api);
 assert(unified.deletedIds.length === 1, "remove a duplicata");
 assert(unified.deletedIds[0] === "b", "remove o órfão sem ID");

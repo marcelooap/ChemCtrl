@@ -17,6 +17,7 @@ import { buildEntradaEtiquetaModel, entradaEtiquetaOptionLabel, getEntradaLotes,
 export const EMBALAGEM_ORIGEM_GRANEL_OPTIONS = [
     "ORIGEM SUPERIOR",
     "ORIGEM INFERIOR",
+    "CONTAGEM PARTICULA",
 ];
 function resolveInitialLoteIndex(lotes, initialLote) {
     const key = String(initialLote || "").trim().toLowerCase();
@@ -30,7 +31,7 @@ export default function EntradaEtiquetaDialog({ open, onOpenChange, entrada, ent
 initialLote = "", 
 /**
  * Quando informado, substitui o campo embalagem da etiqueta por um select
- * (ex.: ORIGEM SUPERIOR / ORIGEM INFERIOR no print de granel no OP).
+ * (ex.: ORIGEM SUPERIOR / ORIGEM INFERIOR / CONTAGEM PARTICULA no print de granel no OP).
  */
 embalagemOptions = null, }) {
     const { t, i18n } = useTranslation();
@@ -202,7 +203,7 @@ embalagemOptions = null, }) {
                                                 ? `${fmtNumber(Math.round(Number(model.netWeight)), { minimumFractionDigits: 0, maximumFractionDigits: 0 }, i18n.language)} kg`
                                                 : "—" })] }), _jsxs("div", { className: "rounded-lg bg-muted/50 p-3", children: [_jsx("p", { className: "text-xs text-muted-foreground mb-0.5", children: t("containers.fields.grossWeight") }), _jsx("p", { className: "font-semibold", children: model.grossWeight != null
                                                 ? `${fmtNumber(Math.round(Number(model.grossWeight)), { minimumFractionDigits: 0, maximumFractionDigits: 0 }, i18n.language)} kg`
-                                                : "—" })] })] })) : null, hasEmbalagemChoices ? (_jsxs("div", { className: "rounded-lg border border-border bg-muted/30 px-3 py-3", children: [_jsxs("div", { className: "text-xs font-medium text-muted-foreground mb-2", children: [t("containers.vasilhames.printLabelEmbalagem"), " *"] }), _jsx(RadioGroup, { value: embalagemChoice || embalagemChoices[0] || "", onValueChange: setEmbalagemChoice, className: "grid grid-cols-1 sm:grid-cols-2 gap-2", children: embalagemChoices.map((opt) => {
+                                                : "—" })] })] })) : null, hasEmbalagemChoices ? (_jsxs("div", { className: "rounded-lg border border-border bg-muted/30 px-3 py-3", children: [_jsxs("div", { className: "text-xs font-medium text-muted-foreground mb-2", children: [t("containers.vasilhames.printLabelEmbalagem"), " *"] }), _jsx(RadioGroup, { value: embalagemChoice || embalagemChoices[0] || "", onValueChange: setEmbalagemChoice, className: `grid grid-cols-1 gap-2 ${embalagemChoices.length >= 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`, children: embalagemChoices.map((opt) => {
                                         const selected = embalagemChoice === opt;
                                         const id = `entrada-etiqueta-embalagem-${opt.replace(/\s+/g, "-").toLowerCase()}`;
                                         return (_jsxs("label", { htmlFor: id, className: `flex items-center gap-2 rounded-lg border px-3 py-2.5 cursor-pointer transition-colors ${selected

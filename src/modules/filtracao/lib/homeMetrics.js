@@ -220,20 +220,6 @@ export function buildFiltracaoHomeMetrics(filtracoes = [], now = moment()) {
 
   const weekOperations = aggregateOperationsByCodigo(weekRows);
 
-  const weekProductMap = new Map();
-  for (const row of analyzedThisWeek) {
-    const name = String(row?.produto_nome || row?.produto_codigo || '').trim();
-    if (!name) continue;
-    const key = name.toUpperCase();
-    const prev = weekProductMap.get(key) || { name, volume: 0, count: 0 };
-    prev.volume += Number(row.volume) || 0;
-    prev.count += 1;
-    weekProductMap.set(key, prev);
-  }
-  const weekProducts = Array.from(weekProductMap.values()).sort(
-    (a, b) => b.volume - a.volume || a.name.localeCompare(b.name, 'pt-BR')
-  );
-
   return {
     monthVolume,
     weekVolume,
@@ -244,7 +230,6 @@ export function buildFiltracaoHomeMetrics(filtracoes = [], now = moment()) {
     monthOperationsCount,
     monthTransfersCount,
     weekVolumeByDay,
-    weekProducts,
     saeAverage,
     saeSamples: saeValues.length,
     particleAverages,

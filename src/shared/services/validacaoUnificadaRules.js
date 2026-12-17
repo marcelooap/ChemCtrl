@@ -71,6 +71,45 @@ export function isValidacaoAprovada(row) {
 }
 
 /**
+ * Cabeçalho da tela de Validação gravado em `01_vasilhames`.
+ * Não é o tanque operacional: a unificação do pátio não pode apagá-lo.
+ */
+export function isCabecalhoValidacaoVasilhame(row) {
+  const meta = row?.validacao_meta;
+  const parsed =
+    meta && typeof meta === 'object'
+      ? meta
+      : typeof meta === 'string'
+        ? (() => {
+            try {
+              const value = JSON.parse(meta);
+              return value && typeof value === 'object' ? value : null;
+            } catch {
+              return null;
+            }
+          })()
+        : null;
+  if (!parsed) return false;
+  return Boolean(
+    parsed.tipo ||
+      parsed.transbordo_payload ||
+      parsed.granel_payload ||
+      parsed.entrada_payload
+  );
+}
+
+/**
+ * Cabeçalho que já foi materializado ou restaurado.
+ * Continua na Validação e sai das listas operacionais do pátio.
+ */
+export function isCabecalhoHistoricoValidacao(row) {
+  if (!isCabecalhoValidacaoVasilhame(row)) return false;
+  const meta = row.validacao_meta;
+  const parsed = meta && typeof meta === 'object' ? meta : null;
+  return parsed?.cabecalho_historico === true || parsed?.restaurado === true;
+}
+
+/**
  * Resolve automaticamente a tabela de destino e o valor inicial da coluna `validacao`
  * segundo a Matriz Obrigatória da arquitetura unificada:
  *

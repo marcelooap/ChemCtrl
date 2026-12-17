@@ -65,12 +65,12 @@ function sortByCreatedDesc(a, b) {
  * @param {object} params
  * @param {'INDUSTRIALIZACAO'|'TRANSBORDO'} params.modulo
  * @param {boolean} [params.onlyPending=false]
- * @param {number} [params.limit=300]
+ * @param {number} [params.limit=1000]
  */
 export async function listValidacoesUnificadas({
   modulo = VALIDACAO_MODULO.TRANSBORDO,
   onlyPending = false,
-  limit = 300,
+  limit = 1000,
 } = {}) {
   assertConfigured('list');
   const isInd = String(modulo).toUpperCase() === VALIDACAO_MODULO.INDUSTRIALIZACAO;

@@ -39,6 +39,7 @@ import {
   excluirValidacao,
   filterValidacoesTransbordo,
   resumoQuantidadeValidacao,
+  restaurarValidacoesTransbordoApagadas,
 } from "@transbordo/lib/validacaoTransbordo";
 import {
   VALIDACAO_MODULO,
@@ -59,6 +60,20 @@ const PERM = "tb_validacao";
 function formatNumero(n) {
   const num = Number(n) || 0;
   return String(num).padStart(2, "0");
+}
+
+/** Data operacional do registro, no formato da operação (dd/mm/aaaa). */
+function formatDataRegistro(validacao) {
+  const raw =
+    validacao?.data ||
+    (validacao?.created_at ? String(validacao.created_at).slice(0, 10) : "");
+  if (!raw) return "-";
+  const iso = String(raw).slice(0, 10);
+  const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (match) return `${match[3]}/${match[2]}/${match[1]}`;
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return String(raw);
+  return parsed.toLocaleDateString("pt-BR");
 }
 
 /** Prioriza a coluna `validacao` (fonte de verdade); `status` só como fallback legado. */
@@ -246,12 +261,13 @@ export default function Validacao() {
       // Heal de lotes roda em segundo plano sem bloquear o primeiro paint.
       void (async () => {
         try {
+          const restored = await restaurarValidacoesTransbordoApagadas();
           const heal = await healValidacoesLotes({
             estoqueRows: workspace.estoque || [],
             transbordos: workspace.transbordos || [],
             validacoes: valsInitial,
           });
-          if (heal?.validacoes > 0) {
+          if (restored > 0 || heal?.validacoes > 0) {
             const refreshed = await listValidacoesUnificadas({
               modulo: VALIDACAO_MODULO.TRANSBORDO,
             });
@@ -305,6 +321,8 @@ export default function Validacao() {
     return validacoes.filter((v) => {
       const fields = [
         formatNumero(v.numero),
+        formatDataRegistro(v),
+        v.data,
         v.produto_codigo,
         v.produto_nome,
         v.cliente_nome,
@@ -584,9 +602,10 @@ export default function Validacao() {
       {/* Table */}
       <div className="bg-card rounded-xl border border-border shadow-sm flex flex-col flex-1 min-h-0 overflow-hidden">
         <div className="overflow-auto flex-1 min-h-0">
-          <table className="w-full min-w-[1080px] table-fixed text-sm">
+            <table className="w-full min-w-[1180px] table-fixed text-sm">
             <colgroup>
               <col className="w-[72px]" />
+              <col className="w-[96px]" />
               <col className="w-[12%]" />
               <col className="w-[170px]" />
               <col className="w-[16%]" />
@@ -600,6 +619,9 @@ export default function Validacao() {
               <tr className="text-left text-xs text-muted-foreground border-b border-border bg-muted/40 uppercase sticky top-0 z-10">
                 <th className="px-3 py-3 font-medium whitespace-nowrap">
                   {t("transbordo.validacao.table.id")}
+                </th>
+                <th className="px-3 py-3 font-medium whitespace-nowrap">
+                  {t("transbordo.validacao.table.data", { defaultValue: "Data" })}
                 </th>
                 <th className="px-3 py-3 font-medium whitespace-nowrap">
                   {t("transbordo.validacao.table.operador")}
@@ -631,7 +653,7 @@ export default function Validacao() {
               {filtered.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={10}
                     className="px-5 py-10 text-center text-muted-foreground"
                   >
                     {t("transbordo.validacao.empty")}
@@ -667,6 +689,9 @@ export default function Validacao() {
                             </span>
                           ) : null}
                         </span>
+                      </td>
+                      <td className="px-3 py-3 align-middle text-foreground whitespace-nowrap tabular-nums">
+                        {formatDataRegistro(v)}
                       </td>
                       <td className="px-3 py-3 align-middle text-foreground">
                         <span

@@ -38,6 +38,7 @@ import {
 export const EMBALAGEM_ORIGEM_GRANEL_OPTIONS = [
   "ORIGEM SUPERIOR",
   "ORIGEM INFERIOR",
+  "CONTAGEM PARTICULA",
 ];
 
 function resolveInitialLoteIndex(lotes, initialLote) {
@@ -58,7 +59,7 @@ export default function EntradaEtiquetaDialog({
   initialLote = "",
   /**
    * Quando informado, substitui o campo embalagem da etiqueta por um select
-   * (ex.: ORIGEM SUPERIOR / ORIGEM INFERIOR no print de granel no OP).
+   * (ex.: ORIGEM SUPERIOR / ORIGEM INFERIOR / CONTAGEM PARTICULA no print de granel no OP).
    */
   embalagemOptions = null,
 }) {
@@ -401,7 +402,9 @@ export default function EntradaEtiquetaDialog({
                 <RadioGroup
                   value={embalagemChoice || embalagemChoices[0] || ""}
                   onValueChange={setEmbalagemChoice}
-                  className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                  className={`grid grid-cols-1 gap-2 ${
+                    embalagemChoices.length >= 3 ? "sm:grid-cols-3" : "sm:grid-cols-2"
+                  }`}
                 >
                   {embalagemChoices.map((opt) => {
                     const selected = embalagemChoice === opt;

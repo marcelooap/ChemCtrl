@@ -19,6 +19,7 @@ import {
   calculateFIFOAllocation,
   expandOrigensForFifo,
 } from "@transbordo/lib/fifo";
+import { isCabecalhoValidacaoVasilhame } from "@shared/services/validacaoUnificadaRules";
 import {
   TIPOS_NAO_VASILHAME,
   VOLUME_PADRAO_EMBALAGEM,
@@ -2254,6 +2255,9 @@ export async function unifyDuplicateVasilhames(
     }
     const tipo = v.tipo || "Vasilhame";
     if (TIPOS_NAO_VASILHAME.has(tipo)) return false;
+    // O cabeçalho da validação pode repetir a placa do destino. Unificar
+    // essa linha com o tanque do pátio apagava o histórico já validado.
+    if (isCabecalhoValidacaoVasilhame(v)) return false;
     // Embalagens unitárias (bombona/tambor/IBC) não unificam por placa sintética
     if (isDestinoEmbalagemUnitaria(tipo) || isVasilhameLegadoEmbalado(tipo)) {
       return false;
