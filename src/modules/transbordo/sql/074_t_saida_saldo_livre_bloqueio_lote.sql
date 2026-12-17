@@ -110,13 +110,7 @@ begin
       from %s e
       where e.origem = 'ARMAZENAGEM'
         and e.legacy_estoque_id is not null
-        and (
-          case
-            when lower(coalesce(e.tipo_recebimento, '')) in ('embalado', 'vasilhame', 'granel')
-              then lower(e.tipo_recebimento) = 'embalado'
-            else coalesce(e.embalado, false)
-          end
-        )
+        and upper(btrim(coalesce(e.tipo_recebimento, ''))) = 'EMBALADO'
         and t_norm_txt(e.produto_codigo) = t_norm_txt($1)
         and t_norm_txt(coalesce(e.lote, '')) = t_norm_txt(coalesce($2, ''))
         and lower(trim(coalesce(nullif(trim(e.unidade_medida), ''), 'kg'))) = $3
