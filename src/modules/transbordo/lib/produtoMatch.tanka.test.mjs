@@ -10,6 +10,7 @@ import {
   mapIndContainersAsFracionadoVasilhames,
   mergeVasilhamesComIndFracionados,
   matchesProdutoOperacionalTanka,
+  nomesCodigosProdutoTankaEquivalentes,
   normCodigoProduto,
   resolveProdutoFracionadoDestino,
 } from "./produtoMatch.js";
@@ -91,6 +92,73 @@ describe("matchesProdutoOperacionalTanka", () => {
       }),
       false
     );
+  });
+
+  it("casa tanka do HS 8785 quando a ordem Veolia é HS 8782 DW", () => {
+    const tanka = {
+      id: "tanka-8785",
+      produto_id: "prod-8785",
+      produto_nome: "PROSOLV HS 8785",
+      cliente_nome: "VEOLIA",
+    };
+    assert.equal(
+      matchesProdutoOperacionalTanka(tanka, {
+        produtoId: "prod-8782",
+        produtoCodigo: "5032146",
+        produtoNome: "PROSOLV HS 8782 DW",
+        clienteNome: "VEOLIA",
+      }),
+      true
+    );
+  });
+
+  it("casa tanka do HS 8782 DW quando a ordem Veolia é HS 8785", () => {
+    const tanka = {
+      id: "tanka-8782",
+      produto_id: "prod-8782",
+      produto_nome: "PROSOLV HS 8782 DW",
+      cliente_nome: "VEOLIA",
+    };
+    assert.equal(
+      matchesProdutoOperacionalTanka(tanka, {
+        produtoId: "prod-8785",
+        produtoCodigo: "5032146",
+        produtoNome: "PROSOLV HS 8785",
+        clienteNome: "VEOLIA",
+      }),
+      true
+    );
+  });
+
+  it("não expande o par HS 8782/8785 para outro cliente", () => {
+    const tanka = {
+      id: "tanka-8785",
+      produto_id: "prod-8785",
+      produto_nome: "PROSOLV HS 8785",
+      cliente_nome: "VEOLIA",
+    };
+    assert.equal(
+      matchesProdutoOperacionalTanka(tanka, {
+        produtoId: "prod-8782",
+        produtoCodigo: "5032146",
+        produtoNome: "PROSOLV HS 8782 DW",
+        clienteNome: "BAKER HUGHES",
+      }),
+      false
+    );
+  });
+});
+
+describe("nomesCodigosProdutoTankaEquivalentes", () => {
+  it("lista os dois nomes Veolia do mesmo saldo de tanka", () => {
+    const equivalentes = nomesCodigosProdutoTankaEquivalentes({
+      produtoNome: "PROSOLV HS 8782 DW",
+      produtoCodigo: "5032146",
+      clienteNome: "VEOLIA",
+    });
+    assert.ok(equivalentes.nomes.includes("PROSOLV HS 8785"));
+    assert.ok(equivalentes.nomes.includes("PROSOLV HS 8782 DW"));
+    assert.ok(equivalentes.codigos.includes("5032146"));
   });
 });
 

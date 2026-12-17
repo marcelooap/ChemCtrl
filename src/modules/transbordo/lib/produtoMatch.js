@@ -62,6 +62,40 @@ export function isClienteReda(clienteNome) {
   return nome === "REDA" || nome === "REDA ENERGY" || nome.startsWith("REDA ");
 }
 
+/** Cliente Veolia (cadastro: VEOLIA ou variações). */
+export function isClienteVeolia(clienteNome) {
+  const nome = normProdutoKey(clienteNome);
+  if (!nome) return false;
+  return nome === "VEOLIA" || nome.startsWith("VEOLIA ");
+}
+
+/**
+ * Veolia: PROSOLV HS 8782 DW e PROSOLV HS 8785 são o mesmo produto físico
+ * (mesmo código). O saldo de tanka fica no estoque 8785.
+ * Na ordem, o operador pode escolher qualquer um dos nomes; o tanque de
+ * destino (vasilhame) permanece com o produto selecionado.
+ *
+ * O código sozinho não distingue os dois nomes — o casamento do grupo é pelo nome.
+ */
+export const PRODUTOS_TANKA_COMERCIAL_EQUIVALENTE = [
+  {
+    clienteNomes: ["VEOLIA"],
+    estoque: {
+      nomes: ["PROSOLV HS 8785", "PROSOLVE HS 8785", "PROSOLV HS8785"],
+      codigos: ["5032146"],
+    },
+    comercial: {
+      nomes: [
+        "PROSOLV HS 8782 DW",
+        "PROSOLVE HS 8782 DW",
+        "PROSOLV HS8782DW",
+        "PROSOLV HS 8782",
+      ],
+      codigos: ["5032146"],
+    },
+  },
+];
+
 /** Código só numérico: dígitos sem zeros à esquerda; alfanumérico: normProdutoKey. */
 export function normCodigoProduto(code) {
   const raw = String(code ?? "").trim();
@@ -166,6 +200,65 @@ function ctxMatchesAliasSide(ctx, side) {
   return (side?.codigos || []).some((c) =>
     sameProdutoCodigo(ctx?.produtoCodigo, c)
   );
+}
+
+function ctxMatchesNomeSide(ctx, side) {
+  const pidNome = normProdutoKey(ctx?.produtoNome);
+  if (!pidNome) return false;
+  return (side?.nomes || []).some((n) => {
+    const alias = normProdutoKey(n);
+    return alias && alias === pidNome;
+  });
+}
+
+function clientePermiteEquivalenciaComercial(grupo, clienteNome) {
+  const informado = String(clienteNome || "").trim();
+  if (!informado) return true;
+  return (grupo?.clienteNomes || []).some((nome) => {
+    const alias = normProdutoKey(nome);
+    const atual = normProdutoKey(informado);
+    return alias && atual && (atual === alias || atual.startsWith(`${alias} `));
+  });
+}
+
+function findGrupoComercialEquivalente(ctx, clienteNome) {
+  for (const grupo of PRODUTOS_TANKA_COMERCIAL_EQUIVALENTE) {
+    if (!clientePermiteEquivalenciaComercial(grupo, clienteNome)) continue;
+    if (
+      ctxMatchesNomeSide(ctx, grupo.estoque) ||
+      ctxMatchesNomeSide(ctx, grupo.comercial)
+    ) {
+      return grupo;
+    }
+  }
+  return null;
+}
+
+/**
+ * Nomes e códigos do par comercial (estoque físico + nome de destino).
+ * Vazio quando o produto não pertence ao grupo.
+ */
+export function nomesCodigosProdutoTankaEquivalentes(
+  { produtoNome, produtoCodigo, clienteNome } = {}
+) {
+  const grupo = findGrupoComercialEquivalente(
+    { produtoNome, produtoCodigo },
+    clienteNome
+  );
+  if (!grupo) return { nomes: [], codigos: [] };
+  const nomes = [];
+  const codigos = [];
+  for (const side of [grupo.estoque, grupo.comercial]) {
+    for (const nome of side?.nomes || []) {
+      const label = String(nome || "").trim();
+      if (label && !nomes.includes(label)) nomes.push(label);
+    }
+    for (const codigo of side?.codigos || []) {
+      const code = String(codigo || "").trim();
+      if (code && !codigos.includes(code)) codigos.push(code);
+    }
+  }
+  return { nomes, codigos };
 }
 
 /**
@@ -332,7 +425,7 @@ export function mergeVasilhamesComIndFracionados(
  * equivalentes (receita Industrialização e mapa fixo MP→PA).
  */
 export function collectContextosProdutoTanka(
-  { produtoId, produtoNome, produtoCodigo } = {},
+  { produtoId, produtoNome, produtoCodigo, clienteNome } = {},
   recipes = []
 ) {
   const base = {
@@ -363,6 +456,18 @@ export function collectContextosProdutoTanka(
         produtoNome: pair.pa?.nomes?.[0] || "",
       });
     }
+  }
+
+  const equivalentes = nomesCodigosProdutoTankaEquivalentes({
+    produtoNome: base.produtoNome,
+    produtoCodigo: base.produtoCodigo,
+    clienteNome,
+  });
+  for (const nome of equivalentes.nomes) {
+    pushContexto(map, {
+      produtoNome: nome,
+      produtoCodigo: equivalentes.codigos[0] || base.produtoCodigo,
+    });
   }
 
   return Array.from(map.values());
@@ -429,7 +534,7 @@ export function matchesProdutoOperacionalTanka(
   { requireCliente = false } = {}
 ) {
   const contextos = collectContextosProdutoTanka(
-    { produtoId, produtoNome, produtoCodigo },
+    { produtoId, produtoNome, produtoCodigo, clienteNome },
     recipes
   );
   return contextos.some((ctx) =>

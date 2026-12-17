@@ -181,7 +181,7 @@ export default function DayTransfersTrackingList({
               className="rounded-lg border border-border bg-muted/25 dark:bg-slate-900/50 hover:bg-muted/45 dark:hover:bg-slate-800/60 transition-colors px-3.5 py-2"
             >
               {/* Mesma trilha em todos os cards: label e valor compartilham o início da coluna. */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[5.25rem_minmax(0,1.15fr)_minmax(0,1.25fr)_6.5rem_minmax(0,1fr)] gap-x-4 gap-y-1.5 items-start min-w-0">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-[5.25rem_minmax(0,1.05fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_6.5rem_minmax(0,1fr)] gap-x-4 gap-y-1.5 items-start min-w-0">
                 <div className="min-w-0 flex flex-col items-start gap-1">
                   <p className="text-[11px] text-muted-foreground leading-none">
                     Código
@@ -201,6 +201,18 @@ export default function DayTransfersTrackingList({
                     fromList={op.dePara?.fromList}
                     toList={op.dePara?.toList}
                   />
+                </div>
+
+                <div className="min-w-0 flex flex-col items-start gap-1">
+                  <p className="text-[11px] text-muted-foreground leading-none">
+                    Produto
+                  </p>
+                  <p
+                    className="text-sm text-foreground/90 truncate leading-5 w-full"
+                    title={op.produto}
+                  >
+                    {op.produto || "—"}
+                  </p>
                 </div>
 
                 <div className="min-w-0 flex flex-col items-start gap-1">

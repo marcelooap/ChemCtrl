@@ -38,6 +38,7 @@ import {
   mapIndContainersAsFracionadoVasilhames,
   mergeVasilhamesComIndFracionados,
   resolveProdutoFracionadoDestino,
+  nomesCodigosProdutoTankaEquivalentes,
 } from "@transbordo/lib/produtoMatch";
 
 const INPUT_EDITABLE = "bg-card";
@@ -252,6 +253,19 @@ export default function DestinoCard({
     produtoCodigo,
     clienteNome,
   });
+  const equivalentesTanka = nomesCodigosProdutoTankaEquivalentes({
+    produtoNome: produtoFracionadoCtx.produtoNome || produtoNome,
+    produtoCodigo: produtoFracionadoCtx.produtoCodigo || produtoCodigo,
+    clienteNome,
+  });
+  const produtoNomesFracionado = [
+    ...(produtoFracionadoCtx.produtoNomes || []),
+    ...equivalentesTanka.nomes,
+  ];
+  const produtoCodigosFracionado = [
+    ...(produtoFracionadoCtx.produtoCodigos || []),
+    ...equivalentesTanka.codigos,
+  ];
 
   const vasilhamesParaFracionado = mergeVasilhamesComIndFracionados(
     vasilhames,
@@ -268,8 +282,8 @@ export default function DestinoCard({
     validacoesPendentes,
     produtoId: produtoFracionadoCtx.produtoId,
     produtoNome: produtoFracionadoCtx.produtoNome,
-    produtoNomes: produtoFracionadoCtx.produtoNomes || [],
-    produtoCodigos: produtoFracionadoCtx.produtoCodigos || [],
+    produtoNomes: produtoNomesFracionado,
+    produtoCodigos: produtoCodigosFracionado,
     excludeValidacaoId,
   });
 
@@ -658,7 +672,7 @@ export default function DestinoCard({
                     produtoFracionadoCtx.produtoNome || produtoNome;
                   const fracionadoCtxNomes = [
                     fracionadoCtxNome,
-                    ...(produtoFracionadoCtx.produtoNomes || []),
+                    ...produtoNomesFracionado,
                   ]
                     .map((n) => String(n || "").trim().toLowerCase())
                     .filter(Boolean);

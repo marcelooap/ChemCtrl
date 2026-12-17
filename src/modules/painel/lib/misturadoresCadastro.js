@@ -146,34 +146,15 @@ export async function listMisturadoresCadastro() {
 
 /**
  * Nomes dos misturadores ativos para o dropdown de início/edição de produção.
- * Regra de filtro por cliente:
- * - Se houver misturadores cadastrados para o cliente da OP, retorna somente eles.
- * - Caso contrário, retorna todos os misturadores sem cliente cadastrado.
+ * Sempre retorna todos os misturadores cadastrados e ativos, independentemente
+ * do cliente da OP. O vínculo de cliente no cadastro permanece apenas informativo.
  */
-export async function listMisturadoresAtivos(clientName = null) {
+export async function listMisturadoresAtivos() {
   const rows = await listMisturadoresCadastro();
   const ativos = rows.filter((r) => r.ativo !== false && normalizeMisturador(r.nome));
 
   if (!ativos.length) {
     return sortMisturadores(MISTURADORES_FALLBACK.map(normalizeMisturador), (n) => n);
-  }
-
-  const targetClient = normalizeCliente(clientName).toUpperCase();
-  if (targetClient) {
-    const byClient = ativos.filter(
-      (r) => normalizeCliente(r.cliente).toUpperCase() === targetClient
-    );
-    if (byClient.length > 0) {
-      return sortMisturadores(
-        byClient.map((r) => normalizeMisturador(r.nome)),
-        (n) => n
-      );
-    }
-    const withoutClient = ativos.filter((r) => !normalizeCliente(r.cliente));
-    return sortMisturadores(
-      withoutClient.map((r) => normalizeMisturador(r.nome)),
-      (n) => n
-    );
   }
 
   return sortMisturadores(

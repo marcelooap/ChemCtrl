@@ -407,8 +407,12 @@ function matchesProdutoFracionado(
     rowProdutoCodigo = "",
   } = {}
 ) {
-  if (produtoId && rowProdutoId) {
-    return String(rowProdutoId) === String(produtoId);
+  if (
+    produtoId &&
+    rowProdutoId &&
+    String(rowProdutoId) === String(produtoId)
+  ) {
+    return true;
   }
 
   const acceptedNomes = [

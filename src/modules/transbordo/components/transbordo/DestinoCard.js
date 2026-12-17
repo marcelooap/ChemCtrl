@@ -15,7 +15,7 @@ function formatVolumeFracionadoAtual(volume) {
 import { TIPOS_EMBALAGEM_DESTINO, VOLUME_PADRAO_EMBALAGEM, isDestinoEstoqueEmbalado, isVasilhameLegadoEmbalado, labelTipoEmbalagem, } from "@transbordo/lib/tiposEmbalagem";
 import { VASILHAME_EM_ESTOQUE_MSG, destinoLancaTanqueDuplicado, tanqueEstaCheio, volumeAcumuladoDoTanque, } from "@transbordo/lib/vasilhameComposicao";
 import { resolveFracionadosParaEnvase } from "@transbordo/lib/validacaoTransbordo";
-import { mapIndContainersAsFracionadoVasilhames, mergeVasilhamesComIndFracionados, resolveProdutoFracionadoDestino, } from "@transbordo/lib/produtoMatch";
+import { mapIndContainersAsFracionadoVasilhames, mergeVasilhamesComIndFracionados, resolveProdutoFracionadoDestino, nomesCodigosProdutoTankaEquivalentes, } from "@transbordo/lib/produtoMatch";
 const INPUT_EDITABLE = "bg-card";
 function isRealVasilhameId(id) {
     if (id == null || id === "")
@@ -178,6 +178,19 @@ validacoesPendentes = [], excludeValidacaoId = null, }) {
         produtoCodigo,
         clienteNome,
     });
+    const equivalentesTanka = nomesCodigosProdutoTankaEquivalentes({
+        produtoNome: produtoFracionadoCtx.produtoNome || produtoNome,
+        produtoCodigo: produtoFracionadoCtx.produtoCodigo || produtoCodigo,
+        clienteNome,
+    });
+    const produtoNomesFracionado = [
+        ...(produtoFracionadoCtx.produtoNomes || []),
+        ...equivalentesTanka.nomes,
+    ];
+    const produtoCodigosFracionado = [
+        ...(produtoFracionadoCtx.produtoCodigos || []),
+        ...equivalentesTanka.codigos,
+    ];
     const vasilhamesParaFracionado = mergeVasilhamesComIndFracionados(vasilhames, mapIndContainersAsFracionadoVasilhames(indContainers, {
         productions: indProductions,
         transfers: indTransfers,
@@ -189,8 +202,8 @@ validacoesPendentes = [], excludeValidacaoId = null, }) {
         validacoesPendentes,
         produtoId: produtoFracionadoCtx.produtoId,
         produtoNome: produtoFracionadoCtx.produtoNome,
-        produtoNomes: produtoFracionadoCtx.produtoNomes || [],
-        produtoCodigos: produtoFracionadoCtx.produtoCodigos || [],
+        produtoNomes: produtoNomesFracionado,
+        produtoCodigos: produtoCodigosFracionado,
         excludeValidacaoId,
     });
     const selectedFracionado = fracionadoVasilhames.find((v) => (destino.vasilhame_existente_id &&
@@ -409,7 +422,7 @@ validacoesPendentes = [], excludeValidacaoId = null, }) {
                                             const fracionadoCtxNome = produtoFracionadoCtx.produtoNome || produtoNome;
                                             const fracionadoCtxNomes = [
                                                 fracionadoCtxNome,
-                                                ...(produtoFracionadoCtx.produtoNomes || []),
+                                                ...produtoNomesFracionado,
                                             ]
                                                 .map((n) => String(n || "").trim().toLowerCase())
                                                 .filter(Boolean);

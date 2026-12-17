@@ -20,6 +20,7 @@ import {
   ORIGEM_ARMAZENAGEM,
 } from "@transbordo/lib/cadastroProdutosCentral";
 import { isClienteNomeAlias } from "@transbordo/lib/saidaOrigem";
+import { matchesProdutoOperacionalTanka } from "@transbordo/lib/produtoMatch";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -708,7 +709,17 @@ export function filterProdutosByOrigem({
 
     return produtos.filter((p) => {
       if (isProdutoIndustrializacao(p)) return false;
-      return tankasComSaldo.some((t) => matchProdutoRecord(p, t));
+      return tankasComSaldo.some(
+        (t) =>
+          matchProdutoRecord(p, t) ||
+          matchesProdutoOperacionalTanka(t, {
+            produtoId: p.id,
+            produtoNome: p.produto || p.nome,
+            produtoCodigo: p.codigo,
+            clienteId,
+            clienteNome,
+          })
+      );
     });
   }
 
