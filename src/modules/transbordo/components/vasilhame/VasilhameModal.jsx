@@ -22,6 +22,10 @@ import {
 } from "@transbordo/lib/vasilhameComposicao";
 import { matchProdutoCliente } from "@transbordo/lib/cadastroProdutosCentral";
 import {
+  resolveNomeProdutoVasilhame,
+  vasilhameVeioDeTransbordoConvencional,
+} from "@transbordo/lib/produtoNomeVasilhame";
+import {
   findTanqueNoPatioDuplicado,
   VASILHAME_EM_ESTOQUE_MSG,
 } from "@transbordo/lib/vasilhameComposicao";
@@ -136,12 +140,17 @@ export default function VasilhameModal({
       setClienteId(editingVasilhame.cliente_id || "");
       setClienteNome(editingVasilhame.cliente_nome || "");
       setProdutoId(editingVasilhame.produto_id || "");
-      setProdutoNome(editingVasilhame.produto_nome || "");
+      const nomeTela = vasilhameVeioDeTransbordoConvencional(editingVasilhame)
+        ? resolveNomeProdutoVasilhame(editingVasilhame) ||
+          editingVasilhame.produto_nome ||
+          ""
+        : editingVasilhame.produto_nome || "";
+      setProdutoNome(nomeTela);
       setProdutoCodigo(editingVasilhame.produto_codigo || "");
       setProdutoDisplay(
-        editingVasilhame.produto_codigo && editingVasilhame.produto_nome
-          ? `${editingVasilhame.produto_codigo} - ${editingVasilhame.produto_nome}`
-          : editingVasilhame.produto_nome || ""
+        editingVasilhame.produto_codigo && nomeTela
+          ? `${editingVasilhame.produto_codigo} - ${nomeTela}`
+          : nomeTela
       );
       setDensidadeDoCadastro(fromCadastro);
       setDensidade(
@@ -501,9 +510,21 @@ export default function VasilhameModal({
                         setDensidadeDoCadastro(false);
                         return;
                       }
-                      setProdutoDisplay(label);
+                      const nomeEscolhido =
+                        isEditing &&
+                        vasilhameVeioDeTransbordoConvencional(editingVasilhame)
+                          ? resolveNomeProdutoVasilhame({
+                              produto_codigo: item.codigo,
+                              produto_nome: item.produto,
+                            }) || item.produto
+                          : item.produto;
+                      setProdutoDisplay(
+                        item.codigo
+                          ? `${item.codigo} - ${nomeEscolhido}`
+                          : nomeEscolhido || label
+                      );
                       setProdutoId(item.id);
-                      setProdutoNome(item.produto);
+                      setProdutoNome(nomeEscolhido);
                       setProdutoCodigo(item.codigo || "");
                       // No tanque já existente o produto físico não muda:
                       // só a identidade comercial deste vasilhame.

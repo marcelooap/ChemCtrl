@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { formatVolume } from "@transbordo/lib/format";
 import { isMateriaPrimaIndustrializacao } from "@transbordo/lib/materiaPrimaIndustrializacao";
+import { isEstoqueProdutoAcabadoIndustrializacao } from "@transbordo/lib/produtoAcabadoIndustrializacao";
 import { useTransbordoHome } from "@transbordo/hooks/useTransbordoHome";
 import {
   VolumeMonthKpiCard,
@@ -164,7 +165,9 @@ export default function Home() {
     // KPIs de estoque usam saldo_final persistido (visão resumida).
     // O recálculo FIFO completo fica na tela de Estoque.
     const estoqueOperacional = estoque.filter(
-      (e) => !isMateriaPrimaIndustrializacao(e, null)
+      (e) =>
+        !isMateriaPrimaIndustrializacao(e, null) &&
+        !isEstoqueProdutoAcabadoIndustrializacao(e)
     );
     const totalEmEstoque = estoqueOperacional.reduce(
       (sum, e) => sum + getEstoqueSaldoPersistido(e),

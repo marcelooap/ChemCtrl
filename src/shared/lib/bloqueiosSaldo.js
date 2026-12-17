@@ -248,6 +248,28 @@ export function getResumoBloqueioEstoque(index, estoqueItem) {
 }
 
 /**
+ * Saldo de embalado utilizável em saída/reserva: físico − bloqueado no pátio.
+ * Bloqueio total (ou lote legado `bloqueado` sem detalhe granular) zera o livre.
+ * Sem índice ainda carregado, devolve o físico para não piscar a tela.
+ */
+export function saldoLivreAposBloqueioEmbalado(index, estoqueItem, saldoFisico) {
+  const fisico = roundQuantidade(Math.max(0, Number(saldoFisico) || 0));
+  if (!estoqueItem || !index) return fisico;
+  const resumo = getResumoBloqueioEstoque(index, estoqueItem);
+  if (resumo.hasTotalBlock) return 0;
+  const bloqueado = Number(resumo.embalado) || 0;
+  if (!(bloqueado > 0)) return fisico;
+  return roundQuantidade(Math.max(0, fisico - bloqueado));
+}
+
+/** Quantidade de embalado indisponível por bloqueio (0 se não houver). */
+export function quantidadeBloqueadaEmbalado(index, estoqueItem, saldoFisico) {
+  const fisico = roundQuantidade(Math.max(0, Number(saldoFisico) || 0));
+  const livre = saldoLivreAposBloqueioEmbalado(index, estoqueItem, fisico);
+  return roundQuantidade(Math.max(0, fisico - livre));
+}
+
+/**
  * Verifica se um vasilhame/tanque específico está bloqueado.
  * @returns {{ bloqueado: true, items: Array, motivos: Array<string>, motivoTexto: string } | null}
  */

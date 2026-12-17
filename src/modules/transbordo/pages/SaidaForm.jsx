@@ -15,6 +15,7 @@ import {
   peekBloqueiosAtivos,
   indexBloqueiosAtivos,
   getBloqueioVasilhame,
+  saldoLivreAposBloqueioEmbalado,
   BLOQUEIOS_CHANGED_EVENT,
 } from "@shared/lib/bloqueiosSaldo";
 import SaidaDestinoSelect from "@transbordo/components/saida/SaidaDestinoSelect";
@@ -560,7 +561,8 @@ export default function SaidaForm({
     const entrada = entradas.find((e) => sameId(e.id, entradaId));
     let saldo = Number(entrada?.saldo_atual) || 0;
     saldo = aplicarCredito(saldo, creditoBaixadoEstoque(entradaId));
-    return saldo;
+    // Saída embalada só pode usar o saldo livre (físico − bloqueado no pátio).
+    return saldoLivreAposBloqueioEmbalado(bloqueiosIndex, entrada, saldo);
   };
 
   const getAvailableSaldo = (entradaId, currentIndex) => {
@@ -1238,6 +1240,22 @@ export default function SaidaForm({
         }
       });
 
+      // FIFO de embalado opera só no saldo livre. Em edição, preserva a
+      // quantidade já gravada nesta saída mesmo se o bloqueio veio depois.
+      entradas.forEach((e) => {
+        const fisico = Number(entradaSaldos[e.id]) || 0;
+        let livre = saldoLivreAposBloqueioEmbalado(bloqueiosIndex, e, fisico);
+        if (editingSaida) {
+          let usadoNestaSaida = 0;
+          for (const item of editingSaida.itens || []) {
+            if (item.tipo !== TIPO_EMBALADO && item.tipo !== "embalado") continue;
+            usadoNestaSaida += quantidadeItemParaEstoque(item, e.id);
+          }
+          if (usadoNestaSaida > livre) livre = usadoNestaSaida;
+        }
+        entradaSaldos[e.id] = livre;
+      });
+
       // Mantém linhas em branco adicionadas no formulário (placeholders
       // "Aguardando Informações") na mesma ordem — só aloca estoque nas preenchidas.
       const itensWithStock = formData.itens.map((item) => {
@@ -1511,6 +1529,7 @@ export default function SaidaForm({
         saidaAnterior: editingSaida || null,
         itensAnteriores: editingSaida?.itens || null,
         buildChave: buildReservaChave,
+        bloqueiosIndex,
       });
 
       let createdSaida = null;

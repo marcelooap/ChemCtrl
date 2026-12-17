@@ -14,6 +14,7 @@ import {
   entradaByIdMap,
   isMateriaPrimaIndustrializacao,
 } from "@transbordo/lib/materiaPrimaIndustrializacao";
+import { isEstoqueProdutoAcabadoIndustrializacao } from "@transbordo/lib/produtoAcabadoIndustrializacao";
 
 const ESTOQUE_BUILD_CHUNK = 40;
 
@@ -35,13 +36,13 @@ function yieldToPaint() {
  *
  * @param {object} workspace
  * @param {Array} [entradas]
- * @param {{ isCurrent?: () => boolean, ajustes?: Array }} [options]
+ * @param {{ isCurrent?: () => boolean, ajustes?: Array, recipes?: Array }} [options]
  * @returns {Promise<{ estoque: Array, transbordos: Array, saidas: Array, vasilhames: Array, volumes: object } | null>}
  */
 export async function buildEstoqueView(
   workspace,
   entradas = [],
-  { isCurrent, ajustes = [] } = {}
+  { isCurrent, ajustes = [], recipes = [] } = {}
 ) {
   const volumes = applyDeclaredVolumeDecimals({
     estoque: workspace.estoque,
@@ -61,7 +62,7 @@ export async function buildEstoqueView(
 
   // Saldo = quantidade − saídas de vasilhame (pátio/fiscal) − saídas embalado
   // Bombonas/tambores/IBC de OP ficam só em Vasilhames.
-  // Matéria-prima da Industrialização fica só no módulo Industrialização.
+  // Matéria-prima e produto acabado da Industrialização ficam só nesse módulo.
   const baseRows = volumes.estoque
     .filter((e) => !isEstoqueEmbalagemUnitaria(e))
     .filter(
@@ -71,6 +72,7 @@ export async function buildEstoqueView(
           entradasPorId.get(String(e?.entrada_id))
         )
     )
+    .filter((e) => !isEstoqueProdutoAcabadoIndustrializacao(e, recipes))
     // Ordem estável: entradas antigas reivindicam o tanque primeiro no
     // claimedLitersByVasilhameId (evita Saldo Tanque fantasma no agregado).
     .sort((a, b) => {

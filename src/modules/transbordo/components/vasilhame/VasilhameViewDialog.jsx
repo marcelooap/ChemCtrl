@@ -33,6 +33,7 @@ import {
   collectConvencionalItemsForVasilhame,
   resolveVasilhameExpedidoDisplay,
 } from "@transbordo/lib/vasilhamePatio";
+import { withNomeProdutoVasilhame } from "@transbordo/lib/produtoNomeVasilhame";
 import {
   listAjustesManuais,
   formatAjusteDateTime,
@@ -227,10 +228,11 @@ const formatDate = (d) => {
 
     const display = useMemo(() => {
       if (!vasilhame) return null;
-      const destinosPatch = repairVolumeFromDestinosPatch(vasilhame, transbordos);
+      const nomeTela = withNomeProdutoVasilhame(vasilhame);
+      const destinosPatch = repairVolumeFromDestinosPatch(nomeTela, transbordos);
       const aligned = destinosPatch
-        ? { ...vasilhame, ...destinosPatch }
-        : vasilhame;
+        ? { ...nomeTela, ...destinosPatch }
+        : nomeTela;
       const base = resolveVasilhameExpedidoDisplay(aligned, {
         linkedItems: collectConvencionalItemsForVasilhame(saidas, aligned.id),
         transbordos,
@@ -315,7 +317,7 @@ const formatDate = (d) => {
                 value={resolveVasilhameNumeroOp(vasilhame, transbordos) || null}
               />
               <InfoItem label="Lote (maior volume)" value={loteDominante} />
-              <InfoItem label="Produto" value={vasilhame.produto_nome} />
+              <InfoItem label="Produto" value={display.produto_nome} />
               <InfoItem label="Cliente" value={vasilhame.cliente_nome} />
               <div className="space-y-0.5">
                 <p className="text-xs text-muted-foreground">Status</p>

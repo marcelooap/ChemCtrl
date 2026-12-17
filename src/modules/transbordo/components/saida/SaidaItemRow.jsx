@@ -75,7 +75,10 @@ import {
   buildVasilhameReservaChave,
   isVasilhameReservado,
 } from "@painel/lib/vasilhameReservas";
-import { getBloqueioVasilhame } from "@shared/lib/bloqueiosSaldo";
+import {
+  getBloqueioVasilhame,
+  quantidadeBloqueadaEmbalado,
+} from "@shared/lib/bloqueiosSaldo";
 import {
   buildMateriaPrimaEstoqueIdSet,
   isVasilhameDeMateriaPrima,
@@ -931,6 +934,21 @@ function SaidaItemRow({
         return sum + (Number(saldo) || 0);
       }, 0)
     : 0;
+  const bloqueadoLoteChave = chaveEmbalado
+    ? embaladoEntradas.reduce((sum, entrada) => {
+        const chave = chaveFromEntradaEmbalado(entrada, {
+          clienteId,
+          clienteNome,
+          unidadeFallback: unidadeEmbalado,
+        });
+        if (chave !== chaveEmbalado) return sum;
+        const saldoFisico = Number(entrada.saldo_atual) || 0;
+        return (
+          sum +
+          quantidadeBloqueadaEmbalado(bloqueiosIndex, entrada, saldoFisico)
+        );
+      }, 0)
+    : 0;
   const saldoLoteDisponivel = chaveEmbalado
     ? typeof getAvailableSaldoLote === "function"
       ? getAvailableSaldoLote(chaveEmbalado, index)
@@ -963,7 +981,12 @@ function SaidaItemRow({
   const displayEstoqueFinal =
     saldoDisponivelSemReserva - (item.reserva_id ? 0 : item.quantidade_solicitada || 0);
   const estoqueInsuficiente =
-    semReservaAtivo && (item.quantidade_solicitada || 0) > saldoDisponivelSemReserva;
+    item.tipo === TIPO_EMBALADO &&
+    item.entrada_id &&
+    (item.quantidade_solicitada || 0) >
+      (item.reserva_id
+        ? Math.min(dispReserva, saldoLoteDisponivel)
+        : saldoDisponivelSemReserva);
   const maxQuantidadeSolicitada = item.reserva_id
     ? Math.min(dispReserva, saldoLoteDisponivel)
     : saldoDisponivelSemReserva;
@@ -1100,7 +1123,10 @@ function SaidaItemRow({
       });
       return;
     }
-    const qtd = option.disponivel || 0;
+    const qtd = Math.min(
+      roundQuantidade(option.disponivel || 0),
+      Math.max(0, saldoLoteDisponivel)
+    );
     const pesoLiq = item.peso_liquido_embalagem || 0;
     onChange({
       ...item,
@@ -1903,10 +1929,21 @@ function SaidaItemRow({
                   className={`bg-card font-medium ${estoqueInsuficiente ? "text-red-600" : "text-green-600"}`}
                 />
               </div>
+              {bloqueadoLoteChave > 0 && (
+                <p className="col-span-3 text-xs text-amber-700 dark:text-amber-400">
+                  {formatQtdEmbalado(bloqueadoLoteChave)} {unidadeEmbalado} bloqueados
+                  neste lote. Só o saldo livre pode entrar na saída.
+                </p>
+              )}
               {estoqueInsuficiente && (
                 <p className="col-span-3 text-xs text-red-600 font-medium">
                   ⚠ Quantidade solicitada maior que o saldo disponível (
-                  {formatQtdEmbalado(saldoDisponivelSemReserva)} {unidadeEmbalado})!
+                  {formatQtdEmbalado(
+                    item.reserva_id
+                      ? Math.min(dispReserva, saldoLoteDisponivel)
+                      : saldoDisponivelSemReserva
+                  )}{" "}
+                  {unidadeEmbalado})!
                 </p>
               )}
               {reservaInsuficiente && (

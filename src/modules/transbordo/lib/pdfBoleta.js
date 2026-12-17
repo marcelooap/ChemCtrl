@@ -7,6 +7,7 @@ import {
   roundVolume,
   massaKgFromLitrosOperacionais,
 } from "@transbordo/lib/format";
+import { withNomeProdutoVasilhame } from "@transbordo/lib/produtoNomeVasilhame";
 
 const BLUE_DARK = [28, 53, 91];
 const BLUE_MID = [37, 99, 195];
@@ -83,6 +84,7 @@ function resolveBoletaMetrics(vasilhame) {
  */
 export function drawBoletaPage(doc, vasilhame) {
   if (!doc || !vasilhame) return;
+  vasilhame = withNomeProdutoVasilhame(vasilhame);
 
   const PH_L = 210;
   const HALF = 297 / 2;

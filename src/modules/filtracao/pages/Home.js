@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { entities } from '@transbordo/services/entities';
 import { fmtDate, fmtVolume } from '@/i18n/formatters';
 import { buildFiltracaoHomeMetrics } from '@filtracao/lib/homeMetrics';
+import { listFiltracoesOperacionais } from '@transbordo/lib/filtracao';
 import { MonthVolumeKpiCard, WeekVolumeKpiCard, SaeAverageKpiCard, } from '@filtracao/components/home/HomeKpiCards';
 import WeekOperationsCard from '@filtracao/components/home/WeekOperationsCard';
 export default function Home() {
@@ -15,7 +16,7 @@ export default function Home() {
         (async () => {
             setLoading(true);
             try {
-                const rows = await entities.filtracoes.list('-created_date');
+                const rows = await listFiltracoesOperacionais(entities, '-created_date');
                 if (!cancelled)
                     setFiltracoes(Array.isArray(rows) ? rows : []);
             }

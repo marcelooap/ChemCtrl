@@ -15,6 +15,7 @@ import {
 } from '@painel/lib/saidaReservas';
 import { sameClienteRecord } from '@transbordo/lib/saidaOrigem';
 import { entities } from '@transbordo/services/entities';
+import { quantidadeBloqueadaEmbalado } from '@shared/lib/bloqueiosSaldo';
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -82,7 +83,12 @@ export function formatQty(value, unidade) {
  * @param {Array} reservas - registros de t_material_reservas
  * @param {Array} saidas - saídas usadas no bloqueio de saída sem reserva pendente
  */
-export function aggregateEstoqueByLote(estoqueRows = [], reservas = [], saidas = []) {
+export function aggregateEstoqueByLote(
+  estoqueRows = [],
+  reservas = [],
+  saidas = [],
+  bloqueiosIndex = null
+) {
   const map = new Map();
 
   for (const raw of estoqueRows) {
@@ -112,6 +118,11 @@ export function aggregateEstoqueByLote(estoqueRows = [], reservas = [], saidas =
     const prev = map.get(chave);
     if (prev) {
       prev.saldoAtual += saldo;
+      prev.saldoBloqueadoLote += quantidadeBloqueadaEmbalado(
+        bloqueiosIndex,
+        item,
+        saldo
+      );
       prev.estoqueIds.push(item.id);
       if (entradaCodigo && !prev.entradaCodigos.includes(entradaCodigo)) {
         prev.entradaCodigos.push(entradaCodigo);
@@ -141,6 +152,11 @@ export function aggregateEstoqueByLote(estoqueRows = [], reservas = [], saidas =
         lote,
         unidade,
         saldoAtual: saldo,
+        saldoBloqueadoLote: quantidadeBloqueadaEmbalado(
+          bloqueiosIndex,
+          item,
+          saldo
+        ),
         estoqueIds: item.id ? [item.id] : [],
         entradaCodigos: entradaCodigo ? [entradaCodigo] : [],
         estoqueCodigos:
@@ -193,6 +209,7 @@ export function aggregateEstoqueByLote(estoqueRows = [], reservas = [], saidas =
       lote: sample.lote || '—',
       unidade: sample.unidade_medida || 'kg',
       saldoAtual: 0,
+      saldoBloqueadoLote: 0,
       estoqueIds: [],
       entradaCodigos: [],
       estoqueCodigos: [],
@@ -222,6 +239,7 @@ export function aggregateEstoqueByLote(estoqueRows = [], reservas = [], saidas =
         }, 0)
       );
       const saldoAtual = Math.round(row.saldoAtual || 0);
+      const saldoBloqueadoLote = Math.round(row.saldoBloqueadoLote || 0);
       const bloqueioPendente = sumBloqueioPendenteChave(
         saidas,
         row.chave,
@@ -230,7 +248,10 @@ export function aggregateEstoqueByLote(estoqueRows = [], reservas = [], saidas =
           clienteNome: row.clienteNome,
         }
       );
-      const saldoFinal = Math.max(0, saldoAtual - saldoReservado - bloqueioPendente);
+      const saldoFinal = Math.max(
+        0,
+        saldoAtual - saldoReservado - bloqueioPendente - saldoBloqueadoLote
+      );
       const entradaCodigos = [...(row.entradaCodigos || [])].sort((a, b) =>
         String(a).localeCompare(String(b), 'pt-BR', { numeric: true })
       );
@@ -255,6 +276,7 @@ export function aggregateEstoqueByLote(estoqueRows = [], reservas = [], saidas =
         saldoReservado,
         saldoFinal,
         bloqueioPendente,
+        saldoBloqueadoLote,
       };
     })
     .filter((row) => row.saldoAtual > 0 || row.saldoReservado > 0)
@@ -371,7 +393,12 @@ export async function createMaterialReserva({ row, quantidade, solicitante, user
   const all = await entities.materialReservas.filter({ chave: row.chave });
   const saldoAtual = Math.round(Number(row.saldoAtual) || 0);
   const bloqueio = Math.round(Number(row.bloqueioPendente) || 0);
-  assertWithinStock(sumAtivas(all) + qtd, saldoAtual - bloqueio, row.unidade);
+  const bloqueioLote = Math.round(Number(row.saldoBloqueadoLote) || 0);
+  assertWithinStock(
+    sumAtivas(all) + qtd,
+    saldoAtual - bloqueio - bloqueioLote,
+    row.unidade
+  );
 
   const { usuarioId, usuarioNome } = reservaActor(user);
   const criado = await rpcCriarMaterialReserva({
@@ -429,7 +456,12 @@ export async function updateMaterialReservaQuantidade({
       .reduce((s, r) => s + (Number(r.quantidade) || 0), 0);
     const saldoAtual = Math.round(Number(row.saldoAtual) || 0);
     const bloqueio = Math.round(Number(row.bloqueioPendente) || 0);
-    assertWithinStock(outras + target, saldoAtual - bloqueio, row.unidade);
+    const bloqueioLote = Math.round(Number(row.saldoBloqueadoLote) || 0);
+    assertWithinStock(
+      outras + target,
+      saldoAtual - bloqueio - bloqueioLote,
+      row.unidade
+    );
   }
 
   const { usuarioId, usuarioNome } = reservaActor(user);

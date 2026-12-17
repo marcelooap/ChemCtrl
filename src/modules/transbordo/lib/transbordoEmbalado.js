@@ -25,6 +25,7 @@ import {
   getVolumePorEmbalagemFromVasilhame,
   VOLUME_PADRAO_EMBALAGEM,
 } from "@transbordo/lib/tiposEmbalagem";
+import { resolveNomeProdutoVasilhame } from "@transbordo/lib/produtoNomeVasilhame";
 
 export {
   TIPOS_EMBALAGEM_DESTINO,
@@ -429,7 +430,13 @@ export async function migrateEstoqueEmbaladoParaVasilhames() {
       barril: "",
       tipo,
       produto_id: nullIfEmpty(e.produto_id),
-      produto_nome: e.produto_nome || "",
+      produto_nome:
+        resolveNomeProdutoVasilhame({
+          produto_codigo: e.produto_codigo,
+          produto_nome: e.produto_nome,
+        }) ||
+        e.produto_nome ||
+        "",
       produto_codigo: e.produto_codigo || "",
       cliente_id: nullIfEmpty(e.cliente_id),
       cliente_nome: e.cliente_nome || "",
@@ -895,7 +902,14 @@ export async function splitConsolidatedUnitarioVasilhames(
         barril: "",
         tipo,
         produto_id: primary.produto_id || null,
-        produto_nome: primary.produto_nome || t.produto_nome || "",
+        produto_nome:
+          resolveNomeProdutoVasilhame({
+            produto_codigo: primary.produto_codigo || t.produto_codigo,
+            produto_nome: primary.produto_nome || t.produto_nome,
+          }) ||
+          primary.produto_nome ||
+          t.produto_nome ||
+          "",
         produto_codigo: primary.produto_codigo || t.produto_codigo || "",
         cliente_id: primary.cliente_id || null,
         cliente_nome: primary.cliente_nome || t.cliente_nome || "",

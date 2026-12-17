@@ -136,6 +136,35 @@ import {
 } from "@transbordo/lib/vasilhameOrigemTransbordo";
 import { relinkSaidasVasilhameIds } from "@transbordo/lib/vasilhameSaidaLink";
 import { relinkReservasVasilhamesTransbordo } from "@painel/lib/vasilhameReservas";
+import {
+  healNomesProdutoVasilhameTransbordo,
+  resolveNomeProdutoVasilhame,
+  vasilhameVeioDeTransbordoConvencional,
+  withNomeProdutoVasilhame,
+} from "@transbordo/lib/produtoNomeVasilhame";
+
+/** Nome comercial da tela: tanque de transbordo deste produto usa 18112. */
+function presentVasilhameTela(row) {
+  return withNomeProdutoVasilhame(normalizeVasilhameLote(row));
+}
+
+function presentVasilhamesTela(rows) {
+  return (rows || []).map(presentVasilhameTela);
+}
+
+/** Ao salvar, mantém o nome comercial do tanque de transbordo deste produto. */
+function nomeProdutoAoSalvarVasilhame(vasilhame, payload) {
+  const nomeAtual = String(
+    payload?.produto_nome ?? vasilhame?.produto_nome ?? ""
+  ).trim();
+  if (!vasilhameVeioDeTransbordoConvencional(vasilhame)) return nomeAtual;
+  return (
+    resolveNomeProdutoVasilhame({
+      produto_codigo: payload?.produto_codigo ?? vasilhame?.produto_codigo,
+      produto_nome: nomeAtual,
+    }) || nomeAtual
+  );
+}
 
 /** Aponta saídas e reservas para o vasilhame que permanece após unificar. */
 async function relinkVasilhameRefs(replacements) {
@@ -538,7 +567,7 @@ export default function Vasilhames() {
     setEstoqueById(
       new Map((workspace.estoque || []).filter((e) => e?.id).map((e) => [e.id, e]))
     );
-    setVasilhames((workspace.vasilhames || []).map(normalizeVasilhameLote));
+    setVasilhames(presentVasilhamesTela(workspace.vasilhames));
     setProdutos(prods);
     setClientes(cliens);
   };
@@ -560,7 +589,7 @@ export default function Vasilhames() {
       try {
         const preview = await previewUnifiedVasilhames(vas);
         if (preview.deletedIds.length > 0 && !isStale()) {
-          setVasilhames(preview.kept);
+          setVasilhames(presentVasilhamesTela(preview.kept));
         }
         const unified = await unifyDuplicateVasilhames(vas, entities, {
           beforeDelete: relinkVasilhameRefs,
@@ -577,7 +606,7 @@ export default function Vasilhames() {
           wroteSomething = true;
           invalidateTransbordoWorkspaceCache();
           vas = unified.kept;
-          if (!isStale()) setVasilhames(vas);
+          if (!isStale()) setVasilhames(presentVasilhamesTela(vas));
         }
       } catch (err) {
         console.error("[Transbordo] Falha ao unificar tanques duplicados:", err);
@@ -884,6 +913,26 @@ export default function Vasilhames() {
         }
       }
 
+      if (!isStale()) {
+        try {
+          const nomeHeal = await healNomesProdutoVasilhameTransbordo(
+            patioAligned,
+            entities,
+            { concurrency: HEAL_CONCURRENCY }
+          );
+          if (nomeHeal.changed) wroteSomething = true;
+          patioAligned = nomeHeal.vasilhames.map((row) =>
+            normalizeVasilhameLote(row)
+          );
+        } catch (err) {
+          console.error(
+            "[Transbordo] Falha ao gravar o nome comercial dos vasilhames:",
+            err
+          );
+          patioAligned = presentVasilhamesTela(patioAligned);
+        }
+      }
+
       if (isStale()) return;
       // Gravações do heal deixam o snapshot compartilhado desatualizado.
       // Não invalida se o usuário já salvou: o patch do formulário precisa ficar.
@@ -892,7 +941,7 @@ export default function Vasilhames() {
         new Map((volumes.estoque || []).filter((e) => e?.id).map((e) => [e.id, e]))
       );
       setTransbordos(alignedTransbordos);
-      setVasilhames(patioAligned);
+      setVasilhames(presentVasilhamesTela(patioAligned));
       setSaidas(saidasAlinhadas);
     } catch (err) {
       console.error("[Transbordo] Falha na sincronização de vasilhames:", err);
@@ -937,6 +986,7 @@ export default function Vasilhames() {
         matchesSearchText(v.barril, q) ||
         matchesSearchText(v.produto_codigo, q) ||
         matchesSearchText(v.produto_nome, q) ||
+        matchesSearchText(withNomeProdutoVasilhame(v)?.produto_nome, q) ||
         matchesSearchText(v.cliente_nome, q) ||
         matchesSearchText(v.lote, q);
 
@@ -984,19 +1034,19 @@ export default function Vasilhames() {
   };
 
   const handleEdit = (v) => {
-    setEditingVasilhame(v);
+    setEditingVasilhame(presentVasilhameTela(v));
     setReadOnly(false);
     setModalOpen(true);
   };
 
   const handleView = (v) => {
-    setViewVasilhame(v);
+    setViewVasilhame(presentVasilhameTela(v));
     setViewOpen(true);
   };
 
   const handlePrintLabel = (v) => {
     if (!v?.id) return;
-    setLabelVasilhame(v);
+    setLabelVasilhame(presentVasilhameTela(v));
   };
 
   // Mesma fonte da grade (destinos/OP/composição). O campo persistido pode
@@ -1187,7 +1237,10 @@ export default function Vasilhames() {
         lotes: _lotesForm,
         ...vasilhameData
       } = data;
-      let payload = { ...vasilhameData };
+      let payload = {
+        ...vasilhameData,
+        produto_nome: nomeProdutoAoSalvarVasilhame(editingVasilhame, vasilhameData),
+      };
       const newLote = String(data?.lote ?? "").trim();
       const oldLote = String(editingVasilhame.lote || "").trim();
       const lotesEditados = Array.isArray(data?.lotes) ? data.lotes : [];

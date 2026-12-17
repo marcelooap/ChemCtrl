@@ -29,6 +29,7 @@ import {
   ORIGEM_INDUSTRIALIZACAO,
   listProdutos,
 } from "@transbordo/lib/cadastroProdutosCentral";
+import { listRecipesGrouped } from "@industrializacao/hooks/useRecipes";
 import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
 import EntradaModal from "@transbordo/components/entrada/EntradaModal";
 import ValidacaoViewDialog from "@transbordo/components/validacao/ValidacaoViewDialog";
@@ -235,19 +236,22 @@ export default function Validacao() {
       const { loadTransbordoWorkspaceLists } = await import(
         "@transbordo/services/transbordoWorkspace"
       );
-      const [vals, cliens, prods, prodsInd, isos, workspace] = await Promise.all([
-        listValidacoesUnificadas({ modulo: VALIDACAO_MODULO.TRANSBORDO }),
-        entities.clientes.list("nome", { select: "id,nome,created_at" }),
-        listProdutos({ modulo: "ARMAZENAGEM" }),
-        listProdutos({ origem: ORIGEM_INDUSTRIALIZACAO }),
-        listTankas(),
-        loadTransbordoWorkspaceLists(),
-      ]);
+      const [vals, cliens, prods, prodsInd, isos, workspace, recipes] =
+        await Promise.all([
+          listValidacoesUnificadas({ modulo: VALIDACAO_MODULO.TRANSBORDO }),
+          entities.clientes.list("nome", { select: "id,nome,created_at" }),
+          listProdutos({ modulo: "ARMAZENAGEM" }),
+          listProdutos({ origem: ORIGEM_INDUSTRIALIZACAO }),
+          listTankas(),
+          loadTransbordoWorkspaceLists(),
+          listRecipesGrouped().catch(() => []),
+        ]);
 
       const valsInitial = vals || [];
       setValidacoes(
         filterValidacoesTransbordo(valsInitial, {
           produtosIndustrializacaoOnly: prodsInd || [],
+          recipes: recipes || [],
         })
       );
       setClientes(cliens || []);
@@ -275,6 +279,7 @@ export default function Validacao() {
               setValidacoes(
                 filterValidacoesTransbordo(refreshed, {
                   produtosIndustrializacaoOnly: prodsInd || [],
+                  recipes: recipes || [],
                 })
               );
             }

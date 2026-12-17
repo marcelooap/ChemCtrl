@@ -12,6 +12,7 @@ import {
   chemflowSupabase,
   isChemFlowConfigured,
 } from '@/services/supabase/chemflow';
+import { saldoLivreAposBloqueioEmbalado } from '@shared/lib/bloqueiosSaldo';
 
 const SEM_RESERVA_ID = '__sem_reserva__';
 const UUID_RE =
@@ -457,6 +458,7 @@ export function validarItensEmbalado({
   itensAnteriores = null,
   saidaAnterior = null,
   buildChave,
+  bloqueiosIndex = null,
 }) {
   const acumuladoReserva = new Map();
   const acumuladoExc = new Map();
@@ -532,7 +534,11 @@ export function validarItensEmbalado({
           unidade: e.unidade_medida || unidade,
         });
         if (eChave !== chave) return sum;
-        return sum + (Number(e.saldo_atual) || 0);
+        const fisicoLinha = Number(e.saldo_atual) || 0;
+        return (
+          sum +
+          saldoLivreAposBloqueioEmbalado(bloqueiosIndex, e, fisicoLinha)
+        );
       }, 0)
     );
     const parsedChave = parseReservaChave(chave);
@@ -571,6 +577,82 @@ export function validarItensEmbalado({
       );
     }
   });
+
+  // Teto físico do lote: reserva e “sem reserva” não podem consumir saldo bloqueado.
+  const payloadPorChave = new Map();
+  const unidadePorChave = new Map();
+  for (const item of itens || []) {
+    if (item?.tipo !== TIPO_EMBALADO || item.reserva_abatida) continue;
+    const qtd = roundQty(item.quantidade_solicitada);
+    if (qtd <= 0) continue;
+    const entrada = (entradas || []).find((e) => e.id === item.entrada_id);
+    const unidade = item.unidade || entrada?.unidade_medida || 'kg';
+    const chave =
+      item.reserva_chave ||
+      buildChave?.({
+        clienteId,
+        clienteNome,
+        produtoCodigo: item.produto_codigo,
+        lote: item.lote,
+        unidade,
+      });
+    if (!chave) continue;
+    payloadPorChave.set(chave, (payloadPorChave.get(chave) || 0) + qtd);
+    if (!unidadePorChave.has(chave)) unidadePorChave.set(chave, unidade);
+  }
+
+  const oldPorChave = new Map();
+  for (const item of baseline?.itens || []) {
+    if (item?.tipo !== TIPO_EMBALADO || item.reserva_abatida) continue;
+    const qtd = roundQty(
+      item.quantidade_carregada != null && item.quantidade_carregada !== ''
+        ? item.quantidade_carregada
+        : item.quantidade_solicitada
+    );
+    if (qtd <= 0) continue;
+    const chave = item.reserva_chave || chaveReservaItem(baseline, item);
+    if (!chave) continue;
+    oldPorChave.set(chave, (oldPorChave.get(chave) || 0) + qtd);
+  }
+
+  for (const [chave, payload] of payloadPorChave) {
+    const oldQty = oldPorChave.get(chave) || 0;
+    if (payload <= oldQty) continue;
+    const unidade = unidadePorChave.get(chave) || 'kg';
+    const parsed = parseReservaChave(chave);
+    const livre = roundQty(
+      (entradas || []).reduce((sum, e) => {
+        const tipo = e.tipo_recebimento || e.lotes?.[0]?.tipo_recebimento;
+        const embalado = tipo
+          ? tipo === 'embalado'
+          : Boolean(e.embalado || e.lotes?.[0]?.embalado);
+        if (!embalado) return sum;
+        const eChave = buildChave?.({
+          clienteId: e.cliente_id ?? clienteId,
+          clienteNome: e.cliente_nome ?? clienteNome,
+          produtoCodigo: e.produto_codigo,
+          lote: e.lote,
+          unidade: e.unidade_medida || unidade,
+        });
+        if (eChave !== chave) return sum;
+        return (
+          sum +
+          saldoLivreAposBloqueioEmbalado(
+            bloqueiosIndex,
+            e,
+            Number(e.saldo_atual) || 0
+          )
+        );
+      }, 0)
+    );
+    const extra = payload - oldQty;
+    const disp = pendente ? livre - oldQty : livre;
+    if (extra > disp) {
+      throw new Error(
+        `A quantidade solicitada excede o saldo livre do lote ${parsed?.lote || ''} (${formatQtyReserva(Math.max(disp + (pendente ? oldQty : 0), 0), unidade)} ${unidade}). O saldo bloqueado não pode entrar na saída.`
+      );
+    }
+  }
 }
 
 export function isMissingRpcError(error) {

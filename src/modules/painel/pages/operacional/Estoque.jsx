@@ -212,7 +212,14 @@ export default function Estoque() {
           };
         });
 
-      setRows(aggregateEstoqueByLote(estoqueWithSaldo, reservasList || [], saics || []));
+      setRows(
+        aggregateEstoqueByLote(
+          estoqueWithSaldo,
+          reservasList || [],
+          saics || [],
+          bloqueiosIndex
+        )
+      );
       // MP (ex.: DOWSIL 9902) não entra em Vasilhames — só PA do pátio.
       setMateriaPrimaIndex(
         buildMateriaPrimaIndex({
@@ -261,7 +268,7 @@ export default function Estoque() {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [t, toast]);
+  }, [t, toast, bloqueiosIndex]);
 
   useEffect(() => {
     loadData();

@@ -65,6 +65,7 @@ import {
   reconcileTankaOrigensLotesFifo,
   formatTankaLoteSaldoViolations,
 } from '@transbordo/lib/tankaLoteSaldoGuard';
+import { nomeProdutoRegistroTransbordo } from '@transbordo/lib/produtoNomeVasilhame';
 
 /** Vasilhame + embalagens unitárias (bombona/tambor/IBC) na tela de Vasilhames. */
 const TIPOS_VASILHAME = new Set(["Vasilhame", ...TIPOS_EMBALAGEM_ESTOQUE]);
@@ -571,7 +572,7 @@ function buildVasilhameBase(
     barril: isTankagem || isUnitario ? "" : d.barril || "",
     tipo: d.tipo_embalagem,
     produto_id: nullIfInvalidUuid(data.produto_id),
-    produto_nome: data.produto_nome || "",
+    produto_nome: nomeProdutoRegistroTransbordo(data),
     produto_codigo: data.produto_codigo || "",
     cliente_id: nullIfInvalidUuid(data.cliente_id),
     cliente_nome: data.cliente_nome || "",
@@ -1121,7 +1122,14 @@ export async function persistTransbordo({
                 produto_id:
                   nullIfInvalidUuid(payload.produto_id) ||
                   nullIfInvalidUuid(existing.produto_id),
-                produto_nome: payload.produto_nome || existing.produto_nome,
+                produto_nome:
+                  nomeProdutoRegistroTransbordo({
+                    ...payload,
+                    produto_nome: payload.produto_nome || existing.produto_nome,
+                    produto_codigo:
+                      payload.produto_codigo || existing.produto_codigo,
+                  }) ||
+                  existing.produto_nome,
                 produto_codigo: payload.produto_codigo || existing.produto_codigo,
                 cliente_id:
                   nullIfInvalidUuid(payload.cliente_id) ||

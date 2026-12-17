@@ -59,6 +59,8 @@ import {
   entradaByIdMap,
   isMateriaPrimaIndustrializacao,
 } from "@transbordo/lib/materiaPrimaIndustrializacao";
+import { isEstoqueProdutoAcabadoIndustrializacao } from "@transbordo/lib/produtoAcabadoIndustrializacao";
+import { listRecipesGrouped } from "@industrializacao/hooks/useRecipes";
 import { reconcileVasilhamesFromEntradas } from "@transbordo/lib/syncVasilhamesFromEntrada";
 import { uniqueClientesByNome } from "@painel/lib/recebimentoCatalog";
 import { ESTOQUE_STATUS_WMS_EVENT } from "@transbordo/lib/saidaStatusWms";
@@ -177,6 +179,7 @@ export default function Estoque() {
   const loadSeqRef = useRef(0);
   const entradasRef = useRef([]);
   entradasRef.current = entradas;
+  const recipesRef = useRef([]);
 
   const applyView = (view) => {
     setEstoque(view.estoque);
@@ -207,7 +210,7 @@ export default function Estoque() {
             !isMateriaPrimaIndustrializacao(
               e,
               entradasPorId.get(String(e?.entrada_id))
-            )
+            ) && !isEstoqueProdutoAcabadoIndustrializacao(e, recipesRef.current)
         );
         return next.length === prev.length ? prev : next;
       });
@@ -242,6 +245,7 @@ export default function Estoque() {
     const cached = silent ? null : peekTransbordoWorkspaceLists();
     // force:true revalida ao abrir (outras telas podem ter gravado sem invalidar),
     // mas sem apagar o peek — a tela pinta na hora e atualiza quando a rede volta.
+    const recipesRequest = listRecipesGrouped().catch(() => []);
     const request = Promise.all([
       loadTransbordoWorkspaceLists({ force: true }),
       entities.clientes.list(),
@@ -249,6 +253,7 @@ export default function Estoque() {
         ? Promise.resolve(ajustesOverride)
         : listAllAjustesManuais().catch(() => []),
       listBloqueiosAtivos({ force: silent }).catch(() => []),
+      recipesRequest,
     ]);
 
     // Stale-while-revalidate: cede o frame (rota pinta) e só então calcula.
@@ -257,9 +262,13 @@ export default function Estoque() {
       setLoading(false);
       await yieldToPaint();
       if (!isCurrent()) return;
+      const recipesPeek = await recipesRequest;
+      if (!isCurrent()) return;
+      recipesRef.current = recipesPeek || [];
       const cachedView = await buildEstoqueView(cached, entradasRef.current, {
         isCurrent,
         ajustes: ajustesOverride || ajustesManuais,
+        recipes: recipesRef.current,
       });
       if (!isCurrent() || !cachedView) return;
       applyView(cachedView);
@@ -268,8 +277,10 @@ export default function Estoque() {
     }
 
     try {
-      const [workspace, cliens, ajustesRows, bloqueiosRows] = await request;
+      const [workspace, cliens, ajustesRows, bloqueiosRows, recipesRows] =
+        await request;
       if (!isCurrent()) return;
+      recipesRef.current = recipesRows || [];
       setAjustesManuais(ajustesRows || []);
       setBloqueiosAtivos(bloqueiosRows || []);
 
@@ -281,6 +292,7 @@ export default function Estoque() {
         const view = await buildEstoqueView(workspace, entradasRef.current, {
           isCurrent,
           ajustes: ajustesRows || [],
+          recipes: recipesRef.current,
         });
         if (!isCurrent() || !view) return;
         void persistDeclaredVolumeDecimals(view.volumes);
@@ -290,6 +302,7 @@ export default function Estoque() {
         const view = await buildEstoqueView(workspace, entradasRef.current, {
           isCurrent,
           ajustes: ajustesRows || [],
+          recipes: recipesRef.current,
         });
         if (!isCurrent() || !view) return;
         applyView(view);

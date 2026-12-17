@@ -39,6 +39,12 @@ import {
 } from '@painel/lib/vasilhameReservas';
 import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
 import { PAINEL_RT } from '@painel/lib/realtimeSources';
+import {
+  BLOQUEIOS_CHANGED_EVENT,
+  indexBloqueiosAtivos,
+  listBloqueiosAtivos,
+  peekBloqueiosAtivos,
+} from '@shared/lib/bloqueiosSaldo';
 
 const TAB_TRIGGER_CLASS =
   'gap-2 px-5 py-2.5 text-sm font-semibold data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-md';
@@ -80,6 +86,31 @@ export default function ReservarMaterial() {
   const [patioScope, setPatioScope] = useState('patio');
   const snapshotRef = useRef({ rows: [], reservas: [] });
   const loadSeqRef = useRef(0);
+  const [bloqueiosAtivos, setBloqueiosAtivos] = useState(
+    () => peekBloqueiosAtivos() || []
+  );
+  const bloqueiosIndex = useMemo(
+    () => indexBloqueiosAtivos(bloqueiosAtivos),
+    [bloqueiosAtivos]
+  );
+
+  useEffect(() => {
+    let active = true;
+    const refresh = (force = false) => {
+      listBloqueiosAtivos({ force })
+        .then((rows) => {
+          if (active) setBloqueiosAtivos(rows || []);
+        })
+        .catch(() => {});
+    };
+    refresh(false);
+    const onChanged = () => refresh(true);
+    window.addEventListener(BLOQUEIOS_CHANGED_EVENT, onChanged);
+    return () => {
+      active = false;
+      window.removeEventListener(BLOQUEIOS_CHANGED_EVENT, onChanged);
+    };
+  }, []);
 
   const applyWorkspaceView = useCallback(
     (workspace, cliens, indPack, reservasList, ajustes) => {
@@ -130,7 +161,8 @@ export default function ReservarMaterial() {
       const aggregated = aggregateEstoqueByLote(
         estoqueWithSaldo,
         reservasList || [],
-        saics
+        saics,
+        bloqueiosIndex
       );
       setRows(aggregated);
       if (indPack) {
@@ -154,7 +186,7 @@ export default function ReservarMaterial() {
       snapshotRef.current = { rows: aggregated, reservas: reservasList || [] };
       return snapshotRef.current;
     },
-    []
+    [bloqueiosIndex]
   );
 
   const loadData = useCallback(

@@ -75,10 +75,14 @@ export default function ReservaEditModal({
 
   const saldoAtual = Math.round(Number(row.saldoAtual) || 0);
   const bloqueio = Math.round(Number(row.bloqueioPendente) || 0);
+  const bloqueioLote = Math.round(Number(row.saldoBloqueadoLote) || 0);
   const reservado = ativas.reduce((sum, r) => sum + (Number(r.quantidade) || 0), 0);
-  const disponivel = Math.max(0, saldoAtual - reservado - bloqueio);
+  const disponivel = Math.max(0, saldoAtual - reservado - bloqueio - bloqueioLote);
   const editingQty = Math.round(Number(editing?.quantidade) || 0);
-  const maxEdit = Math.max(0, saldoAtual - (reservado - editingQty) - bloqueio);
+  const maxEdit = Math.max(
+    0,
+    saldoAtual - (reservado - editingQty) - bloqueio - bloqueioLote
+  );
   const qtd = Math.round(Number(quantidade) || 0);
 
   const title =

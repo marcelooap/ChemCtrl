@@ -8,6 +8,7 @@ import { roundVolume } from "@transbordo/lib/format";
 import { getDominantLote, placaKey } from "@transbordo/lib/vasilhameComposicao";
 import { resolveVasilhameExpedidoDisplay } from "@transbordo/lib/vasilhamePatio";
 import { resolveVasilhameData } from "@transbordo/lib/vasilhameData";
+import { isCabecalhoValidacaoVasilhame } from "@shared/services/validacaoUnificadaRules";
 
 export const PARTICULA_TAMANHOS = [
   { key: "particulas_6", label: "6 μm", short: "6", max: 1950 },
@@ -80,13 +81,90 @@ export function calcSaeFinal(particulas = {}) {
  * Filtração só registra tipo Vasilhame.
  * Tanque fracionado fica de fora até ser completado (tag removida em Vasilhames).
  * Tanque com filtracao_omitida (excluído na tela de Filtração) não é recriado pelo sync.
+ * Cabeçalho de validação não é tanque operacional — mesmo com tipo Vasilhame.
  */
 export function isFiltracaoElegivel(vasilhame) {
   return (
     (vasilhame?.tipo || "") === "Vasilhame" &&
     vasilhame?.fracionado !== true &&
-    vasilhame?.filtracao_omitida !== true
+    vasilhame?.filtracao_omitida !== true &&
+    !isCabecalhoValidacaoVasilhame(vasilhame)
   );
+}
+
+/** Filtração espelhada de cabeçalho de validação — não é tanque do pátio. */
+export function filtracaoDeCabecalhoValidacao(filtracao, vasilhame) {
+  if (!filtracao?.vasilhame_id || !vasilhame) return false;
+  return isCabecalhoValidacaoVasilhame(vasilhame);
+}
+
+/**
+ * Lista operacional + cabeçalhos ocultos da lista do pátio.
+ * Sem isso, a Filtração continua exibindo o espelho de um cabeçalho histórico.
+ */
+export async function mapVasilhamesDasFiltracoes(
+  entities,
+  filtracoes = [],
+  vasilhames = null
+) {
+  const vasList = Array.isArray(vasilhames)
+    ? vasilhames
+    : await entities.vasilhames.list();
+  const vasById = new Map(
+    (vasList || []).filter((v) => v?.id).map((v) => [v.id, v])
+  );
+  const missingIds = [
+    ...new Set(
+      (filtracoes || [])
+        .map((f) => f?.vasilhame_id)
+        .filter((id) => id && !vasById.has(id))
+    ),
+  ];
+  if (missingIds.length > 0 && entities?.vasilhames?.getByIds) {
+    try {
+      const extras = await entities.vasilhames.getByIds(missingIds);
+      for (const row of extras || []) {
+        if (row?.id) vasById.set(row.id, row);
+      }
+    } catch (err) {
+      console.error(
+        "[Filtração] Falha ao localizar tanques das filtrações:",
+        err
+      );
+    }
+  }
+  return vasById;
+}
+
+/** Remove da lista as filtrações ligadas a cabeçalho de validação. */
+export function filtrarFiltracoesOperacionais(filtracoes = [], vasById) {
+  return (filtracoes || []).filter((filtracao) => {
+    const vasilhame = vasById?.get?.(filtracao?.vasilhame_id);
+    return !filtracaoDeCabecalhoValidacao(filtracao, vasilhame);
+  });
+}
+
+async function removerFiltracoesDeCabecalho(entities, ids = []) {
+  const unique = [...new Set((ids || []).filter(Boolean))];
+  if (unique.length === 0 || !entities?.filtracoes?.delete) return;
+  const CHUNK = 6;
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    const slice = unique.slice(i, i + CHUNK);
+    await Promise.all(slice.map((id) => entities.filtracoes.delete(id)));
+  }
+}
+
+/**
+ * Lista de filtrações só com tanques operacionais.
+ * Usada na Home e no badge de pendentes, sem reescrever volume.
+ */
+export async function listFiltracoesOperacionais(
+  entitiesApi,
+  sort = "-created_date"
+) {
+  const filtracoes = await entitiesApi.filtracoes.list(sort);
+  const vasById = await mapVasilhamesDasFiltracoes(entitiesApi, filtracoes);
+  return filtrarFiltracoesOperacionais(filtracoes, vasById);
 }
 
 function isMissingFiltracaoOmitidaColumn(err) {
@@ -455,13 +533,18 @@ export async function alignFiltracoesComVasilhames(
     transbordos ? Promise.resolve(transbordos) : entities.transbordos.list().catch(() => []),
   ]);
 
-  const vasById = new Map((vasList || []).filter((v) => v?.id).map((v) => [v.id, v]));
+  const vasById = await mapVasilhamesDasFiltracoes(entities, filList, vasList);
   const saidaByVas = indexSaidaItemsByVasilhame(saidaList);
   const rows = [];
   const patches = [];
+  const cabecalhoIds = [];
 
   for (const filtracao of filList || []) {
     const vasilhame = vasById.get(filtracao.vasilhame_id);
+    if (filtracaoDeCabecalhoValidacao(filtracao, vasilhame)) {
+      if (filtracao?.id) cabecalhoIds.push(filtracao.id);
+      continue;
+    }
     const mirrored = mirrorFiltracaoFromVasilhame(filtracao, vasilhame, {
       linkedItems: saidaByVas.get(filtracao.vasilhame_id) || [],
       transbordos: transList || [],
@@ -479,6 +562,17 @@ export async function alignFiltracoesComVasilhames(
     if (mirrored.patch) patches.push(mirrored.patch);
   }
 
+  if (persist && cabecalhoIds.length > 0) {
+    try {
+      await removerFiltracoesDeCabecalho(entities, cabecalhoIds);
+    } catch (err) {
+      console.error(
+        "[Filtração] Falha ao remover espelhos de cabeçalho de validação:",
+        err
+      );
+    }
+  }
+
   if (persist && patches.length > 0) {
     try {
       await entities.filtracoes.bulkUpdate(patches);
@@ -487,7 +581,7 @@ export async function alignFiltracoesComVasilhames(
     }
   }
 
-  return { rows, patches };
+  return { rows, patches, removedCabecalhos: cabecalhoIds };
 }
 
 /** Campos espelhados do vasilhame (sem sobrescrever SAE/partículas). */

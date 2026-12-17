@@ -39,6 +39,7 @@ import {
   isCabecalhoValidacaoVasilhame,
 } from "@shared/services/validacaoUnificadaRules";
 import { isOrigemEmbaladoMassa } from "@transbordo/lib/vasilhameComposicao";
+import { isEstoqueProdutoAcabadoIndustrializacao } from "@transbordo/lib/produtoAcabadoIndustrializacao";
 
 /**
  * Validação de operações vindas da Ordem de Transbordo.
@@ -778,12 +779,12 @@ export function buildEnvaseEditModelFromValidacao(validacao) {
   };
 }
 /**
- * Validação do Transbordo/Armazenagem: exclui produtos cadastrados só na
- * Industrialização (matéria-prima Ind). Esses ficam em /validacao (Ind).
+ * Validação do Transbordo/Armazenagem: exclui matéria-prima e produto acabado
+ * da Industrialização. Esses ficam em /validacao (Ind).
  */
 export function filterValidacoesTransbordo(
   validacoes,
-  { produtosIndustrializacaoOnly = [] } = {}
+  { produtosIndustrializacaoOnly = [], recipes = [] } = {}
 ) {
   const blocked = new Set(
     (produtosIndustrializacaoOnly || [])
@@ -794,8 +795,20 @@ export function filterValidacoesTransbordo(
       .map((p) => produtoIdentityKey(p.codigo, p.produto))
       .filter((k) => k !== "|")
   );
-  if (!blocked.size) return validacoes || [];
   return (validacoes || []).filter((v) => {
+    if (
+      isEstoqueProdutoAcabadoIndustrializacao(
+        {
+          produto_codigo: v?.produto_codigo,
+          produto_nome: v?.produto_nome,
+          cliente_nome: v?.cliente_nome,
+        },
+        recipes
+      )
+    ) {
+      return false;
+    }
+    if (!blocked.size) return true;
     const key = produtoIdentityKey(v?.produto_codigo, v?.produto_nome);
     if (key === "|") return true;
     return !blocked.has(key);
