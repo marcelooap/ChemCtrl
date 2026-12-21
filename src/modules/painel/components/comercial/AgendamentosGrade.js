@@ -18,7 +18,7 @@ import { isSaidaCancelada } from '@transbordo/lib/saidaOrigem';
 import PontualidadeStatsCard, { computePontualidadeStats, } from '@painel/components/logistica/PontualidadeStatsCard';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, } from '@shared/components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, } from '@shared/components/ui/alert-dialog';
-import { ENCAIXE_HORARIO, addDays, bookSlotSaidas, concluirCarregamento, getDefaultSelectedDate, getSlotsForWeekday, getWeekDays, resolveScheduleDateFromSaida, rescheduleSaidaAgendamento, WEEKDAY_COUNT, groupCarregamentosConcluidos, groupSlotCarregamentos, hasTransporte, indexAgendamentosBySlot, isCarregado, isChecklistValidado, isSameISODate, listAgendamentosByRange, normalizeBookings, slotStatusInformacoes, startOfWeekMonday, saveCarregamentoChecklistProgress, summarizeSlotBookings, todayISO, toISODate, parseISODate, updateTransporte, formatDateBR, findAgendamentoDisplayBySaida, } from '@painel/lib/agendamentosCarregamento';
+import { ENCAIXE_HORARIO, addDays, bookSlotSaidas, concluirCarregamento, getDefaultSelectedDate, getSlotsForDate, HORARIO_1630, getWeekDays, resolveScheduleDateFromSaida, rescheduleSaidaAgendamento, WEEKDAY_COUNT, groupCarregamentosConcluidos, groupSlotCarregamentos, hasTransporte, indexAgendamentosBySlot, isCarregado, isChecklistValidado, isSameISODate, listAgendamentosByRange, normalizeBookings, slotStatusInformacoes, startOfWeekMonday, saveCarregamentoChecklistProgress, summarizeSlotBookings, todayISO, toISODate, parseISODate, updateTransporte, formatDateBR, findAgendamentoDisplayBySaida, } from '@painel/lib/agendamentosCarregamento';
 import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
 import { PAINEL_RT } from '@painel/lib/realtimeSources';
 import { getRecentSaidaPatches, loadTransbordoWorkspaceLists, peekTransbordoWorkspaceLists, } from '@transbordo/services/transbordoWorkspace';
@@ -78,9 +78,16 @@ export default function AgendamentosGrade({ title, subtitle, permissionPrefix = 
     const needVasilhames = canViewSaida || canChecklist;
     const weekDays = useMemo(() => getWeekDays(weekStart), [weekStart]);
     const today = todayISO();
-    const selectedWeekday = weekDays.find((d) => d.iso === selectedIso)?.weekday || 1;
-    const slots = useMemo(() => getSlotsForWeekday(selectedWeekday), [selectedWeekday]);
     const bookingMap = useMemo(() => indexAgendamentosBySlot(agendamentos), [agendamentos]);
+    const slots = useMemo(() => {
+        const base = getSlotsForDate(selectedIso);
+        // Mantém 16:30 visível só se já houver carregamento nesse horário após o corte.
+        const legacyBookings = bookingMap.get(`${selectedIso}|${HORARIO_1630}`);
+        if (legacyBookings?.length && !base.afternoon.includes(HORARIO_1630)) {
+            return { ...base, afternoon: [...base.afternoon, HORARIO_1630] };
+        }
+        return base;
+    }, [selectedIso, bookingMap]);
     const saidasById = useMemo(() => {
         const map = new Map();
         for (const saida of saidas || []) {

@@ -1966,6 +1966,7 @@
           "saidaAssigned": "A saída {{codigo}} já está agendada em {{slot}}.",
           "slotOccupied": "Este horário já possui a saída {{codigo}} agendada. Escolha outro horário ou use o Encaixe.",
           "slotCarregado": "Este horário já foi carregado e não pode ser reagendado.",
+          "slotUnavailable": "Este horário não está disponível para agendamento nesta data.",
           "conflict": "Este horário ou saída acabou de ser ocupado. Atualize a grade e tente novamente.",
           "saveFailed": "Não foi possível salvar o agendamento.",
           "releaseFailed": "Não foi possível liberar o horário.",

@@ -1961,6 +1961,7 @@
           "saidaAssigned": "Outbound {{codigo}} is already scheduled at {{slot}}.",
           "slotOccupied": "This time slot already has outbound {{codigo}} scheduled. Choose another slot or use Fit-in.",
           "slotCarregado": "This slot has already been loaded and cannot be rescheduled.",
+          "slotUnavailable": "This time slot is not available for scheduling on this date.",
           "conflict": "This slot or outbound request was just taken. Refresh and try again.",
           "saveFailed": "Could not save the booking.",
           "releaseFailed": "Could not release the slot.",

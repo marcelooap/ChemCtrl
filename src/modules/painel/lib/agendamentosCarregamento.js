@@ -25,8 +25,14 @@ export const MORNING_END = '11:30';
 export const LUNCH_START = '12:00';
 export const LUNCH_END = '13:00';
 export const AFTERNOON_START = '13:00';
+/** Último horário da grade em dias anteriores ao corte de 16:30. */
 export const AFTERNOON_END_MON_THU = '16:30';
+/** A partir de 21/12/2026, segunda a quinta e sábado encerram às 16:00. */
+export const AFTERNOON_END_MON_THU_FROM_CUTOFF = '16:00';
 export const AFTERNOON_END_FRI = '15:30';
+export const HORARIO_1630 = '16:30';
+/** Primeiro dia em que 16:30 deixa de existir para novos agendamentos. */
+export const HORARIO_1630_CUTOFF_ISO = '2026-12-21';
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -70,17 +76,52 @@ export function buildTimeRange(start, end, step = SLOT_STEP_MINUTES) {
 /** Semana operacional: segunda (1) a sábado (6). */
 export const WEEKDAY_COUNT = 6;
 
-/** weekday: 1 = segunda … 6 = sábado; sexta fecha 15:30. */
-export function getAfternoonEnd(weekday) {
-  return weekday === 5 ? AFTERNOON_END_FRI : AFTERNOON_END_MON_THU;
+/** 16:30 permanece só em datas anteriores a 21/12/2026. */
+export function isHorario1630Disponivel(dateIso) {
+  const iso = String(dateIso || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  return iso < HORARIO_1630_CUTOFF_ISO;
 }
 
-export function getSlotsForWeekday(weekday) {
+/**
+ * weekday: 1 = segunda … 6 = sábado; sexta fecha 15:30.
+ * Sem data, mantém o fim legado (16:30) para chamadas antigas.
+ */
+export function getAfternoonEnd(weekday, dateIso) {
+  if (Number(weekday) === 5) return AFTERNOON_END_FRI;
+  if (dateIso && !isHorario1630Disponivel(dateIso)) {
+    return AFTERNOON_END_MON_THU_FROM_CUTOFF;
+  }
+  return AFTERNOON_END_MON_THU;
+}
+
+export function getSlotsForWeekday(weekday, dateIso) {
   return {
     morning: buildTimeRange(MORNING_START, MORNING_END),
-    afternoon: buildTimeRange(AFTERNOON_START, getAfternoonEnd(weekday)),
+    afternoon: buildTimeRange(AFTERNOON_START, getAfternoonEnd(weekday, dateIso)),
     lunch: { start: LUNCH_START, end: LUNCH_END },
   };
+}
+
+/** Grade do dia: a data define se 16:30 ainda entra na tarde. */
+export function getSlotsForDate(dateIso) {
+  const iso = String(dateIso || '').slice(0, 10);
+  const date = parseISODate(iso);
+  const jsDay = Number.isNaN(date.getTime()) ? 1 : date.getDay();
+  const weekday = jsDay === 0 ? 7 : jsDay;
+  return getSlotsForWeekday(weekday, iso);
+}
+
+/** Horário regular precisa existir na grade daquela data. Encaixe segue livre. */
+export function assertHorarioAgendavel(dateIso, horario, t) {
+  if (!horario || horario === ENCAIXE_HORARIO) return;
+  const slots = getSlotsForDate(dateIso);
+  const allowed = slots.morning.includes(horario) || slots.afternoon.includes(horario);
+  if (allowed) return;
+  throw new Error(
+    t?.('painel.comercial.agendamentos.errors.slotUnavailable') ||
+      'Este horário não está disponível para agendamento nesta data.'
+  );
 }
 
 export function startOfWeekMonday(date = new Date()) {
@@ -642,6 +683,7 @@ export async function bookSlotSaidas({
   scopeSaidaIds = null,
 }) {
   if (!dateIso || !horario) throw new Error('Horário inválido.');
+  assertHorarioAgendavel(dateIso, horario, t);
   const selected = (saidas || []).filter((s) => s?.id);
   if (selected.length === 0) {
     throw new Error(
@@ -790,6 +832,7 @@ export async function rescheduleSaidaAgendamento({
     String(current.data).slice(0, 10) === dateIso &&
     current.horario === horario;
   if (sameSlot) return current;
+  assertHorarioAgendavel(dateIso, horario, t);
 
   const concluidos = (
     (await entities.agendamentosCarregamento.filter({

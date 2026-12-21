@@ -43,7 +43,8 @@ import {
   bookSlotSaidas,
   concluirCarregamento,
   getDefaultSelectedDate,
-  getSlotsForWeekday,
+  getSlotsForDate,
+  HORARIO_1630,
   getWeekDays,
   resolveScheduleDateFromSaida,
   rescheduleSaidaAgendamento,
@@ -154,9 +155,16 @@ export default function AgendamentosGrade({
 
   const weekDays = useMemo(() => getWeekDays(weekStart), [weekStart]);
   const today = todayISO();
-  const selectedWeekday = weekDays.find((d) => d.iso === selectedIso)?.weekday || 1;
-  const slots = useMemo(() => getSlotsForWeekday(selectedWeekday), [selectedWeekday]);
   const bookingMap = useMemo(() => indexAgendamentosBySlot(agendamentos), [agendamentos]);
+  const slots = useMemo(() => {
+    const base = getSlotsForDate(selectedIso);
+    // Mantém 16:30 visível só se já houver carregamento nesse horário após o corte.
+    const legacyBookings = bookingMap.get(`${selectedIso}|${HORARIO_1630}`);
+    if (legacyBookings?.length && !base.afternoon.includes(HORARIO_1630)) {
+      return { ...base, afternoon: [...base.afternoon, HORARIO_1630] };
+    }
+    return base;
+  }, [selectedIso, bookingMap]);
   const saidasById = useMemo(() => {
     const map = new Map();
     for (const saida of saidas || []) {
