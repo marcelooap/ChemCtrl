@@ -17,6 +17,7 @@ import {
   descricaoCarregamentoGenerico,
 } from '@transbordo/lib/saidaOrigem';
 import { notifyAgendamentoSePendenteValidacao } from '@transbordo/lib/saidaNovas';
+import { LIST_PROJECTIONS } from '@shared/lib/pagination';
 
 export const ENCAIXE_HORARIO = 'encaixe';
 export const SLOT_STEP_MINUTES = 30;
@@ -339,12 +340,16 @@ export function slotAguardandoInformacoes(bookings, saidasById) {
   return slotStatusInformacoes(bookings, saidasById) !== 'none';
 }
 
+/** Colunas da grade: o JSONB do checklist entra só ao abrir a conferência. */
+export const AGENDAMENTOS_GRADE_SELECT =
+  LIST_PROJECTIONS.t_agendamentos_carregamento;
+
 /** Agendados e concluídos — a grade mantém o horário preenchido após o carregamento. */
 export async function listAgendamentosByRange(fromIso, toIso) {
   assertConfigured('t_agendamentos_carregamento.listRange');
   const { data, error } = await chemflowSupabase
     .from('t_agendamentos_carregamento')
-    .select('*')
+    .select(AGENDAMENTOS_GRADE_SELECT)
     .in('status', ['agendado', 'concluido'])
     .gte('data', fromIso)
     .lte('data', toIso)
@@ -449,9 +454,19 @@ export async function saveCarregamentoChecklistProgress({
 }
 
 const CHECKLIST_NETWORK_RE = /failed to fetch|networkerror|load failed|network request failed|fetch failed/i;
+const CHECKLIST_TIMEOUT_RE = /statement timeout|canceling statement|lock timeout/i;
+const CHECKLIST_SAVE_ATTEMPTS = 4;
 
 function isChecklistNetworkError(error) {
   return CHECKLIST_NETWORK_RE.test(String(error?.message || error || ''));
+}
+
+function isChecklistTimeoutError(error) {
+  return CHECKLIST_TIMEOUT_RE.test(String(error?.message || error || ''));
+}
+
+function isChecklistRetryableError(error) {
+  return isChecklistNetworkError(error) || isChecklistTimeoutError(error);
 }
 
 function waitMs(ms) {
@@ -460,20 +475,37 @@ function waitMs(ms) {
   });
 }
 
+/** Uma gravação por vez: PATCH concorrente na mesma linha espera o lock e estoura o timeout. */
+let checklistSaveChain = Promise.resolve();
+
+function enqueueChecklistSave(task) {
+  const run = checklistSaveChain.then(task, task);
+  checklistSaveChain = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
 /**
  * Grava o checklist em um único PATCH e pede só `id` na resposta.
  * `select *` devolvia o JSONB inteiro de novo; no tablet essa volta,
  * somada ao corpo do checklist, derrubava o fetch (`TypeError: Failed to fetch`).
- * PATCH aqui é idempotente: repetir a mesma gravação após queda de rede é seguro.
+ * PATCH aqui é idempotente: repetir a mesma gravação após queda de rede
+ * ou statement timeout é seguro.
  */
 async function patchAgendamentosChecklist(ids, patch) {
+  return enqueueChecklistSave(() => patchAgendamentosChecklistNow(ids, patch));
+}
+
+async function patchAgendamentosChecklistNow(ids, patch) {
   const unique = uniqueIds(ids);
   if (unique.length === 0) {
     throw new Error('Agendamento inválido.');
   }
 
   let lastError = null;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < CHECKLIST_SAVE_ATTEMPTS; attempt += 1) {
     const { data, error } = await chemflowSupabase
       .from('t_agendamentos_carregamento')
       .update(patch)
@@ -494,13 +526,21 @@ async function patchAgendamentosChecklist(ids, patch) {
     }
 
     lastError = error;
-    if (!isChecklistNetworkError(error) || attempt === 2) break;
-    await waitMs(450 * (attempt + 1));
+    if (!isChecklistRetryableError(error) || attempt === CHECKLIST_SAVE_ATTEMPTS - 1) {
+      break;
+    }
+    await waitMs(700 * (attempt + 1));
   }
 
   if (isChecklistNetworkError(lastError)) {
     throw new Error(
       'Não foi possível salvar o checklist por falha de conexão. Verifique a rede do tablet e toque em Salvar progresso novamente.'
+    );
+  }
+
+  if (isChecklistTimeoutError(lastError)) {
+    throw new Error(
+      'O servidor demorou para gravar o checklist. Aguarde alguns segundos e toque em Salvar progresso novamente.'
     );
   }
 
@@ -1404,17 +1444,40 @@ const SAIDA_ID_IN_BATCH = 80;
 export async function getAgendamentoChecklistRespostas(id) {
   if (!id) return null;
   assertConfigured('t_agendamentos_carregamento.getChecklist');
-  const { data, error } = await chemflowSupabase
-    .from('t_agendamentos_carregamento')
-    .select('checklist_respostas')
-    .eq('id', id)
-    .maybeSingle();
-  if (error) {
-    throw new Error(
-      `[ChemFlow:t_agendamentos_carregamento.getChecklist] ${error.message || 'Erro desconhecido'}`
-    );
+
+  let lastError = null;
+  for (let attempt = 0; attempt < CHECKLIST_SAVE_ATTEMPTS; attempt += 1) {
+    const { data, error } = await chemflowSupabase
+      .from('t_agendamentos_carregamento')
+      .select('checklist_respostas')
+      .eq('id', id)
+      .maybeSingle();
+    if (!error) return data?.checklist_respostas ?? null;
+    lastError = error;
+    if (!isChecklistRetryableError(error) || attempt === CHECKLIST_SAVE_ATTEMPTS - 1) {
+      break;
+    }
+    await waitMs(700 * (attempt + 1));
   }
-  return data?.checklist_respostas ?? null;
+
+  throw new Error(
+    `[ChemFlow:t_agendamentos_carregamento.getChecklist] ${lastError?.message || 'Erro desconhecido'}`
+  );
+}
+
+/**
+ * Completa `checklist_respostas` só nos agendamentos que ainda não trouxeram o JSONB.
+ * A grade lista sem essa coluna para o reload não competir com o save.
+ */
+export async function hydrateChecklistBookings(bookings) {
+  const list = normalizeBookings(bookings);
+  return Promise.all(
+    list.map(async (row) => {
+      if (!row?.id || row.checklist_respostas !== undefined) return row;
+      const checklist_respostas = await getAgendamentoChecklistRespostas(row.id);
+      return { ...row, checklist_respostas };
+    })
+  );
 }
 
 /**
@@ -1431,7 +1494,7 @@ export async function listAgendamentosConcluidos(options = {}) {
   assertConfigured('t_agendamentos_carregamento.listConcluidos');
   const from = String(options.from || '').slice(0, 10);
   const to = String(options.to || '').slice(0, 10);
-  const select = options.select || '*';
+  const select = options.select || AGENDAMENTOS_GRADE_SELECT;
   const saidaIds = [
     ...new Set(
       (options.saidaIds || [])

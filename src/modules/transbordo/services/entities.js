@@ -62,6 +62,9 @@ const LIST_HARD_CAP = 20000;
  */
 const DEFAULT_LIST_SELECT = {
   '01_vasilhames': LIST_PROJECTIONS['01_vasilhames'],
+  // Sem checklist_respostas: o JSONB da conferência estoura statement timeout
+  // quando a listagem varre a tabela inteira.
+  t_agendamentos_carregamento: LIST_PROJECTIONS.t_agendamentos_carregamento,
 };
 
 /** PK não é `id` (ex.: checklist config usa cliente_id). */

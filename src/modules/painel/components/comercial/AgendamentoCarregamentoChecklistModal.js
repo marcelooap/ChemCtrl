@@ -389,14 +389,19 @@ export default function AgendamentoCarregamentoChecklistModal({ open, onClose, b
             checks: { ...it.checks, [key]: value },
         }));
     };
+    const persistChainRef = useRef(Promise.resolve());
     const persist = async (nextItems, { markValidated = false } = {}) => {
-        const payload = buildChecklistPayloadV2({ items: nextItems, user });
-        await onSaveProgress?.({
-            payload,
-            markValidated: markValidated || areAllItemsReleasable(nextItems, releaseOptions),
+        const run = persistChainRef.current.then(async () => {
+            const payload = buildChecklistPayloadV2({ items: nextItems, user });
+            await onSaveProgress?.({
+                payload,
+                markValidated: markValidated || areAllItemsReleasable(nextItems, releaseOptions),
+            });
+            dirtyRef.current = false;
+            return payload;
         });
-        dirtyRef.current = false;
-        return payload;
+        persistChainRef.current = run.then(() => undefined, () => undefined);
+        return run;
     };
     const saveIfDirty = async (currentItems) => {
         if (!dirtyRef.current || readOnly)

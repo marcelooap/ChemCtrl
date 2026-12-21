@@ -2440,6 +2440,9 @@
       "ordemTransbordo": {
         "subtitle": "Informe data, origem, cliente e produto para registrar o transbordo",
         "formTitle": "Nova ordem",
+        "loadingData": "Carregando dados da ordem...",
+        "loadingSaldos": "Carregando saldos da origem...",
+        "loadingPendentes": "Carregando ordens pendentes...",
         "operatorAuth": {
           "hint": "Identifique o operador para iniciar o preenchimento. Cada ordem exige uma nova confirmação.",
           "newOrder": "Nova Ordem",

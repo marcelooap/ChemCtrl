@@ -2435,6 +2435,9 @@
       "ordemTransbordo": {
         "subtitle": "Enter date, origin, client and product to register the transshipment",
         "formTitle": "New order",
+        "loadingData": "Loading order data...",
+        "loadingSaldos": "Loading origin balances...",
+        "loadingPendentes": "Loading pending orders...",
         "operatorAuth": {
           "hint": "Identify the operator to start filling in the order. Each order requires a new confirmation.",
           "newOrder": "New order",

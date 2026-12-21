@@ -26,8 +26,6 @@ import SearchableSelect from "@transbordo/components/cadastro/SearchableSelect";
 import DateInputBr from "@transbordo/components/cadastro/DateInputBr";
 import NumberInputBr from "@transbordo/components/NumberInputBr";
 import { UNIDADES } from "@transbordo/components/entrada/LoteBlock";
-import { entities } from "@transbordo/services/entities";
-import { base44 } from "@industrializacao/api/base44Client";
 import {
   atualizarValidacaoTransbordoPayload,
   criarValidacao,
@@ -37,10 +35,6 @@ import {
   atualizarValidacaoIndustrializacao,
   criarValidacaoIndustrializacao,
 } from "@industrializacao/lib/validacaoIndustrializacao";
-import {
-  VALIDACAO_MODULO,
-  listValidacoesUnificadas,
-} from "@shared/services/validacaoUnificada";
 import { formatLoteColuna } from "@shared/lib/loteColuna";
 import { isProdutoAcabadoDaOrdem } from "@industrializacao/lib/paValidacaoOrdem";
 import {
@@ -75,12 +69,9 @@ import {
   roundVolume,
 } from "@transbordo/lib/format";
 import {
-  buildMpProdutos,
-  buildPaProdutos,
   catalogProdutosByDestino,
   catalogProdutosGranel,
   clientsFromProdutos,
-  filterProdutosArmazenagem,
   filterProdutosByOrigem,
   isProdutoIndustrializacao,
   mergeClientesByNome,
@@ -88,8 +79,12 @@ import {
   uniqueClientesByNome,
   uniqueProdutosByIdentity,
 } from "@painel/lib/recebimentoCatalog";
-import { listProdutos } from "@transbordo/lib/cadastroProdutosCentral";
-import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
+import {
+  loadOrdemTransbordoCatalog,
+  loadOrdemTransbordoModalData,
+  loadOrdemTransbordoPendentes,
+  loadOrdemTransbordoSaldos,
+} from "@painel/lib/ordemTransbordoData";
 import { buildTankaDetalhe } from "@transbordo/lib/tankaVolume";
 import { computeTankaVolumeOcupado } from "@transbordo/lib/tankaUnificada";
 import { availableTankaLotesMap } from "@transbordo/lib/tankaLoteSaldoGuard";
@@ -106,7 +101,6 @@ import {
   matchesProdutoOperacional,
   matchesProdutoOperacionalTanka,
 } from "@transbordo/lib/produtoMatch";
-import { groupRecipeRows } from "@industrializacao/lib/recipeComposition";
 import {
   computeEstoqueQuantidadesPorLocal,
   getEstoqueUnidadeEntrada,
@@ -282,7 +276,10 @@ export default function OrdemTransbordo() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const navigate = useNavigate();
-  const [loading, setLoading] = useState(true);
+  const [pendentesLoading, setPendentesLoading] = useState(true);
+  const [formDataLoading, setFormDataLoading] = useState(true);
+  const [formDataReady, setFormDataReady] = useState(false);
+  const [saldosReady, setSaldosReady] = useState(false);
   const [orderOperator, setOrderOperator] = useState(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [clientesTb, setClientesTb] = useState([]);
@@ -409,66 +406,128 @@ export default function OrdemTransbordo() {
   const syncGranelFromEmbaladoItens = (itens, densOverride) =>
     syncGranelFromOrigemItens(itens, densOverride);
 
-  const loadData = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) setLoading(true);
-    try {
-      const [
-        trans,
-        prods,
-        cliens,
-        ents,
-        isos,
-        vascs,
-        vals,
-        recipes,
-        stocks,
-        valsInd,
-        conts,
-        prodsInd,
-        transfersInd,
-      ] = await Promise.all([
-        entities.transbordos.list("-created_date"),
-        listProdutos(),
-        entities.clientes.list(),
-        entities.estoque.list(),
-        listTankas(),
-        entities.vasilhames.list(),
-        listValidacoesUnificadas({ modulo: VALIDACAO_MODULO.TRANSBORDO, onlyPending: true }).catch(() => []),
-        base44.entities.Recipe.list("-created_date", 2000),
-        base44.entities.RawMaterialStock.list("-created_date", 2000),
-        listValidacoesUnificadas({ modulo: VALIDACAO_MODULO.INDUSTRIALIZACAO, onlyPending: true }).catch(() => []),
-        base44.entities.Container.list("-created_date", 500).catch(() => []),
-        base44.entities.Production.list("-created_date", 500).catch(() => []),
-        base44.entities.Transfer.list("-created_date", 500).catch(() => []),
-      ]);
-      setTransbordos(trans || []);
-      setProdutosTb(filterProdutosArmazenagem(prods || []));
-      setClientesTb(cliens || []);
-      setEntradas(ents || []);
-      setIsotanques(isos || []);
-      setVasilhames(vascs || []);
-      setContainers(conts || []);
-      setIndProductions(prodsInd || []);
-      setIndTransfers(transfersInd || []);
-      setIndStock(stocks || []);      const recipesGrouped = groupRecipeRows(recipes || []);
-      setRecipes(recipesGrouped);
-      setProdutosMp(
-        buildMpProdutos(recipesGrouped, stocks || [], prods || [])
-      );
-      setProdutosPa(buildPaProdutos(recipesGrouped, prods || []));
-      setValidacoesPendentes(
-        mergeOrdemPendentes(vals || [], valsInd || [])
-      );
-    } catch (err) {
-      console.error("[OrdemTransbordo] load:", err);
-      toast({
-        title: t("painel.operacional.ordemTransbordo.loadErrorTitle"),
-        description: t("painel.operacional.ordemTransbordo.loadErrorDescription"),
-        variant: "destructive",
-      });
+  const loadGateRef = useRef({ running: false, queued: false, waiters: [] });
+  const transbordosRef = useRef([]);
+  const modalReadyRef = useRef(false);
+  const modalPromiseRef = useRef(null);
+  const saldosReadyRef = useRef(false);
+  const saldosWaitRef = useRef(Promise.resolve());
+
+  const ensureModalData = useCallback(async ({ force = false } = {}) => {
+    if (!force && modalReadyRef.current) return;
+    if (modalPromiseRef.current) {
+      await modalPromiseRef.current;
+      if (!force && modalReadyRef.current) return;
     }
-    if (!silent) setLoading(false);
-  }, [t, toast]);
+    const promise = loadOrdemTransbordoModalData(transbordosRef.current)
+      .then((pack) => {
+        setIndProductions(pack.productions || []);
+        setIndTransfers(pack.transfers || []);
+        modalReadyRef.current = true;
+      })
+      .catch((err) => {
+        console.error("[OrdemTransbordo] modal data:", err);
+      })
+      .finally(() => {
+        if (modalPromiseRef.current === promise) modalPromiseRef.current = null;
+      });
+    modalPromiseRef.current = promise;
+    await promise;
+  }, []);
+
+  const loadData = useCallback(async ({ silent = false } = {}) => {
+    const gate = loadGateRef.current;
+    if (gate.running) {
+      gate.queued = true;
+      await new Promise((resolve) => {
+        gate.waiters.push(resolve);
+      });
+      return;
+    }
+    gate.running = true;
+    let runSilent = silent;
+    try {
+      do {
+        gate.queued = false;
+        if (!runSilent) {
+          setPendentesLoading(true);
+          setFormDataLoading(true);
+        }
+
+        let releaseSaldos = () => {};
+        if (!saldosReadyRef.current) {
+          saldosWaitRef.current = new Promise((resolve) => {
+            releaseSaldos = resolve;
+          });
+        }
+
+        const pendentesPromise = loadOrdemTransbordoPendentes()
+          .then(({ valsTb, valsInd }) => {
+            setValidacoesPendentes(mergeOrdemPendentes(valsTb, valsInd));
+          })
+          .catch((err) => {
+            console.error("[OrdemTransbordo] pendentes:", err);
+          })
+          .finally(() => {
+            setPendentesLoading(false);
+          });
+
+        try {
+          const catalog = await loadOrdemTransbordoCatalog();
+          setProdutosTb(catalog.produtosTb);
+          setClientesTb(catalog.clientes);
+          setIndStock(catalog.stocks);
+          setRecipes(catalog.recipes);
+          setProdutosMp(catalog.produtosMp);
+          setProdutosPa(catalog.produtosPa);
+          setFormDataReady(true);
+        } catch (err) {
+          console.error("[OrdemTransbordo] catalog:", err);
+          if (!runSilent) {
+            toast({
+              title: t("painel.operacional.ordemTransbordo.loadErrorTitle"),
+              description: t("painel.operacional.ordemTransbordo.loadErrorDescription"),
+              variant: "destructive",
+            });
+          }
+        } finally {
+          setFormDataLoading(false);
+        }
+
+        try {
+          const saldos = await loadOrdemTransbordoSaldos();
+          transbordosRef.current = saldos.transbordos;
+          modalReadyRef.current = false;
+          setTransbordos(saldos.transbordos);
+          setEntradas(saldos.estoque);
+          setIsotanques(saldos.tankas);
+          setVasilhames(saldos.vasilhames);
+          setContainers(saldos.containers);
+          saldosReadyRef.current = true;
+          setSaldosReady(true);
+          void ensureModalData({ force: true });
+        } catch (err) {
+          console.error("[OrdemTransbordo] saldos:", err);
+          if (!runSilent) {
+            toast({
+              title: t("painel.operacional.ordemTransbordo.loadErrorTitle"),
+              description: t("painel.operacional.ordemTransbordo.loadErrorDescription"),
+              variant: "destructive",
+            });
+          }
+        } finally {
+          releaseSaldos();
+        }
+
+        await pendentesPromise;
+        runSilent = true;
+      } while (gate.queued);
+    } finally {
+      gate.running = false;
+      const waiters = gate.waiters.splice(0, gate.waiters.length);
+      waiters.forEach((resolve) => resolve());
+    }
+  }, [ensureModalData, t, toast]);
 
   useEffect(() => {
     loadData();
@@ -653,6 +712,7 @@ export default function OrdemTransbordo() {
 
   useEffect(() => {
     if (envaseModalOpen) return;
+    if (origemTipo && origemTipo !== "granel" && !saldosReady) return;
     if (produtoId && produtosDoCliente.length > 0) {
       const exists = produtosDoCliente.some((p) => p.id === produtoId);
       if (!exists) {
@@ -671,7 +731,7 @@ export default function OrdemTransbordo() {
         }));
       }
     }
-  }, [produtosDoCliente, produtoId, envaseModalOpen]);
+  }, [produtosDoCliente, produtoId, envaseModalOpen, origemTipo, saldosReady]);
 
   // Densidade tabelada/cadastrada preenche o formulário; senão o operador
   // informa no campo. Fallback no cadastro do produto se o campo estiver vazio.
@@ -1598,9 +1658,10 @@ export default function OrdemTransbordo() {
     };
   };
 
-  const openEnvaseModal = (granelPayload = null) => {
+  const openEnvaseModal = async (granelPayload = null) => {
     setPendingGranelPayload(granelPayload);
     setSaveError("");
+    await ensureModalData();
     setEnvaseModalOpen(true);
   };
 
@@ -1734,7 +1795,7 @@ export default function OrdemTransbordo() {
       setGoingToTransbordo(true);
       setFormError("");
       try {
-        openEnvaseModal(buildGranelPayload());
+        await openEnvaseModal(buildGranelPayload());
       } catch (err) {
         console.error("[OrdemTransbordo] granel prefill:", err);
         setFormError(
@@ -1754,7 +1815,12 @@ export default function OrdemTransbordo() {
     }
 
     setFormError("");
-    openEnvaseModal(null);
+    setGoingToTransbordo(true);
+    try {
+      await openEnvaseModal(null);
+    } finally {
+      setGoingToTransbordo(false);
+    }
   };
 
   const resetForm = () => {
@@ -1971,6 +2037,7 @@ export default function OrdemTransbordo() {
       };
       setEditViewValidacao(remapUpdatedView(pendingRaw, destino) || pendingRaw);
       setEditViewError("");
+      await ensureModalData();
       setEditViewOpen(true);
       return;
     }
@@ -1999,6 +2066,7 @@ export default function OrdemTransbordo() {
       if (openEnvase) {
         setEditViewValidacao(remapped);
         setEditViewError("");
+        await ensureModalData();
         setEditViewOpen(true);
       }
       toast({
@@ -2017,10 +2085,11 @@ export default function OrdemTransbordo() {
     }
   };
 
-  const handleEditTransbordoFromView = () => {
+  const handleEditTransbordoFromView = async () => {
     if (!viewValidacao || viewValidacao.status !== "pendente") return;
     setEditViewValidacao(viewValidacao);
     setEditViewError("");
+    await ensureModalData();
     setEditViewOpen(true);
   };
 
@@ -2125,26 +2194,24 @@ export default function OrdemTransbordo() {
     [orderOperator]
   );
 
-  const clientEnabled = Boolean(origemTipo);
+  const origemPrecisaSaldos = Boolean(origemTipo) && origemTipo !== "granel";
+  const saldosPendentes = origemPrecisaSaldos && !saldosReady;
+  const clientEnabled = Boolean(origemTipo) && !saldosPendentes;
   const productEnabled = Boolean(clientEnabled && clienteNome);
 
   const clientPlaceholder = !origemTipo
     ? t("painel.operacional.ordemTransbordo.placeholders.originFirst")
-    : t("painel.operacional.ordemTransbordo.placeholders.client");
+    : saldosPendentes
+      ? t("painel.operacional.ordemTransbordo.loadingSaldos")
+      : t("painel.operacional.ordemTransbordo.placeholders.client");
 
   const productPlaceholder = !productEnabled
     ? !origemTipo
       ? t("painel.operacional.ordemTransbordo.placeholders.originFirst")
-      : t("painel.operacional.ordemTransbordo.placeholders.productDisabled")
+      : saldosPendentes
+        ? t("painel.operacional.ordemTransbordo.loadingSaldos")
+        : t("painel.operacional.ordemTransbordo.placeholders.productDisabled")
     : t("painel.operacional.ordemTransbordo.placeholders.product");
-
-  if (loading) {
-    return (
-      <div className="flex h-full min-h-0 items-center justify-center">
-        <div className="w-8 h-8 border-4 border-border border-t-primary rounded-full animate-spin" />
-      </div>
-    );
-  }
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden gap-4">
@@ -2178,6 +2245,11 @@ export default function OrdemTransbordo() {
                   <Plus className="w-4 h-4" />
                   {t("painel.operacional.ordemTransbordo.operatorAuth.newOrder")}
                 </Button>
+              </div>
+            ) : formDataLoading && !formDataReady ? (
+              <div className="flex items-center gap-3 py-6 text-sm text-muted-foreground">
+                <div className="h-5 w-5 animate-spin rounded-full border-2 border-border border-t-primary" />
+                {t("painel.operacional.ordemTransbordo.loadingData")}
               </div>
             ) : (
             <>
@@ -2272,6 +2344,11 @@ export default function OrdemTransbordo() {
                   disabled={!productEnabled}
                   inputClassName={INPUT_EDITABLE}
                 />
+                {saldosPendentes ? (
+                  <p className="text-xs text-muted-foreground">
+                    {t("painel.operacional.ordemTransbordo.loadingSaldos")}
+                  </p>
+                ) : null}
               </div>
               <div className="space-y-1.5 sm:col-span-2 lg:col-span-1">
                 <Label>
@@ -3216,7 +3293,8 @@ export default function OrdemTransbordo() {
                   !origemTipo ||
                   !clienteNome ||
                   !produtoId ||
-                  embaladoSemDensidade
+                  embaladoSemDensidade ||
+                  (origemPrecisaSaldos && !saldosReady)
                 }
                 className="bg-primary hover:bg-primary/90 gap-2"
               >
@@ -3235,15 +3313,22 @@ export default function OrdemTransbordo() {
           </CardContent>
         </Card>
 
-        <PendentesCard
-          validacoes={validacoesPendentes}
-          t={t}
-          onView={(v) => {
-            setViewValidacao(v);
-            setViewOpen(true);
-          }}
-          onPrint={handlePrintRelatorio}
-        />
+        {pendentesLoading ? (
+          <p className="text-sm text-muted-foreground">
+            {t("painel.operacional.ordemTransbordo.loadingPendentes")}
+          </p>
+        ) : (
+          <PendentesCard
+            validacoes={validacoesPendentes}
+            t={t}
+            onView={async (v) => {
+              await saldosWaitRef.current;
+              setViewValidacao(v);
+              setViewOpen(true);
+            }}
+            onPrint={handlePrintRelatorio}
+          />
+        )}
       </div>
 
       <ValidacaoViewDialog

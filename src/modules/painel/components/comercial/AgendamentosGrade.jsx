@@ -56,6 +56,7 @@ import {
   isCarregado,
   isChecklistValidado,
   isSameISODate,
+  hydrateChecklistBookings,
   listAgendamentosByRange,
   normalizeBookings,
   slotStatusInformacoes,
@@ -134,6 +135,7 @@ export default function AgendamentosGrade({
   const [viewPicker, setViewPicker] = useState(null);
   const [transporteBookings, setTransporteBookings] = useState(null);
   const [checklistBookings, setChecklistBookings] = useState(null);
+  const [checklistOpening, setChecklistOpening] = useState(false);
   const [concluirBookings, setConcluirBookings] = useState(null);
   const [justificativaState, setJustificativaState] = useState(null);
   const [bookingLocked, setBookingLocked] = useState(false);
@@ -676,8 +678,30 @@ export default function AgendamentosGrade({
     setAgendamentos((prev) =>
       prev.map((row) => (savedIds.has(row.id) ? { ...row, ...patch } : row))
     );
-    if (markValidated) {
-      await loadData({ silent: true });
+    setChecklistBookings((prev) => {
+      if (!prev) return prev;
+      return normalizeBookings(prev).map((row) =>
+        savedIds.has(row.id) ? { ...row, ...patch } : row
+      );
+    });
+  };
+
+  const openChecklist = async (bookings) => {
+    const list = normalizeBookings(bookings);
+    if (list.length === 0 || checklistOpening) return;
+    setChecklistOpening(true);
+    try {
+      const hydrated = await hydrateChecklistBookings(list);
+      setChecklistBookings(hydrated);
+    } catch (err) {
+      toast({
+        title: t('painel.comercial.agendamentos.checklist.submitError'),
+        description:
+          err?.message || t('painel.comercial.agendamentos.checklist.submitError'),
+        variant: 'destructive',
+      });
+    } finally {
+      setChecklistOpening(false);
     }
   };
 
@@ -716,7 +740,7 @@ export default function AgendamentosGrade({
     <div
       className={`h-full min-h-0 overflow-y-auto w-full relative ${compact ? 'space-y-3' : 'space-y-5'}`}
     >
-      {bookingLocked ? (
+      {bookingLocked || checklistOpening ? (
         <div className="absolute inset-0 z-20 flex items-center justify-center rounded-xl bg-background/70">
           <div className="w-8 h-8 border-4 border-border border-t-primary rounded-full animate-spin" />
         </div>
@@ -861,7 +885,7 @@ export default function AgendamentosGrade({
                 transporteLabel={t('painel.comercial.agendamentos.transporte.button')}
                 onConcluir={canConcluir ? setConcluirBookings : undefined}
                 concluirLabel={t('painel.comercial.agendamentos.checklist.liberarExpedicao')}
-                onChecklist={canChecklist ? setChecklistBookings : undefined}
+                onChecklist={canChecklist ? openChecklist : undefined}
                 checklistLabel={t('painel.comercial.agendamentos.checklist.button')}
                 saidasCountLabel={(count) =>
                   t('painel.comercial.agendamentos.saidasCount', { count })
@@ -902,7 +926,7 @@ export default function AgendamentosGrade({
                 transporteLabel={t('painel.comercial.agendamentos.transporte.button')}
                 onConcluir={canConcluir ? setConcluirBookings : undefined}
                 concluirLabel={t('painel.comercial.agendamentos.checklist.liberarExpedicao')}
-                onChecklist={canChecklist ? setChecklistBookings : undefined}
+                onChecklist={canChecklist ? openChecklist : undefined}
                 checklistLabel={t('painel.comercial.agendamentos.checklist.button')}
                 saidasCountLabel={(count) =>
                   t('painel.comercial.agendamentos.saidasCount', { count })
@@ -943,7 +967,7 @@ export default function AgendamentosGrade({
                   transporteLabel={t('painel.comercial.agendamentos.transporte.button')}
                   onConcluir={canConcluir ? setConcluirBookings : undefined}
                   concluirLabel={t('painel.comercial.agendamentos.checklist.liberarExpedicao')}
-                  onChecklist={canChecklist ? setChecklistBookings : undefined}
+                  onChecklist={canChecklist ? openChecklist : undefined}
                   checklistLabel={t('painel.comercial.agendamentos.checklist.button')}
                   saidasCountLabel={(count) =>
                     t('painel.comercial.agendamentos.saidasCount', { count })

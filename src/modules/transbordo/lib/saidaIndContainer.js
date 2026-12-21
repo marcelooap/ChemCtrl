@@ -96,7 +96,10 @@ async function syncChecklistMetricsForContainerSaidaUpdates(
   );
   let bookings = [];
   try {
-    bookings = (await entities.agendamentosCarregamento.list()) || [];
+    bookings =
+      (await entities.agendamentosCarregamento.list(null, {
+        select: "id,saida_id,checklist_respostas",
+      })) || [];
   } catch (err) {
     console.error(
       "[Ind] Falha ao listar agendamentos para sync do checklist:",
