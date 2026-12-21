@@ -34,11 +34,20 @@ const cache = {
  */
 
 /**
- * Colunas da Home. Inclui origens/destinos só para o resumo De→Para
- * do card "Transbordo do dia" (tipos, sem expandir UI).
+ * Colunas dos KPIs da Home. origens/destinos (JSONB, ~85% do payload) ficam
+ * de fora e são buscados só para as linhas do dia (resumo De→Para).
  */
 const HOME_TRANSBORDOS_SELECT =
-  'id,created_at,origem_modulo,codigo_transbordo,data,produto_nome,cliente_nome,volume_total,operadores,origens,destinos';
+  'id,created_at,origem_modulo,codigo_transbordo,data,produto_nome,cliente_nome,volume_total,operadores';
+const HOME_ROTAS_DIA_SELECT = 'id,origens,destinos';
+/** Projeção enxuta cabe em uma página do PostgREST (db-max-rows = 1000). */
+const HOME_TRANSBORDOS_BATCH_SIZE = 1000;
+
+function todayDateKey(ref = new Date()) {
+  const m = String(ref.getMonth() + 1).padStart(2, '0');
+  const d = String(ref.getDate()).padStart(2, '0');
+  return `${ref.getFullYear()}-${m}-${d}`;
+}
 
 async function fetchWorkspace() {
   // As 4 listas em paralelo: o estoque é hidratado com os vasilhames em memória
@@ -113,21 +122,30 @@ export function peekTransbordoWorkspaceLists() {
 }
 
 /**
- * Núcleo da Home (transbordos + fracionados): sem saídas e sem JSON
- * pesado de origens/destinos.
+ * Núcleo da Home (transbordos + fracionados): sem saídas e com
+ * origens/destinos apenas dos transbordos do dia.
  * @returns {Promise<{ transbordos: Array, vasilhames: Array }>}
  */
 export async function loadTransbordoHomeCore() {
-  const [transbordos, vasilhames] = await Promise.all([
+  const [transbordos, rotasDoDia, vasilhames] = await Promise.all([
     entities.transbordos.list('-created_date', {
       select: HOME_TRANSBORDOS_SELECT,
+      batchSize: HOME_TRANSBORDOS_BATCH_SIZE,
+    }),
+    entities.transbordos.list('-created_date', {
+      select: HOME_ROTAS_DIA_SELECT,
+      query: { data: todayDateKey() },
     }),
     // Só fracionados no pátio — evita baixar o inventário completo de tanques.
     entities.vasilhames.filter({ fracionado: true, status: 'No Pátio' }),
   ]);
 
+  const rotasById = new Map((rotasDoDia || []).map((r) => [String(r.id), r]));
   return {
-    transbordos: transbordos || [],
+    transbordos: (transbordos || []).map((t) => {
+      const rotas = rotasById.get(String(t.id));
+      return rotas ? { ...t, origens: rotas.origens, destinos: rotas.destinos } : t;
+    }),
     vasilhames: vasilhames || [],
   };
 }

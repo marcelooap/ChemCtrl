@@ -229,19 +229,23 @@ export function createTransbordoEntity() {
       const selectCols = options?.select || TRANSBORDOS_SELECT_ALL;
       const limit = options?.limit || LIST_HARD_CAP;
       const origemModulo = options?.origemModulo || null;
+      // Páginas pequenas só são necessárias com origens/destinos; projeções enxutas
+      // podem pedir lotes maiores e evitar round-trips sequenciais.
+      const batchSize = options?.batchSize || TRANSBORDOS_LIST_BATCH_SIZE;
 
       const rows = await fetchAllBatched(
         () => {
           let b = chemflowSupabase
             .from(TRANSBORDOS_TABLE)
             .select(selectCols);
+          b = applyQueryFilters(b, options?.query);
           b = orderTransbordoQuery(b, column, ascending);
           if (origemModulo) b = b.eq('origem_modulo', origemModulo);
           return b;
         },
         limit,
         'transbordos.list',
-        { batchSize: TRANSBORDOS_LIST_BATCH_SIZE, wave: TRANSBORDOS_LIST_WAVE }
+        { batchSize, wave: TRANSBORDOS_LIST_WAVE }
       );
       return rows.map(presentTransbordoRow);
     },
