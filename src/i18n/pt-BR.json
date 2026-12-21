@@ -636,7 +636,7 @@
       "painelLogisticaCarregamentos": "Carregamentos",
       "painelLogisticaRecebimento": "Recebimento",
       "painelOrdemTransbordo": "Ordem de Transbordo",
-      "painelQuitacaoOt": "Quitação OT",
+      "painelQuitacaoOt": "Reg. Operações",
       "painelEstoque": "Estoque",
       "painelConfiguracao": "Configuração",
       "painelOperadores": "Operadores",
@@ -799,7 +799,7 @@
       "logisticaRecebimento": "Recebimento",
       "operacional": "Operacional",
       "ordemTransbordo": "Ordem de Transbordo",
-      "quitacaoOt": "Quitação OT",
+      "quitacaoOt": "Reg. Operações",
       "estoque": "Estoque",
       "usersAndPermissions": "Usuários e Permissões",
       "users": "Usuários",
@@ -2373,9 +2373,9 @@
           "emptyDescription": "Registre transbordos com origem granel, tanka, vasilhame ou embalado."
         },
         "quitacaoOt": {
-          "title": "Quitação OT",
+          "title": "Reg. Operações",
           "subtitle": "Histórico consolidado de transbordos e produções finalizadas",
-          "emptyTitle": "Quitação OT",
+          "emptyTitle": "Reg. Operações",
           "emptyDescription": "Consulta unificada das operações de transbordo e produção."
         },
         "estoque": {
@@ -2392,7 +2392,7 @@
         "view": "Visualizar",
         "print": "Imprimir relatório",
         "sortByDate": "Ordenar por data",
-        "loadErrorTitle": "Erro ao carregar Quitação OT",
+        "loadErrorTitle": "Erro ao carregar Reg. Operações",
         "loadErrorDescription": "Não foi possível carregar as operações.",
         "detailNotFound": "Registro não encontrado.",
         "detailErrorTitle": "Erro ao abrir detalhes",
@@ -2418,7 +2418,12 @@
           "volume": "Volume",
           "operators": "Operadores",
           "dePara": "DE → PARA",
+          "time": "Tempo",
           "actions": "Ações"
+        },
+        "footer": {
+          "volumeTotal": "Volume total",
+          "timeTotal": "Tempo total"
         },
         "operacao": {
           "industrializacao": "Industrialização",
@@ -2658,7 +2663,7 @@
           "print": "Imprimir",
           "back": "Voltar para Ordens de Transbordo",
           "backToValidacao": "Voltar para Validação",
-          "backToQuitacao": "Voltar para Quitação OT",
+          "backToQuitacao": "Voltar para Reg. Operações",
           "viewerHint": "Visualização somente leitura — formato A4",
           "notFound": "Ordem de transbordo não encontrada.",
           "loadError": "Não foi possível carregar a ordem de transbordo.",

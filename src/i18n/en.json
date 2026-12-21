@@ -635,7 +635,7 @@
       "painelLogisticaCarregamentos": "Loadings",
       "painelLogisticaRecebimento": "Receiving",
       "painelOrdemTransbordo": "Transshipment Order",
-      "painelQuitacaoOt": "OT Clearance",
+      "painelQuitacaoOt": "Reg. Operations",
       "painelEstoque": "Inventory",
       "painelConfiguracao": "Settings",
       "painelOperadores": "Operators",
@@ -797,7 +797,7 @@
       "logisticaRecebimento": "Receiving",
       "operacional": "Operations",
       "ordemTransbordo": "Transshipment Order",
-      "quitacaoOt": "OT Clearance",
+      "quitacaoOt": "Reg. Operations",
       "estoque": "Inventory",
       "usersAndPermissions": "Users and Permissions",
       "users": "Users",
@@ -2368,9 +2368,9 @@
           "emptyDescription": "Register transshipments from bulk, tank, IBC or packed origin."
         },
         "quitacaoOt": {
-          "title": "OT Clearance",
+          "title": "Reg. Operations",
           "subtitle": "Consolidated history of transfers and finished productions",
-          "emptyTitle": "OT Clearance",
+          "emptyTitle": "Reg. Operations",
           "emptyDescription": "Unified lookup of transfer and production operations."
         },
         "estoque": {
@@ -2387,7 +2387,7 @@
         "view": "View",
         "print": "Print report",
         "sortByDate": "Sort by date",
-        "loadErrorTitle": "Failed to load OT Clearance",
+        "loadErrorTitle": "Failed to load Reg. Operations",
         "loadErrorDescription": "Could not load operations.",
         "detailNotFound": "Record not found.",
         "detailErrorTitle": "Failed to open details",
@@ -2413,7 +2413,12 @@
           "volume": "Volume",
           "operators": "Operators",
           "dePara": "FROM → TO",
+          "time": "Time",
           "actions": "Actions"
+        },
+        "footer": {
+          "volumeTotal": "Total volume",
+          "timeTotal": "Total time"
         },
         "operacao": {
           "industrializacao": "Industrialization",
@@ -2653,7 +2658,7 @@
           "print": "Print",
           "back": "Back to Transshipment Orders",
           "backToValidacao": "Back to Validation",
-          "backToQuitacao": "Back to OT Clearance",
+          "backToQuitacao": "Back to Reg. Operations",
           "viewerHint": "Read-only preview — A4 format",
           "notFound": "Transshipment order not found.",
           "loadError": "Could not load the transshipment order.",

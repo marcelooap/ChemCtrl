@@ -11,6 +11,10 @@ import {
 import { DEFAULT_PAGE_SIZE, clampPageSize } from '@shared/lib/pagination';
 import { resolveTransbordoVolumeLitros } from '@transbordo/lib/transbordoViewData';
 import {
+  computeOperationDuration,
+  formatDurationMinutes,
+} from '@shared/lib/operationHours';
+import {
   presentIndTransferFromTransbordo,
   presentIndTransferFromExpedicao,
 } from '@shared/services/transbordosMappers';
@@ -358,6 +362,203 @@ export function resolveDePara(row) {
   return { de: NA, para: NA, label: NA };
 }
 
+/** Normaliza horário persistido (HH:MM ou HH:MM:SS) para HH:MM. */
+function normalizeHhMm(value) {
+  const raw = asText(value);
+  const match = raw.match(/^(\d{1,2}):(\d{2})/);
+  if (!match) return '';
+  const hours = Number(match[1]);
+  const mins = Number(match[2]);
+  if (!Number.isInteger(hours) || hours > 23 || mins > 59) return '';
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+}
+
+function minutesBetweenIso(startIso, endIso) {
+  const start = new Date(startIso).getTime();
+  const end = new Date(endIso).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  // Trunca no minuto para o total bater com os horários exibidos (HH:MM).
+  return Math.floor(end / 60000) - Math.floor(start / 60000);
+}
+
+/**
+ * Tempo total da operação na Quitação OT.
+ * - Convencional / Filtração (e transbordo Ind): hr_inicia → hr_final
+ * - Industrialização: start_time da produção → end_time (finalização do envase)
+ * Expedição não registra horário de início/fim.
+ */
+export function resolveQuitacaoOtTempo(row) {
+  const origem = asText(row?.origem_fluxo);
+  const empty = {
+    tempo_label: NA,
+    tempo_inicio: '',
+    tempo_fim: '',
+    tempo_kind: '',
+  };
+
+  if (origem === ORIGEM_FLUXO.PRODUCAO) {
+    const inicio = asText(row?.start_time);
+    // Em OP Finalizado, end_time é gravado de novo na conclusão do envase.
+    const fim = asText(row?.end_time);
+    const minutes = inicio && fim ? minutesBetweenIso(inicio, fim) : null;
+    const label = minutes == null ? '' : formatDurationMinutes(minutes);
+    if (!label) return empty;
+    return {
+      tempo_label: label,
+      tempo_inicio: inicio,
+      tempo_fim: fim,
+      tempo_kind: 'datetime',
+    };
+  }
+
+  if (
+    origem === ORIGEM_FLUXO.TRANSBORDO ||
+    origem === ORIGEM_FLUXO.TRANSBORDO_IND
+  ) {
+    const inicio = normalizeHhMm(row?.hr_inicia);
+    const fim = normalizeHhMm(row?.hr_final);
+    const duration = computeOperationDuration(inicio, fim);
+    if (!duration.valid || !duration.label) return empty;
+    return {
+      tempo_label: duration.label,
+      tempo_inicio: inicio,
+      tempo_fim: fim,
+      tempo_kind: 'clock',
+    };
+  }
+
+  return empty;
+}
+
+/** Minutos da operação, ou null quando o horário não permite calcular. */
+export function quitacaoOtTempoMinutes(row) {
+  const origem = asText(row?.origem_fluxo);
+  if (origem === ORIGEM_FLUXO.PRODUCAO) {
+    const inicio = asText(row?.start_time);
+    const fim = asText(row?.end_time);
+    if (!inicio || !fim) return null;
+    return minutesBetweenIso(inicio, fim);
+  }
+  if (
+    origem === ORIGEM_FLUXO.TRANSBORDO ||
+    origem === ORIGEM_FLUXO.TRANSBORDO_IND
+  ) {
+    const duration = computeOperationDuration(
+      normalizeHhMm(row?.hr_inicia),
+      normalizeHhMm(row?.hr_final)
+    );
+    return duration.valid ? duration.minutes : null;
+  }
+  return null;
+}
+
+/** Volume e tempo do conjunto já filtrado. */
+export function computeQuitacaoOtResumo(rows = []) {
+  let volume = 0;
+  let tempoMinutos = 0;
+  for (const row of rows || []) {
+    const vol = Number(row?.volume) || 0;
+    if (vol > 0) volume += vol;
+    const mins = quitacaoOtTempoMinutes(row);
+    if (mins != null && mins >= 0) tempoMinutos += mins;
+  }
+  return { volume, tempoMinutos };
+}
+
+function rawHasTempoColumns(raw) {
+  if (!raw || typeof raw !== 'object') return false;
+  const fluxo = asText(raw.origem_fluxo);
+  if (fluxo === ORIGEM_FLUXO.PRODUCAO) {
+    return Object.prototype.hasOwnProperty.call(raw, 'start_time');
+  }
+  if (
+    fluxo === ORIGEM_FLUXO.TRANSBORDO ||
+    fluxo === ORIGEM_FLUXO.TRANSBORDO_IND
+  ) {
+    return Object.prototype.hasOwnProperty.call(raw, 'hr_inicia');
+  }
+  return true;
+}
+
+/**
+ * RPC antiga não devolve horários. Busca só os campos de tempo da página atual.
+ */
+async function enrichQuitacaoOtTempo(rows, rawRows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const rawList = Array.isArray(rawRows) ? rawRows : [];
+  if (list.length === 0) return list;
+  if (rawList.length > 0 && rawList.every(rawHasTempoColumns)) return list;
+
+  const transbordoIds = [];
+  const producaoIds = [];
+  for (const row of list) {
+    const id = asText(row?.record_id);
+    if (!id) continue;
+    if (
+      row.origem_fluxo === ORIGEM_FLUXO.TRANSBORDO ||
+      row.origem_fluxo === ORIGEM_FLUXO.TRANSBORDO_IND
+    ) {
+      transbordoIds.push(id);
+    } else if (row.origem_fluxo === ORIGEM_FLUXO.PRODUCAO) {
+      producaoIds.push(id);
+    }
+  }
+
+  const hoursById = new Map();
+  const timesById = new Map();
+
+  try {
+    const jobs = [];
+    if (transbordoIds.length > 0) {
+      jobs.push(
+        chemflowSupabase
+          .from('01_transbordos')
+          .select('id,hr_inicia,hr_final')
+          .in('id', transbordoIds)
+          .then(({ data, error }) => {
+            if (error) throw error;
+            for (const item of data || []) {
+              hoursById.set(String(item.id), item);
+            }
+          })
+      );
+    }
+    if (producaoIds.length > 0) {
+      jobs.push(
+        chemflowSupabase
+          .from('01_lista_producoes')
+          .select('id,start_time,end_time')
+          .in('id', producaoIds)
+          .then(({ data, error }) => {
+            if (error) throw error;
+            for (const item of data || []) {
+              timesById.set(String(item.id), item);
+            }
+          })
+      );
+    }
+    await Promise.all(jobs);
+  } catch (err) {
+    console.warn('[QuitacaoOT] Falha ao carregar horários das operações:', err);
+    return list;
+  }
+
+  return list.map((row) => {
+    const extra =
+      row.origem_fluxo === ORIGEM_FLUXO.PRODUCAO
+        ? timesById.get(String(row.record_id))
+        : hoursById.get(String(row.record_id));
+    if (!extra) return row;
+    return normalizeRow({
+      ...row,
+      hr_inicia: extra.hr_inicia ?? row.hr_inicia,
+      hr_final: extra.hr_final ?? row.hr_final,
+      start_time: extra.start_time ?? row.start_time,
+      end_time: extra.end_time ?? row.end_time,
+    });
+  });
+}
+
 export function badgeMetaForOrigem(origemFluxo) {
   switch (origemFluxo) {
     case ORIGEM_FLUXO.TRANSBORDO:
@@ -404,6 +605,7 @@ function normalizeRow(raw) {
     origens,
     destinos,
   });
+  const tempo = resolveQuitacaoOtTempo({ ...raw, origem_fluxo });
   const volume = resolveVolumeQuitacao({ ...raw, origem_fluxo });
   const produto_filtrado = Boolean(raw?.produto_filtrado ?? raw?.filtrado);
   const operacao = resolveOperacao({
@@ -443,6 +645,14 @@ function normalizeRow(raw) {
     operacao_badge_class:
       OPERACAO_BADGE_CLASS[operacao] || OPERACAO_BADGE_CLASS[OPERACAO.CONVENCIONAL],
     de_para: dePara,
+    hr_inicia: asText(raw?.hr_inicia) || null,
+    hr_final: asText(raw?.hr_final) || null,
+    start_time: raw?.start_time || null,
+    end_time: raw?.end_time || null,
+    tempo_label: tempo.tempo_label,
+    tempo_inicio: tempo.tempo_inicio,
+    tempo_fim: tempo.tempo_fim,
+    tempo_kind: tempo.tempo_kind,
     row_key: `${origem_fluxo}:${asText(raw?.record_id || raw?.id)}`,
   };
 }
@@ -544,7 +754,7 @@ async function listQuitacaoOtFallback({
         let b = chemflowSupabase
           .from('01_transbordos')
           .select(
-            'id,codigo_transbordo,origem_modulo,data,produto_id,produto_codigo,produto_nome,cliente_nome,volume_total,massa_total,densidade,operadores,origens,destinos,validacao'
+            'id,codigo_transbordo,origem_modulo,data,produto_id,produto_codigo,produto_nome,cliente_nome,volume_total,massa_total,densidade,operadores,origens,destinos,validacao,hr_inicia,hr_final'
           )
           .eq('validacao', 'VALIDADO')
           .order('data', { ascending: false });
@@ -560,7 +770,7 @@ async function listQuitacaoOtFallback({
         let b = chemflowSupabase
           .from('01_lista_producoes')
           .select(
-            'id,op_number,end_time,date,updated_date,created_date,product,client,lot,volume,operator,status,recipe_id,packaging_type,packaging_info,raw_materials_used,fractional_supply,complement_status,volume_apontado,volume_pendente'
+            'id,op_number,start_time,end_time,date,updated_date,created_date,product,client,lot,volume,operator,status,recipe_id,packaging_type,packaging_info,raw_materials_used,fractional_supply,complement_status,volume_apontado,volume_pendente'
           )
           .eq('status', 'Finalizado')
           .order('end_time', { ascending: false });
@@ -664,6 +874,8 @@ async function listQuitacaoOtFallback({
         operadores: t.operadores,
         origens: t.origens,
         destinos: t.destinos,
+        hr_inicia: t.hr_inicia,
+        hr_final: t.hr_final,
         lote: parseArr(t.origens)
           .map((o) => o?.lote || o?.lot)
           .filter(Boolean)
@@ -686,6 +898,8 @@ async function listQuitacaoOtFallback({
         record_id: p.id,
         id_exibido: p.op_number,
         operation_at,
+        start_time: p.start_time,
+        end_time: p.end_time,
         produto_codigo: code,
         produto_nome: p.product,
         cliente: p.client,
@@ -774,6 +988,7 @@ async function listQuitacaoOtFallback({
     page: p,
     pageSize: size,
     totals: totalsAll,
+    resumo: computeQuitacaoOtResumo(filtered),
     source: 'fallback',
   };
 }
@@ -888,9 +1103,9 @@ export async function listQuitacaoOt(params = {}) {
     if (error) throw error;
 
     const payload = data && typeof data === 'object' ? data : {};
-    let rows = await enrichFiltradoOperacao(
-      (Array.isArray(payload.rows) ? payload.rows : []).map(normalizeRow)
-    );
+    const rawRows = Array.isArray(payload.rows) ? payload.rows : [];
+    let rows = await enrichFiltradoOperacao(rawRows.map(normalizeRow));
+    rows = await enrichQuitacaoOtTempo(rows, rawRows);
     // RPC antiga sem p_operacao: aplica o filtro no cliente na página atual.
     if (operacaoFilter) {
       rows = rows.filter((row) => row.operacao === operacaoFilter);
@@ -903,12 +1118,22 @@ export async function listQuitacaoOt(params = {}) {
           [OPERACAO.CONVENCIONAL]: Number(totalsRaw.convencional) || 0,
         }
       : emptyQuitacaoOtTotals();
+    const resumo =
+      totalsRaw &&
+      totalsRaw.volume != null &&
+      totalsRaw.tempo_minutos != null
+        ? {
+            volume: Number(totalsRaw.volume) || 0,
+            tempoMinutos: Number(totalsRaw.tempo_minutos) || 0,
+          }
+        : null;
     return {
       rows,
       total: Number(payload.total) || 0,
       page: Number(payload.page) || p,
       pageSize: Number(payload.page_size) || size,
       totals,
+      resumo,
       source: 'rpc',
     };
   } catch (err) {
@@ -938,6 +1163,30 @@ export async function listQuitacaoOt(params = {}) {
       sortDir,
     });
   }
+}
+
+/**
+ * Volume e tempo de todo o conjunto filtrado.
+ * Usa o resumo da RPC/fallback quando existir; senão percorre as páginas.
+ */
+export async function loadQuitacaoOtResumo(params = {}) {
+  const pageSize = 200;
+  let page = 1;
+  let total = Infinity;
+  const rows = [];
+
+  while ((page - 1) * pageSize < total) {
+    const result = await listQuitacaoOt({ ...params, page, pageSize });
+    if (result?.resumo) return result.resumo;
+    total = Number(result?.total) || 0;
+    const chunk = Array.isArray(result?.rows) ? result.rows : [];
+    rows.push(...chunk);
+    if (chunk.length === 0) break;
+    page += 1;
+    if (page > 50) break;
+  }
+
+  return computeQuitacaoOtResumo(rows);
 }
 
 /** Clientes distintos para o filtro (cadastro + nomes já usados nas operações). */

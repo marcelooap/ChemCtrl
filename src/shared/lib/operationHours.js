@@ -53,3 +53,25 @@ export function computeOperationDuration(hrInicia, hrFinal) {
   }
   return { valid: true, minutes: diff, label };
 }
+
+/**
+ * Formata uma duração em minutos no mesmo padrão da operação (ex.: 2h 05min).
+ * Acima de 24h inclui os dias (ex.: 1d 3h 12min).
+ */
+export function formatDurationMinutes(totalMinutes) {
+  if (!Number.isFinite(totalMinutes) || totalMinutes < 0) return '';
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const rem = totalMinutes % (24 * 60);
+  const hours = Math.floor(rem / 60);
+  const mins = rem % 60;
+  if (days > 0) {
+    const parts = [`${days}d`];
+    if (hours > 0) parts.push(`${hours}h`);
+    if (mins > 0) parts.push(`${String(mins).padStart(2, '0')}min`);
+    if (parts.length === 1) parts.push('0min');
+    return parts.join(' ');
+  }
+  if (hours > 0 && mins > 0) return `${hours}h ${String(mins).padStart(2, '0')}min`;
+  if (hours > 0) return `${hours}h`;
+  return `${mins}min`;
+}

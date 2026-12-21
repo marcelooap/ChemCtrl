@@ -26,7 +26,7 @@ import { listTankas } from '@transbordo/lib/cadastroTankaCentral';
 import { entities } from '@transbordo/services/entities';
 import { base44 } from '@industrializacao/api/base44Client';
 import { getLatestRecipeForProduct } from '@industrializacao/lib/recipeRevisions';
-import { fmtDate } from '@/i18n/formatters';
+import { fmtDate, fmtDateTime } from '@/i18n/formatters';
 import { usePainelRealtimeReload } from '@painel/hooks/usePainelRealtimeReload';
 import { PAINEL_RT } from '@painel/lib/realtimeSources';
 import {
@@ -39,7 +39,9 @@ import {
   getQuitacaoOtDetail,
   listQuitacaoOt,
   listQuitacaoOtClientes,
+  loadQuitacaoOtResumo,
 } from '@painel/lib/quitacaoOt';
+import { formatDurationMinutes } from '@shared/lib/operationHours';
 import {
   buildRelatorioUrl,
   RELATORIO_FROM,
@@ -154,7 +156,10 @@ export default function QuitacaoOT() {
   const [rows, setRows] = useState([]);
   const [total, setTotal] = useState(0);
   const [totals, setTotals] = useState(() => emptyQuitacaoOtTotals());
+  const [resumo, setResumo] = useState(null);
+  const [resumoNonce, setResumoNonce] = useState(0);
   const [page, setPage] = useState(initialFilters.page);
+  const loadSeqRef = useRef(0);
 
   const [search, setSearch] = useState(initialFilters.search);
   const debouncedSearch = useDebouncedValue(search, 300);
@@ -196,6 +201,7 @@ export default function QuitacaoOT() {
   }, []);
 
   const loadRows = useCallback(async ({ silent = false } = {}) => {
+    const seq = ++loadSeqRef.current;
     if (!silent) setLoading(true);
     try {
       const result = await listQuitacaoOt({
@@ -208,10 +214,12 @@ export default function QuitacaoOT() {
         pageSize: DEFAULT_PAGE_SIZE,
         sortDir: 'desc',
       });
+      if (seq !== loadSeqRef.current) return;
       setRows(result.rows || []);
       setTotal(result.total || 0);
       setTotals(result.totals || emptyQuitacaoOtTotals());
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       console.error('[QuitacaoOT] loadRows:', err);
       toast({
         title: t('painel.operacional.quitacaoOt.loadErrorTitle'),
@@ -221,8 +229,9 @@ export default function QuitacaoOT() {
       setRows([]);
       setTotal(0);
       setTotals(emptyQuitacaoOtTotals());
+      setResumo({ volume: 0, tempoMinutos: 0 });
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && seq === loadSeqRef.current) setLoading(false);
     }
   }, [debouncedSearch, cliente, dateFrom, dateTo, operacao, page, t, toast]);
 
@@ -230,10 +239,36 @@ export default function QuitacaoOT() {
     loadRows();
   }, [loadRows]);
 
+  // Resumo do conjunto filtrado (todas as páginas), não só da página visível.
+  useEffect(() => {
+    let cancelled = false;
+    setResumo(null);
+    loadQuitacaoOtResumo({
+      search: debouncedSearch,
+      cliente: cliente === CLIENT_ALL ? '' : cliente,
+      dateFrom,
+      dateTo,
+      operacao: operacao === OPERACAO_ALL ? '' : operacao,
+      sortDir: 'desc',
+    })
+      .then((next) => {
+        if (!cancelled) setResumo(next || { volume: 0, tempoMinutos: 0 });
+      })
+      .catch(() => {
+        if (!cancelled) setResumo({ volume: 0, tempoMinutos: 0 });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedSearch, cliente, dateFrom, dateTo, operacao, resumoNonce]);
+
   usePainelRealtimeReload({
     tables: PAINEL_RT.quitacaoOt.tables,
     entities: PAINEL_RT.quitacaoOt.entities,
-    onReload: loadRows,
+    onReload: (opts) => {
+      loadRows(opts);
+      setResumoNonce((n) => n + 1);
+    },
   });
 
   const skipPageResetRef = useRef(true);
@@ -391,6 +426,17 @@ export default function QuitacaoOT() {
     }
   };
 
+  const formatTempoHint = (row) => {
+    if (!row?.tempo_inicio || !row?.tempo_fim) return undefined;
+    if (row.tempo_kind === 'datetime') {
+      const inicio = fmtDateTime(row.tempo_inicio, undefined, i18n.language);
+      const fim = fmtDateTime(row.tempo_fim, undefined, i18n.language);
+      if (!inicio || !fim || inicio === '—' || fim === '—') return undefined;
+      return `${inicio} → ${fim}`;
+    }
+    return `${row.tempo_inicio} → ${row.tempo_fim}`;
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden gap-4">
       <div className="shrink-0 flex flex-wrap items-start justify-between gap-3">
@@ -539,6 +585,9 @@ export default function QuitacaoOT() {
                   <th className="px-3 py-2.5 font-semibold whitespace-nowrap">
                     {t('painel.operacional.quitacaoOt.columns.dePara')}
                   </th>
+                  <th className="px-3 py-2.5 font-semibold whitespace-nowrap">
+                    {t('painel.operacional.quitacaoOt.columns.time')}
+                  </th>
                   <th className="px-3 py-2.5 font-semibold text-center whitespace-nowrap">
                     {t('painel.operacional.quitacaoOt.columns.actions')}
                   </th>
@@ -547,7 +596,7 @@ export default function QuitacaoOT() {
               <tbody>
                 {rows.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="px-5 py-10 text-center text-muted-foreground">
+                    <td colSpan={10} className="px-5 py-10 text-center text-muted-foreground">
                       {t('painel.operacional.quitacaoOt.empty')}
                     </td>
                   </tr>
@@ -623,6 +672,18 @@ export default function QuitacaoOT() {
                             </span>
                           )}
                         </td>
+                        <td
+                          className="px-3 py-2.5 align-middle whitespace-nowrap tabular-nums"
+                          title={formatTempoHint(row)}
+                        >
+                          {row.tempo_label && row.tempo_label !== '—' ? (
+                            <span className="inline-flex items-center rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 text-xs font-medium text-orange-700">
+                              {row.tempo_label}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </td>
                         <td className="px-3 py-2.5 align-middle text-center">
                           <div className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
                             <RowActionButton
@@ -655,6 +716,29 @@ export default function QuitacaoOT() {
           pageSize={DEFAULT_PAGE_SIZE}
           total={total}
           onPageChange={setPage}
+          className="px-5"
+          meta={
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm">
+              <span className="whitespace-nowrap">
+                {t('painel.operacional.quitacaoOt.footer.volumeTotal')}
+                {': '}
+                <span className="font-semibold tabular-nums text-foreground">
+                  {resumo ? formatVolumeQuitacao(resumo.volume, i18n.language) : '—'}
+                </span>
+              </span>
+              <span className="whitespace-nowrap inline-flex items-center gap-1.5">
+                {t('painel.operacional.quitacaoOt.footer.timeTotal')}
+                {': '}
+                {resumo ? (
+                  <span className="inline-flex items-center rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 text-xs font-medium text-orange-700 tabular-nums">
+                    {formatDurationMinutes(resumo.tempoMinutos) || '0min'}
+                  </span>
+                ) : (
+                  <span className="font-semibold text-foreground">—</span>
+                )}
+              </span>
+            </div>
+          }
         />
       </div>
 
