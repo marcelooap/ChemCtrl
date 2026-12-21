@@ -348,6 +348,7 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
         userNome: user?.nome || "",
         estoque: entradas,
         vasilhames,
+        transbordos,
       });
       setSaida(updated);
       try {

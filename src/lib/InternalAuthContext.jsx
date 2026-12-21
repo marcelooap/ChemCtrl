@@ -79,6 +79,33 @@ function persistUserSession(userData) {
   safeLocalStorage.setItem(SESSION_KEY, JSON.stringify(userData));
 }
 
+/** Aplica permissões/módulos/perfil vindos de `validate_session` sobre o usuário. */
+function mergeValidatedSession(userData, session) {
+  const merged = { ...userData };
+  if (session.permissions != null) merged.permissions = normalizePermissions(session.permissions);
+  if (session.modules != null) merged.modules = normalizeModules(session.modules) ?? [];
+  if (session.perfil_id) merged.perfil_id = session.perfil_id;
+  if (session.perfil && typeof session.perfil === 'object') merged.perfil = session.perfil;
+  if (session.nivel_acesso) merged.nivel_acesso = session.nivel_acesso;
+  return merged;
+}
+
+/** 4xx (exceto 429) = sessão rejeitada; rede/5xx/429 = falha transitória. */
+function isSessionRejected(err) {
+  return isHttpError(err) && err.status >= 400 && err.status < 500 && err.status !== 429;
+}
+
+function readCachedUser() {
+  const raw = safeLocalStorage.getItem(SESSION_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 async function syncUserLanguage(userData) {
   const locale = normalizeLanguage(userData?.preferred_language);
   await applyLanguage(locale);
@@ -95,44 +122,54 @@ export const InternalAuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let active = true;
+
     const init = async () => {
       const sessionId = getSessionId();
-      const rawSession = safeLocalStorage.getItem(SESSION_KEY);
+      const cachedUser = sessionId ? readCachedUser() : null;
 
-      if (!sessionId || !rawSession) {
+      if (!cachedUser) {
+        if (sessionId) clearLocalAuth();
         setLoading(false);
         return;
       }
 
+      // Renderiza já com a sessão em cache: o RLS valida o x-session-id em cada
+      // requisição, então a revalidação abaixo não precisa bloquear a abertura das telas.
+      const cachedMapped = mapUser(cachedUser);
+      setUser(cachedMapped);
+      await syncUserLanguage(cachedMapped);
+      if (!active) return;
+      setLoading(false);
+
       try {
         const session = await callRPC('validate_session', { p_session_id: sessionId });
+        if (!active) return;
         if (session && session.session_id) {
-          const userData = JSON.parse(rawSession);
-          userData.permissions = normalizePermissions(
-            session.permissions ?? userData.permissions
-          );
-          if (session.modules != null) {
-            userData.modules = normalizeModules(session.modules) ?? [];
+          const userData = mergeValidatedSession(cachedUser, session);
+          if (JSON.stringify(userData) !== JSON.stringify(cachedUser)) {
+            persistUserSession(userData);
+            setUser(mapUser(userData));
           }
-          if (session.perfil_id) userData.perfil_id = session.perfil_id;
-          if (session.perfil && typeof session.perfil === 'object') userData.perfil = session.perfil;
-          if (session.nivel_acesso) userData.nivel_acesso = session.nivel_acesso;
-          persistUserSession(userData);
-          const mapped = mapUser(userData);
-          setUser(mapped);
-          await syncUserLanguage(mapped);
         } else {
           clearLocalAuth();
           setUser(null);
         }
-      } catch (_e) {
-        // Sem fallback de sessão fantasma: se validate falhar, obriga novo login.
-        clearLocalAuth();
-        setUser(null);
+      } catch (err) {
+        if (!active) return;
+        // Sessão rejeitada pelo servidor obriga novo login; falha transitória
+        // mantém a sessão em cache (o servidor continua barrando dados sem sessão válida).
+        if (isSessionRejected(err)) {
+          clearLocalAuth();
+          setUser(null);
+        }
       }
-      setLoading(false);
     };
     init();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const login = useCallback(async (username, password) => {
@@ -195,7 +232,7 @@ export const InternalAuthProvider = ({ children }) => {
         };
       }
 
-      const userData = {
+      let userData = {
         ...result.user,
         preferred_language: normalizeLanguage(result.user?.preferred_language),
         permissions: normalizePermissions(result.user?.permissions),
@@ -209,15 +246,7 @@ export const InternalAuthProvider = ({ children }) => {
       try {
         const synced = await callRPC('validate_session', { p_session_id: result.session_id });
         if (synced && synced.session_id) {
-          if (synced.permissions != null) {
-            userData.permissions = normalizePermissions(synced.permissions);
-          }
-          if (synced.modules != null) {
-            userData.modules = normalizeModules(synced.modules) ?? [];
-          }
-          if (synced.perfil_id) userData.perfil_id = synced.perfil_id;
-          if (synced.perfil && typeof synced.perfil === 'object') userData.perfil = synced.perfil;
-          if (synced.nivel_acesso) userData.nivel_acesso = synced.nivel_acesso;
+          userData = mergeValidatedSession(userData, synced);
         }
       } catch (_syncErr) {
         // Fallback silencioso para o payload retornado por login_user.

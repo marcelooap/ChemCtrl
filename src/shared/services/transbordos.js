@@ -46,6 +46,10 @@ export {
 
 const LIST_BATCH_SIZE = 500;
 const LIST_HARD_CAP = 20000;
+/** origens/destinos JSONB deixam páginas grandes lentas o bastante para statement timeout. */
+const TRANSBORDOS_LIST_BATCH_SIZE = 120;
+const TRANSBORDOS_LIST_WAVE = 1;
+const LIST_TIMEOUT_RETRIES = 2;
 
 function assertConfigured(context) {
   if (!isChemFlowConfigured || !chemflowSupabase) {
@@ -59,6 +63,16 @@ function throwIfError(error, context) {
       `[01_transbordos:${context}] ${error.message || 'Erro no Supabase'}`
     );
   }
+}
+
+function isStatementTimeout(error) {
+  return /statement timeout|canceling statement/i.test(
+    String(error?.message || error || '')
+  );
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function normalizeSort(sort, columnSet, defaultCol = 'created_at') {
@@ -101,16 +115,41 @@ function applyQueryFilters(builder, query) {
   return b;
 }
 
-async function fetchAllBatched(buildQuery, maxRows = LIST_HARD_CAP, context = 'list') {
-  const cap = Math.min(Number(maxRows) || LIST_HARD_CAP, LIST_HARD_CAP);
-  return fetchPagedRanges(
-    async (from, size) => {
+async function fetchRangeWithRetry(buildQuery, from, size, context) {
+  let lastError = null;
+  for (let attempt = 0; attempt <= LIST_TIMEOUT_RETRIES; attempt += 1) {
+    try {
       const { data, error } = await buildQuery().range(from, from + size - 1);
       throwIfError(error, context);
       return data || [];
-    },
-    { batchSize: LIST_BATCH_SIZE, hardCap: cap }
+    } catch (err) {
+      lastError = err;
+      if (!isStatementTimeout(err) || attempt === LIST_TIMEOUT_RETRIES) {
+        throw err;
+      }
+      await wait(350 * (attempt + 1));
+    }
+  }
+  throw lastError;
+}
+
+async function fetchAllBatched(
+  buildQuery,
+  maxRows = LIST_HARD_CAP,
+  context = 'list',
+  { batchSize = LIST_BATCH_SIZE, wave } = {}
+) {
+  const cap = Math.min(Number(maxRows) || LIST_HARD_CAP, LIST_HARD_CAP);
+  return fetchPagedRanges(
+    (from, size) => fetchRangeWithRetry(buildQuery, from, size, context),
+    { batchSize, hardCap: cap, wave }
   );
+}
+
+function orderTransbordoQuery(builder, column, ascending) {
+  let next = builder.order(column, { ascending });
+  if (column !== 'id') next = next.order('id', { ascending });
+  return next;
 }
 
 /**
@@ -195,13 +234,14 @@ export function createTransbordoEntity() {
         () => {
           let b = chemflowSupabase
             .from(TRANSBORDOS_TABLE)
-            .select(selectCols)
-            .order(column, { ascending });
+            .select(selectCols);
+          b = orderTransbordoQuery(b, column, ascending);
           if (origemModulo) b = b.eq('origem_modulo', origemModulo);
           return b;
         },
         limit,
-        'transbordos.list'
+        'transbordos.list',
+        { batchSize: TRANSBORDOS_LIST_BATCH_SIZE, wave: TRANSBORDOS_LIST_WAVE }
       );
       return rows.map(presentTransbordoRow);
     },
@@ -247,12 +287,17 @@ export function createTransbordoEntity() {
       const { column, ascending } = normalizeSort(sort, TRANSBORDOS_DB_COLUMNS);
       const rows = await fetchAllBatched(
         () =>
-          applyQueryFilters(
-            chemflowSupabase.from(TRANSBORDOS_TABLE).select(TRANSBORDOS_SELECT_ALL),
-            query
-          ).order(column, { ascending }),
+          orderTransbordoQuery(
+            applyQueryFilters(
+              chemflowSupabase.from(TRANSBORDOS_TABLE).select(TRANSBORDOS_SELECT_ALL),
+              query
+            ),
+            column,
+            ascending
+          ),
         limit,
-        'transbordos.filter'
+        'transbordos.filter',
+        { batchSize: TRANSBORDOS_LIST_BATCH_SIZE, wave: TRANSBORDOS_LIST_WAVE }
       );
       return rows.map(presentTransbordoRow);
     },

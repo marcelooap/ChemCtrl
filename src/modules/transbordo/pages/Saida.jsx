@@ -1149,6 +1149,7 @@ export default function Saida({
         userNome: user?.nome || "",
         estoque: entradas,
         vasilhames,
+        transbordos,
         moduleScope: isSaidaModuloPainel(saida) ? operationalModule : "all",
       });
       setSaidas((prev) =>

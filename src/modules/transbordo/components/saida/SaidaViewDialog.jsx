@@ -693,6 +693,7 @@ export default function SaidaViewDialog({
         userNome: user?.nome || user?.full_name || "",
         estoque: entradas,
         vasilhames,
+        transbordos,
         moduleScope: isSaidaModuloPainel(saida)
           ? highlightModule || resolveItemOrigem(devalidarItem)
           : "all",

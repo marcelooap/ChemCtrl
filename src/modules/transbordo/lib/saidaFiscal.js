@@ -48,6 +48,34 @@ import {
   saidaItemSemVasilhame,
 } from "@transbordo/lib/vasilhameSaidaLink";
 
+function isConvencionalSaidaItem(item) {
+  return item?.tipo === TIPO_CONVENCIONAL || item?.tipo === "convencional";
+}
+
+/** Itens convencionais resolvem o estoque de origem via transbordo/vasilhame. */
+function saidaPrecisaTransbordosParaItens(itens = []) {
+  return (itens || []).some(
+    (item) =>
+      isConvencionalSaidaItem(item) &&
+      item?.vasilhame_id &&
+      !isTanqueVazioItem(item)
+  );
+}
+
+function hasLoadedTransbordos(transbordos) {
+  return Array.isArray(transbordos) && transbordos.length > 0;
+}
+
+function estoqueSyncOptions({ transbordos, estoque, vasilhames } = {}) {
+  const options = {};
+  if (hasLoadedTransbordos(transbordos)) options.allTransbordos = transbordos;
+  if (Array.isArray(estoque) && estoque.length > 0) options.allEstoque = estoque;
+  if (Array.isArray(vasilhames) && vasilhames.length > 0) {
+    options.allVasilhames = vasilhames;
+  }
+  return options;
+}
+
 function parseDensidade(value) {
   return parseFloat(String(value || "0").replace(",", ".")) || 0;
 }
@@ -358,8 +386,21 @@ export async function applySaidaFiscalToggle(
 
   const estoqueById = indexById(estoque);
   const vasilhameById = indexById(vasilhameRows);
-  const allTransbordos =
-    transbordos || (await entities.transbordos.list());
+  // Saídas só de Industrialização (container/retorno de MP) não precisam do
+  // histórico completo de 01_transbordos. A listagem integral estoura timeout
+  // e bloqueava a validação (ex.: s559).
+  let transbordosCarregados = hasLoadedTransbordos(transbordos);
+  let allTransbordos = transbordosCarregados ? transbordos : [];
+  const ensureTransbordos = async () => {
+    if (!transbordosCarregados) {
+      allTransbordos = (await entities.transbordos.list()) || [];
+      transbordosCarregados = true;
+    }
+    return allTransbordos;
+  };
+  if (saidaPrecisaTransbordosParaItens(itensAll)) {
+    await ensureTransbordos();
+  }
 
   const containerIdsNeeded = [
     ...new Set(
@@ -799,7 +840,7 @@ export async function applySaidaFiscalToggle(
   const convencionalIds = resolveEstoqueIdsFromSaidaConvencional(
     updatedItens,
     [...vasilhameById.values()],
-    allTransbordos,
+    allTransbordos || [],
     estoque
   );
   const estoqueIds = [...new Set([...embaladoIds, ...convencionalIds])];
@@ -924,8 +965,17 @@ export async function applySaidaFiscalToggle(
   });
 
   // O recálculo lê as saídas persistidas, inclusive as flags por item.
+  // Reusa o snapshot já carregado para não repetir 01_transbordos.list.
   if (estoqueIds.length > 0) {
-    await syncEstoqueSaldos(estoqueIds);
+    const transbordosSaldo = await ensureTransbordos();
+    await syncEstoqueSaldos(
+      estoqueIds,
+      estoqueSyncOptions({
+        transbordos: transbordosSaldo,
+        estoque,
+        vasilhames: [...vasilhameById.values()],
+      })
+    );
   }
 
   return {
@@ -1067,7 +1117,7 @@ function sumVolByVasilhame(itens = []) {
 export async function resyncTransbordoStockAfterSaidaEdit(
   previousSaida,
   nextItens = [],
-  { estoque = [], vasilhames = [], dataSaida = null } = {}
+  { estoque = [], vasilhames = [], transbordos = null, dataSaida = null } = {}
 ) {
   const prevItens = previousSaida?.itens || [];
   const oldEmb = prevItens.filter(
@@ -1197,21 +1247,35 @@ export async function resyncTransbordoStockAfterSaidaEdit(
     }
   }
 
-  const allTransbordos = await entities.transbordos.list();
   const embaladoIds = [...oldEmb, ...newEmb].flatMap((i) =>
     estoqueIdsFromSaidaItem(i)
   );
+  const itensConvencionais = [...prevItens, ...(nextItens || [])].filter(
+    (i) => i.tipo === TIPO_CONVENCIONAL || i.tipo === "convencional"
+  );
+  const precisaTransbordos =
+    itensConvencionais.length > 0 || embaladoIds.length > 0;
+  const allTransbordos = precisaTransbordos
+    ? hasLoadedTransbordos(transbordos)
+      ? transbordos
+      : await entities.transbordos.list()
+    : [];
   const convencionalIds = resolveEstoqueIdsFromSaidaConvencional(
-    [...prevItens, ...(nextItens || [])].filter(
-      (i) => i.tipo === TIPO_CONVENCIONAL || i.tipo === "convencional"
-    ),
+    itensConvencionais,
     [...vasilhameById.values()],
     allTransbordos,
     estoque
   );
   const estoqueIds = [...new Set([...embaladoIds, ...convencionalIds].filter(Boolean))];
   if (estoqueIds.length > 0) {
-    await syncEstoqueSaldos(estoqueIds);
+    await syncEstoqueSaldos(
+      estoqueIds,
+      estoqueSyncOptions({
+        transbordos: allTransbordos,
+        estoque,
+        vasilhames: [...vasilhameById.values()],
+      })
+    );
   }
 }
 

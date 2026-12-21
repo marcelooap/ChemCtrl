@@ -973,6 +973,7 @@ export default function Saida({ basePath = DEFAULT_BASE_PATH, title = "Saídas",
                 userNome: user?.nome || "",
                 estoque: entradas,
                 vasilhames,
+                transbordos,
                 moduleScope: isSaidaModuloPainel(saida) ? operationalModule : "all",
             });
             setSaidas((prev) => prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)));
