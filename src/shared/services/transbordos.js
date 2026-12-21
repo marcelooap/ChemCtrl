@@ -250,6 +250,24 @@ export function createTransbordoEntity() {
       return rows.map(presentTransbordoRow);
     },
 
+    /**
+     * Quantidade de linhas sem transferir registros. `excludeOrigemModulo` compara
+     * sem diferenciar maiúsculas e mantém origem nula, que `presentTransbordoRow`
+     * apresenta como TRANSBORDO.
+     */
+    async count({ excludeOrigemModulo = null } = {}) {
+      assertConfigured('transbordos.count');
+      let b = chemflowSupabase
+        .from(TRANSBORDOS_TABLE)
+        .select('id', { count: 'exact', head: true });
+      if (excludeOrigemModulo) {
+        b = b.or(`origem_modulo.is.null,origem_modulo.not.ilike.${excludeOrigemModulo}`);
+      }
+      const { count, error } = await b;
+      throwIfError(error, 'transbordos.count');
+      return count ?? 0;
+    },
+
     async listPage({
       page = 1,
       pageSize = 50,

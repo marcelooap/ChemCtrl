@@ -1,8 +1,11 @@
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { formatVolume } from "@transbordo/lib/format";
-import { isMateriaPrimaIndustrializacao } from "@transbordo/lib/materiaPrimaIndustrializacao";
-import { isEstoqueProdutoAcabadoIndustrializacao } from "@transbordo/lib/produtoAcabadoIndustrializacao";
+import {
+  getVolumeGoalAnchorYear,
+  getWeekRangeMonSat,
+  toDateKey,
+} from "@transbordo/lib/homePeriod";
 import { useTransbordoHome } from "@transbordo/hooks/useTransbordoHome";
 import {
   VolumeMonthKpiCard,
@@ -35,14 +38,6 @@ const isToday = (dateStr) => {
   );
 };
 
-/** Semana operacional: Segunda a Sábado (domingo cai na semana que termina no sábado anterior). */
-const toDateKey = (d) => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-};
-
 const formatDateBr = (d) =>
   d.toLocaleDateString("pt-BR", {
     day: "2-digit",
@@ -50,25 +45,18 @@ const formatDateBr = (d) =>
     year: "numeric",
   });
 
-const getWeekRangeMonSat = (ref = new Date()) => {
-  const d = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate());
-  const day = d.getDay(); // 0=Dom ... 6=Sáb
-  const daysSinceMonday = day === 0 ? 6 : day - 1;
-  const monday = new Date(d);
-  monday.setDate(d.getDate() - daysSinceMonday);
-  const saturday = new Date(monday);
-  saturday.setDate(monday.getDate() + 5);
-  return { monday, saturday };
-};
-
 const isInWeekMonSat = (dateStr, monday, saturday) => {
   if (!dateStr) return false;
   const key = String(dateStr).slice(0, 10);
   return key >= toDateKey(monday) && key <= toDateKey(saturday);
 };
 
-const getEstoqueSaldoPersistido = (item) =>
-  Number(item?.saldo_final ?? item?.saldo_atual) || 0;
+const EMPTY_ESTOQUE_KPIS = Object.freeze({
+  totalEmEstoque: 0,
+  custoTotalEstoque: 0,
+  itensComSaldo: 0,
+  itensWmsNok: 0,
+});
 
 const DIAS_SEMANA_LABELS = ["Seg.", "Ter.", "Qua.", "Qui.", "Sex.", "Sab."];
 
@@ -83,8 +71,7 @@ const isTransbordoConvencional = (t) =>
 const computeVolumeGoalSinceOctober = (transbordos, ref = new Date()) => {
   const year = ref.getFullYear();
   const month = ref.getMonth(); // 0-11
-  // Âncora: outubro do ano corrente se já estamos em out–dez; senão out do ano anterior.
-  const anchorYear = month >= 9 ? year : year - 1;
+  const anchorYear = getVolumeGoalAnchorYear(ref);
 
   const monthlyTotals = new Map();
   for (const t of transbordos || []) {
@@ -126,11 +113,14 @@ export default function Home() {
   const navigate = useNavigate();
   const {
     transbordos,
+    transbordosConvencionaisTotal,
     vasilhames: fracionados,
-    estoque,
+    estoqueKpis,
     isLoadingCore: loading,
     isLoadingEstoque: loadingEstoque,
   } = useTransbordoHome();
+  const { totalEmEstoque, custoTotalEstoque, itensComSaldo, itensWmsNok } =
+    estoqueKpis ?? EMPTY_ESTOQUE_KPIS;
 
   const metrics = useMemo(() => {
     const { monday: semanaInicio, saturday: semanaFim } = getWeekRangeMonSat();
@@ -161,27 +151,6 @@ export default function Home() {
       (sum, t) => sum + (t.volume_total || 0),
       0
     );
-
-    // KPIs de estoque usam saldo_final persistido (visão resumida).
-    // O recálculo FIFO completo fica na tela de Estoque.
-    const estoqueOperacional = estoque.filter(
-      (e) =>
-        !isMateriaPrimaIndustrializacao(e, null) &&
-        !isEstoqueProdutoAcabadoIndustrializacao(e)
-    );
-    const totalEmEstoque = estoqueOperacional.reduce(
-      (sum, e) => sum + getEstoqueSaldoPersistido(e),
-      0
-    );
-    const custoTotalEstoque = estoqueOperacional.reduce(
-      (sum, e) =>
-        sum + getEstoqueSaldoPersistido(e) * (Number(e.preco_unitario) || 0),
-      0
-    );
-    const itensComSaldo = estoqueOperacional.filter(
-      (e) => getEstoqueSaldoPersistido(e) > 0
-    ).length;
-    const itensWmsNok = estoqueOperacional.filter((e) => !e.status_wms).length;
 
     const volumePorDia = DIAS_SEMANA_LABELS.map((label, offset) => {
       const day = new Date(semanaInicio);
@@ -234,20 +203,15 @@ export default function Home() {
       volumeTransbordadoSemana,
       transbordosMesCount: transbordosMes.length,
       transbordosSemanaCount: transbordosSemana.length,
-      totalEmEstoque,
-      custoTotalEstoque,
-      itensComSaldo,
-      itensWmsNok,
       volumePorDia,
       volumePorCliente,
       volumeGoal,
       semanaInicio,
       semanaFim,
       operacoes,
-      transbordosTotalCount: transbordosConvencionais.length,
       dataDia,
     };
-  }, [transbordos, estoque]);
+  }, [transbordos]);
 
   const weekPeriodText = `Semana operacional: ${formatDateBr(metrics.semanaInicio)} – ${formatDateBr(metrics.semanaFim)}`;
 
@@ -279,14 +243,14 @@ export default function Home() {
         />
         <StockKpiCard
           title="Em estoque"
-          totalUnits={metrics.totalEmEstoque}
-          totalCost={metrics.custoTotalEstoque}
-          itemsWithBalance={metrics.itensComSaldo}
+          totalUnits={totalEmEstoque}
+          totalCost={custoTotalEstoque}
+          itemsWithBalance={itensComSaldo}
           loading={loadingEstoque}
         />
         <WmsPendingKpiCard
           title="Status WMS - Pendente"
-          nokCount={metrics.itensWmsNok}
+          nokCount={itensWmsNok}
           loading={loadingEstoque}
           onOpenEstoque={() =>
             navigate("/chemflow/estoque?status_wms=nok")
@@ -320,7 +284,7 @@ export default function Home() {
           operations={metrics.operacoes}
           loading={loading}
           onViewAll={() => navigate("/chemflow/transbordo")}
-          totalCount={metrics.transbordosTotalCount}
+          totalCount={transbordosConvencionaisTotal}
         />
       </div>
 

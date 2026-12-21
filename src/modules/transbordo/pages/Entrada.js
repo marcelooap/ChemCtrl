@@ -145,7 +145,7 @@ export default function Entrada() {
                     entities.entradas.list("-created_date"),
                     listProdutos({ modulo: "ARMAZENAGEM" }),
                     listAllClientes(),
-                    loadTransbordoWorkspaceLists({ force: silent }),
+                    loadTransbordoWorkspaceLists({ force: silent, includeSaidas: false }),
                     listTankas({ select: "id, cliente_nome" }).catch(() => []),
                 ]);
                 const transbs = workspace.transbordos || [];

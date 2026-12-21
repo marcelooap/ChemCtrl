@@ -341,13 +341,13 @@ function orderOf(sort, columnMap = {}) {
   return { column: columnMap[field] || shared[field] || field, ascending };
 }
 
-async function fetchAll(decorate, { limit, includePending = false } = {}) {
+async function fetchAll(decorate, { limit, includePending = false, select = '*' } = {}) {
   assertConfigured('select');
   const pageSize = 1000;
   const cap = Number(limit) > 0 ? Number(limit) : Number.POSITIVE_INFINITY;
   return fetchPagedRanges(
     async (from, size) => {
-      let base = chemflowSupabase.from(TABLE).select('*');
+      let base = chemflowSupabase.from(TABLE).select(select);
       if (!includePending) {
         // `neq` no PostgREST descarta NULL. Linhas antigas sem validação
         // continuam operacionais e precisam entrar na listagem.
@@ -639,6 +639,36 @@ async function mapEstoque(rows, options = {}) {
   }
   const tankMap = tanks instanceof Map ? tanks : new Map();
   return rows.map((row) => toEstoque(row, tankMap));
+}
+
+/**
+ * Colunas lidas pelos KPIs de estoque da Home (saldo, custo, itens com saldo,
+ * WMS pendente) e pelos filtros de MP/PA da Industrialização. `origem` e
+ * `legacy_mp_id_text` ficam fora: o filtro fixa ARMAZENAGEM, e esses campos só
+ * marcam matéria-prima quando a origem é MATERIA_PRIMA.
+ */
+const ESTOQUE_RESUMO_SELECT = [
+  'id_entrada',
+  'produto_codigo',
+  'produto_nome',
+  'cliente_nome',
+  'saldo_final',
+  'preco_unitario',
+  'status_wms',
+].join(',');
+
+/**
+ * Mesmas linhas de `estoque.list()` (filtros e ordenação), só com as colunas de
+ * `ESTOQUE_RESUMO_SELECT`. Campos fora da projeção chegam `undefined`: use apenas
+ * para resumos numéricos, nunca para telas que editam ou exibem o registro.
+ * @returns {Promise<Array>}
+ */
+export async function listEstoqueResumo() {
+  const rows = await fetchAll(
+    (q) => q.eq('origem', 'ARMAZENAGEM').not('legacy_estoque_id', 'is', null).order('created_at', { ascending: false }),
+    { select: ESTOQUE_RESUMO_SELECT }
+  );
+  return mapEstoque(rows, { skipTankHydration: true });
 }
 
 function codigoEntradaDaLinha(row) {

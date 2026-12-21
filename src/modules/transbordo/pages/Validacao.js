@@ -198,7 +198,7 @@ function Validacao() {
         listProdutos({ modulo: "ARMAZENAGEM" }),
         listProdutos({ origem: ORIGEM_INDUSTRIALIZACAO }),
         listTankas(),
-        loadTransbordoWorkspaceLists(),
+        loadTransbordoWorkspaceLists({ includeSaidas: false }),
         listRecipesGrouped().catch(() => [])
       ]);
       const valsInitial = vals || [];

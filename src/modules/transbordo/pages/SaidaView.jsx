@@ -228,7 +228,7 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
       try {
         const [s, workspace] = await Promise.all([
           entities.saidas.get(id),
-          loadTransbordoWorkspaceLists({ force: false }),
+          loadTransbordoWorkspaceLists({ force: false, includeSaidas: false }),
         ]);
         if (cancelled) return;
         const ents = workspace.estoque || [];

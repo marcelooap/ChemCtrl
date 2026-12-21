@@ -3,20 +3,40 @@ import { entities } from '@transbordo/services/entities';
 import {
   hydrateEstoqueTankFields,
   invalidateSharedEstoqueRows,
+  listEstoqueResumo,
 } from '@transbordo/services/estoqueProdutos';
+import { computeHomeEstoqueKpis } from '@transbordo/lib/homeEstoqueKpis';
+import { getHomeTransbordosStartKey, toDateKey } from '@transbordo/lib/homePeriod';
+import { TRANSBORDO_ORIGEM_MODULO } from '@shared/services/transbordos';
 
 const CACHE_TTL_MS = 25_000;
 /** Patches locais recentes (save do formulário) — cobrem lag de leitura no remount. */
 const recentSaidaPatches = new Map();
 const RECENT_SAIDA_PATCH_MS = 60_000;
 
-/** @type {{ data: TransbordoWorkspaceData | null, expiresAt: number, promise: Promise<any> | null, seq: number }} */
-const cache = {
-  data: null,
-  expiresAt: 0,
-  promise: null,
-  seq: 0,
-};
+/**
+ * @template T
+ * @typedef {{ data: T | null, expiresAt: number, promise: Promise<T> | null, seq: number }} ListCache
+ */
+
+function createListCache() {
+  return { data: null, expiresAt: 0, promise: null, seq: 0 };
+}
+
+function resetListCache(entry) {
+  entry.seq += 1;
+  entry.data = null;
+  entry.expiresAt = 0;
+  entry.promise = null;
+}
+
+/** Workspace completo (4 listas, mesmo instante). Único snapshot exposto via peek. */
+/** @type {ListCache<TransbordoWorkspaceData>} */
+const cache = createListCache();
+
+/** Listas sem saídas, para telas que não as utilizam (t_saidas é a maior lista). */
+/** @type {ListCache<TransbordoWorkspaceCoreData>} */
+const coreCache = createListCache();
 
 /**
  * @typedef {Object} TransbordoWorkspaceData
@@ -27,7 +47,7 @@ const cache = {
  */
 
 /**
- * @typedef {Object} TransbordoHomeData
+ * @typedef {Object} TransbordoWorkspaceCoreData
  * @property {Array} transbordos
  * @property {Array} estoque
  * @property {Array} vasilhames
@@ -43,40 +63,87 @@ const HOME_ROTAS_DIA_SELECT = 'id,origens,destinos';
 /** Projeção enxuta cabe em uma página do PostgREST (db-max-rows = 1000). */
 const HOME_TRANSBORDOS_BATCH_SIZE = 1000;
 
-function todayDateKey(ref = new Date()) {
-  const m = String(ref.getMonth() + 1).padStart(2, '0');
-  const d = String(ref.getDate()).padStart(2, '0');
-  return `${ref.getFullYear()}-${m}-${d}`;
+/** O estoque é hidratado com os vasilhames em memória (sem query extra). */
+function hydrateCoreLists(vasilhames, transbordos, estoqueRaw) {
+  const tanksById = new Map(
+    (vasilhames || []).filter((v) => v?.id).map((v) => [v.id, v])
+  );
+  /** @type {TransbordoWorkspaceCoreData} */
+  return {
+    transbordos: transbordos || [],
+    estoque: hydrateEstoqueTankFields(estoqueRaw || [], tanksById),
+    vasilhames: vasilhames || [],
+  };
 }
 
 async function fetchWorkspace() {
-  // As 4 listas em paralelo: o estoque é hidratado com os vasilhames em memória
-  // (antes esperava a lista de vasilhames terminar para só então ser buscado).
   const [vasilhames, transbordos, saidas, estoqueRaw] = await Promise.all([
     entities.vasilhames.list('-created_date'),
     entities.transbordos.list(),
     entities.saidas.list(),
     entities.estoque.list(null, { skipTankHydration: true }),
   ]);
-  const tanksById = new Map(
-    (vasilhames || []).filter((v) => v?.id).map((v) => [v.id, v])
-  );
-  const estoque = hydrateEstoqueTankFields(estoqueRaw || [], tanksById);
+  const core = hydrateCoreLists(vasilhames, transbordos, estoqueRaw);
 
   /** @type {TransbordoWorkspaceData} */
   return {
-    transbordos: transbordos || [],
-    estoque,
+    transbordos: core.transbordos,
+    estoque: core.estoque,
     saidas: saidas || [],
-    vasilhames: vasilhames || [],
+    vasilhames: core.vasilhames,
   };
+}
+
+async function fetchWorkspaceCore() {
+  const [vasilhames, transbordos, estoqueRaw] = await Promise.all([
+    entities.vasilhames.list('-created_date'),
+    entities.transbordos.list(),
+    entities.estoque.list(null, { skipTankHydration: true }),
+  ]);
+  return hydrateCoreLists(vasilhames, transbordos, estoqueRaw);
+}
+
+/**
+ * Busca fresca gravada em `entry` só se nenhuma busca mais nova (ou invalidação)
+ * tiver ocorrido nesse meio-tempo.
+ */
+function requestIntoCache(entry, fetcher, onStore) {
+  const reqSeq = ++entry.seq;
+  const request = fetcher()
+    .then((data) => {
+      if (reqSeq === entry.seq) {
+        entry.data = data;
+        entry.expiresAt = Date.now() + CACHE_TTL_MS;
+        onStore?.(data);
+      }
+      return data;
+    })
+    .catch((err) => {
+      if (reqSeq === entry.seq) {
+        entry.data = null;
+        entry.expiresAt = 0;
+      }
+      throw err;
+    })
+    .finally(() => {
+      if (entry.promise === request) entry.promise = null;
+    });
+
+  entry.promise = request;
+  return request;
 }
 
 /**
  * Carrega listas centrais do Transbordo reutilizando vasilhames entre estoque e pátio.
  * Cache curto evita refetch ao navegar entre telas do módulo.
+ *
+ * `includeSaidas: false` é para telas que não usam saídas: devolve transbordos,
+ * estoque e vasilhames (o objeto pode conter `saidas` quando vier do workspace
+ * completo, mas o chamador não deve depender disso).
  */
-export async function loadTransbordoWorkspaceLists({ force = false } = {}) {
+export async function loadTransbordoWorkspaceLists({ force = false, includeSaidas = true } = {}) {
+  if (!includeSaidas) return loadTransbordoWorkspaceCore({ force });
+
   const now = Date.now();
   if (!force && cache.data && now < cache.expiresAt) {
     return cache.data;
@@ -87,29 +154,26 @@ export async function loadTransbordoWorkspaceLists({ force = false } = {}) {
     return cache.promise;
   }
 
-  const reqSeq = ++cache.seq;
-  const request = fetchWorkspace()
-    .then((data) => {
-      if (reqSeq === cache.seq) {
-        cache.data = data;
-        cache.expiresAt = Date.now() + CACHE_TTL_MS;
-        queryClientInstance.setQueryData(TRANSBORDO_WORKSPACE_QUERY_KEY, data);
-      }
-      return data;
-    })
-    .catch((err) => {
-      if (reqSeq === cache.seq) {
-        cache.data = null;
-        cache.expiresAt = 0;
-      }
-      throw err;
-    })
-    .finally(() => {
-      if (cache.promise === request) cache.promise = null;
-    });
+  return requestIntoCache(cache, fetchWorkspace, (data) => {
+    queryClientInstance.setQueryData(TRANSBORDO_WORKSPACE_QUERY_KEY, data);
+    // O snapshot completo também serve às telas sem saídas, salvo se houver
+    // releitura própria em voo (pode ser posterior a uma gravação).
+    if (!coreCache.promise) {
+      coreCache.data = data;
+      coreCache.expiresAt = cache.expiresAt;
+    }
+  });
+}
 
-  cache.promise = request;
-  return request;
+async function loadTransbordoWorkspaceCore({ force }) {
+  const now = Date.now();
+  if (!force) {
+    if (cache.data && now < cache.expiresAt) return cache.data;
+    if (coreCache.data && now < coreCache.expiresAt) return coreCache.data;
+    if (cache.promise) return cache.promise;
+    if (coreCache.promise) return coreCache.promise;
+  }
+  return requestIntoCache(coreCache, fetchWorkspaceCore);
 }
 
 /**
@@ -122,23 +186,30 @@ export function peekTransbordoWorkspaceLists() {
 }
 
 /**
- * Núcleo da Home (transbordos + fracionados): sem saídas e com
- * origens/destinos apenas dos transbordos do dia.
- * @returns {Promise<{ transbordos: Array, vasilhames: Array }>}
+ * Núcleo da Home (transbordos + fracionados): sem saídas, só os transbordos do
+ * período dos indicadores (com origens/destinos apenas os do dia) e a contagem
+ * total de convencionais feita no banco.
+ * @returns {Promise<{ transbordos: Array, transbordosConvencionaisTotal: number, vasilhames: Array }>}
  */
 export async function loadTransbordoHomeCore() {
-  const [transbordos, rotasDoDia, vasilhames] = await Promise.all([
-    entities.transbordos.list('-created_date', {
-      select: HOME_TRANSBORDOS_SELECT,
-      batchSize: HOME_TRANSBORDOS_BATCH_SIZE,
-    }),
-    entities.transbordos.list('-created_date', {
-      select: HOME_ROTAS_DIA_SELECT,
-      query: { data: todayDateKey() },
-    }),
-    // Só fracionados no pátio — evita baixar o inventário completo de tanques.
-    entities.vasilhames.filter({ fracionado: true, status: 'No Pátio' }),
-  ]);
+  const now = new Date();
+  const [transbordos, rotasDoDia, transbordosConvencionaisTotal, vasilhames] =
+    await Promise.all([
+      entities.transbordos.list('-created_date', {
+        select: HOME_TRANSBORDOS_SELECT,
+        batchSize: HOME_TRANSBORDOS_BATCH_SIZE,
+        query: { data: { $gte: getHomeTransbordosStartKey(now) } },
+      }),
+      entities.transbordos.list('-created_date', {
+        select: HOME_ROTAS_DIA_SELECT,
+        query: { data: toDateKey(now) },
+      }),
+      entities.transbordos.count({
+        excludeOrigemModulo: TRANSBORDO_ORIGEM_MODULO.INDUSTRIALIZACAO,
+      }),
+      // Só fracionados no pátio — evita baixar o inventário completo de tanques.
+      entities.vasilhames.filter({ fracionado: true, status: 'No Pátio' }),
+    ]);
 
   const rotasById = new Map((rotasDoDia || []).map((r) => [String(r.id), r]));
   return {
@@ -146,44 +217,25 @@ export async function loadTransbordoHomeCore() {
       const rotas = rotasById.get(String(t.id));
       return rotas ? { ...t, origens: rotas.origens, destinos: rotas.destinos } : t;
     }),
+    transbordosConvencionaisTotal,
     vasilhames: vasilhames || [],
   };
 }
 
 /**
- * Estoque da Home: saldo_final persistido (sem recálculo FIFO / sem tank hydration).
- * @returns {Promise<Array>}
+ * KPIs de estoque da Home: lê só as colunas do resumo (sem JSONB nem lotes)
+ * e devolve os quatro totais, sem manter as linhas em cache.
+ * @returns {Promise<import('@transbordo/lib/homeEstoqueKpis').HomeEstoqueKpis>}
  */
-export async function loadTransbordoHomeEstoque() {
-  const estoque = await entities.estoque.list(null, {
-    skipTankHydration: true,
-  });
-  return estoque || [];
-}
-
-/**
- * Payload completo da Home (compat / prefetch).
- * @returns {Promise<TransbordoHomeData>}
- */
-export async function loadTransbordoHomeData() {
-  const [core, estoque] = await Promise.all([
-    loadTransbordoHomeCore(),
-    loadTransbordoHomeEstoque(),
-  ]);
-  return {
-    transbordos: core.transbordos,
-    vasilhames: core.vasilhames,
-    estoque,
-  };
+export async function loadTransbordoHomeEstoqueKpis() {
+  return computeHomeEstoqueKpis(await listEstoqueResumo());
 }
 
 /** Invalida cache após gravações (create/update/delete). */
 export function invalidateTransbordoWorkspaceCache() {
   invalidateSharedEstoqueRows();
-  cache.seq += 1;
-  cache.data = null;
-  cache.expiresAt = 0;
-  cache.promise = null;
+  resetListCache(cache);
+  resetListCache(coreCache);
   recentSaidaPatches.clear();
   queryClientInstance.invalidateQueries({
     queryKey: TRANSBORDO_WORKSPACE_QUERY_KEY,
@@ -205,13 +257,17 @@ export function patchTransbordoWorkspaceEstoque(id, patch) {
     });
     return;
   }
+  const idStr = String(id);
   if (cache.data?.estoque) {
-    const idStr = String(id);
     cache.data = {
       ...cache.data,
-      estoque: cache.data.estoque.map((row) =>
-        String(row?.id) === idStr ? { ...row, ...patch } : row
-      ),
+      estoque: patchRowsById(cache.data.estoque, idStr, patch),
+    };
+  }
+  if (coreCache.data?.estoque) {
+    coreCache.data = {
+      ...coreCache.data,
+      estoque: patchRowsById(coreCache.data.estoque, idStr, patch),
     };
   }
   queryClientInstance.invalidateQueries({
@@ -260,16 +316,25 @@ export function patchTransbordoWorkspaceSaida(saida) {
  */
 export function patchTransbordoWorkspaceVasilhame(id, patch) {
   if (id == null || !patch || typeof patch !== "object") return;
-  if (!cache.data?.vasilhames) return;
   const idStr = String(id);
+  if (coreCache.data?.vasilhames) {
+    coreCache.data = {
+      ...coreCache.data,
+      vasilhames: patchRowsById(coreCache.data.vasilhames, idStr, patch),
+    };
+    coreCache.expiresAt = Date.now() + CACHE_TTL_MS;
+  }
+  if (!cache.data?.vasilhames) return;
   cache.data = {
     ...cache.data,
-    vasilhames: cache.data.vasilhames.map((row) =>
-      String(row?.id) === idStr ? { ...row, ...patch } : row
-    ),
+    vasilhames: patchRowsById(cache.data.vasilhames, idStr, patch),
   };
   cache.expiresAt = Date.now() + CACHE_TTL_MS;
   queryClientInstance.setQueryData(TRANSBORDO_WORKSPACE_QUERY_KEY, cache.data);
+}
+
+function patchRowsById(rows, idStr, patch) {
+  return rows.map((row) => (String(row?.id) === idStr ? { ...row, ...patch } : row));
 }
 
 /**
