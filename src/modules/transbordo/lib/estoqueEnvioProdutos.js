@@ -102,6 +102,34 @@ function isPhasetreat19472EstoqueEnvioProduto(row) {
 }
 
 /**
+ * Coluna TANKA do Estoque Envio.
+ *
+ * Com a visão física pronta, o silo manda (teto e piso): o livro pode
+ * cobrir só o lote de entrada enquanto outras OPs já ocupam tankas do
+ * mesmo produto. Sem físico comparável, mantém o livro e só corta se o
+ * livro passar do conteúdo real das tankas.
+ */
+export function resolveSaldoTankaEstoqueEnvio({
+  saldoTankaLivro = 0,
+  tankaFisica = 0,
+  unitsCompatible = false,
+  fisicoPronto = false,
+} = {}) {
+  const livro = roundVolume(saldoTankaLivro);
+  const fisico = roundVolume(tankaFisica);
+  if (!(fisico > 0) || !unitsCompatible) {
+    return { saldoTanka: livro, fisicoManda: false };
+  }
+  if (fisicoPronto) {
+    return { saldoTanka: fisico, fisicoManda: true };
+  }
+  if (livro > fisico + 0.001) {
+    return { saldoTanka: fisico, fisicoManda: false };
+  }
+  return { saldoTanka: livro, fisicoManda: false };
+}
+
+/**
  * Arredonda para cima o IBC fracionado (439,22 → 440 kg) para fechar a nota.
  * Afeta tela e PDF (mesma linha de breakdown).
  */

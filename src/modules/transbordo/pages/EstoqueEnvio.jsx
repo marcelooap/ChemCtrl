@@ -66,6 +66,7 @@ import {
   aggregateEstoqueEnvioProdutos,
   collectEstoqueEnvioFontes,
   estoqueEnvioGrupoKey,
+  resolveSaldoTankaEstoqueEnvio,
 } from "@transbordo/lib/estoqueEnvioProdutos";
 import {
   getLatestRecipeForProduct,
@@ -810,9 +811,10 @@ export default function EstoqueEnvio() {
    * Estoque de produtos usa conteúdo real (volume/composição × densidade),
    * nunca a capacidade nominal do tanque.
    * Capacidade (5.000 L / 1.500 L) fica só no resumo de vasilhames.
-   * Com colunasLivro, Embalado/Tanka seguem o livro; Tanque segue o conteúdo
-   * físico no pátio (evita fantasma no agregado e buraco quando o livro
-   * não lastreia tanques No Pátio — ex.: METANOL Vibra).
+   * Com colunasLivro, Embalado segue o livro. Tanque e Tanka seguem o
+   * conteúdo físico (pátio / silos) quando a visão física está pronta —
+   * o livro pode cobrir só o lote de entrada e deixar de fora tankas
+   * do mesmo produto (ex.: SISBRAX ACE 75).
    */
   const produtosComBreakdown = useMemo(() => {
     const densidadeByCode = new Map();
@@ -1031,6 +1033,11 @@ export default function EstoqueEnvio() {
         }
       }
       if (qtd <= 0) continue;
+      // Massa em kg fecha sem casas decimais (L × densidade).
+      if (!isUnidadeVolumeEntrada(unidadeFisica)) {
+        qtd = Math.round(qtd);
+      }
+      if (qtd <= 0) continue;
       const prodKey = normalizeProductMatchKey(t.produto || "");
       rememberPhysicalUnidade(prodKey, clienteKey, unidadeFisica);
       const k = `${prodKey || nomeKey}||${clienteKey}`;
@@ -1151,22 +1158,34 @@ export default function EstoqueEnvio() {
           // No Pátio (METANOL Vibra) passa a refletir o físico.
           saldoTanque = roundVolume(vasilhameQtd);
         }
-        if (tankaQtd > 0 && unitsCompatible) {
-          const fisicoTanka = roundVolume(tankaQtd);
-          if (saldoTanka > fisicoTanka + 0.001) {
-            saldoTanka = fisicoTanka;
-          }
+        const tankaResolvida = resolveSaldoTankaEstoqueEnvio({
+          saldoTankaLivro: saldoTanka,
+          tankaFisica: tankaQtd,
+          unitsCompatible,
+          fisicoPronto: indStockReady,
+        });
+        saldoTanka = tankaResolvida.saldoTanka;
+        const hasTankaFisica = tankaResolvida.fisicoManda;
+        if (hasTankaFisica && !isUnidadeVolumeEntrada(unidadeLivro)) {
+          saldoTanka = Math.round(saldoTanka);
         }
 
         let saldoAtual = roundVolume(
           saldoEmbalado + saldoTanque + saldoTanka
         );
-        // Sem tanque físico comparável: mantém o Saldo Atual do livro.
-        // Com pátio: Saldo Atual = soma das colunas (não o livro cru).
-        if (!(hasTanqueFisico && unitsCompatible)) {
+        // Sem tanque/tanka físico comparável: mantém o Saldo Atual do livro.
+        // Com pátio ou silo: Saldo Atual = soma das colunas (não o livro cru).
+        const fisicoMandaSaldo =
+          unitsCompatible && (hasTanqueFisico || hasTankaFisica);
+        if (!fisicoMandaSaldo) {
           saldoAtual = bookSaldo;
-        } else if (bookSaldo > 0 && saldoAtual > bookSaldo + 0.001) {
-          // Não inventar saldo acima do livro (expedição limitada ao contábil).
+        } else if (
+          !hasTankaFisica &&
+          bookSaldo > 0 &&
+          saldoAtual > bookSaldo + 0.001
+        ) {
+          // Tanque físico acima do livro: não inventar saldo contábil.
+          // Com tanka física, o silo manda — o livro pode estar incompleto.
           const scale = bookSaldo / saldoAtual;
           saldoEmbalado = roundVolume(saldoEmbalado * scale);
           saldoTanque = roundVolume(saldoTanque * scale);
@@ -1176,9 +1195,18 @@ export default function EstoqueEnvio() {
           );
         }
 
+        if (
+          hasTankaFisica &&
+          !isUnidadeVolumeEntrada(unidadeLivro)
+        ) {
+          saldoAtual = Math.round(saldoAtual);
+        }
+
         const saldoFinal = Math.max(
           0,
-          roundVolume(saldoAtual - saldoReservado)
+          hasTankaFisica && !isUnidadeVolumeEntrada(unidadeLivro)
+            ? Math.round(saldoAtual - saldoReservado)
+            : roundVolume(saldoAtual - saldoReservado)
         );
 
         return {
@@ -1336,6 +1364,7 @@ export default function EstoqueEnvio() {
     reservas,
     vasilhames,
     q,
+    indStockReady,
   ]);
 
   const productColorMap = useMemo(() => {

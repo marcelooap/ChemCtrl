@@ -36,6 +36,7 @@ const {
   converterFonteParaUnidade,
   converterQuantidadeEntreUom,
   normalizarGruposComMisturaUom,
+  resolveSaldoTankaEstoqueEnvio,
   resolveUnidadeCanonicaGrupo,
   suprimirEspelhosVasilhameEmLitros,
 } = await import("./estoqueEnvioProdutos.js");
@@ -463,6 +464,46 @@ assert(
     other.saldoEmbalado === 1439.22,
     "outro produto não recebe ajuste PHASETREAT"
   );
+}
+
+// --- TANKA física manda no consolidado (ACE 75: livro 32.460 vs silos) ---
+{
+  const raised = resolveSaldoTankaEstoqueEnvio({
+    saldoTankaLivro: 32460,
+    tankaFisica: 69522.724,
+    unitsCompatible: true,
+    fisicoPronto: true,
+  });
+  assert(raised.fisicoManda === true, "físico pronto manda na TANKA");
+  assert(
+    approx(raised.saldoTanka, 69522.724, 0.001),
+    `TANKA física 69522.724 (got ${raised.saldoTanka})`
+  );
+
+  const waiting = resolveSaldoTankaEstoqueEnvio({
+    saldoTankaLivro: 32460,
+    tankaFisica: 69522.724,
+    unitsCompatible: true,
+    fisicoPronto: false,
+  });
+  assert(waiting.fisicoManda === false, "antes do físico pronto mantém o livro");
+  assert(waiting.saldoTanka === 32460, "livro preservado enquanto físico carrega");
+
+  const capped = resolveSaldoTankaEstoqueEnvio({
+    saldoTankaLivro: 40000,
+    tankaFisica: 32460,
+    unitsCompatible: true,
+    fisicoPronto: false,
+  });
+  assert(capped.saldoTanka === 32460, "livro acima do físico continua tetado");
+
+  const noPhysical = resolveSaldoTankaEstoqueEnvio({
+    saldoTankaLivro: 32460,
+    tankaFisica: 0,
+    unitsCompatible: true,
+    fisicoPronto: true,
+  });
+  assert(noPhysical.saldoTanka === 32460, "sem tanka física mantém o livro");
 }
 
 console.log("estoqueEnvioProdutos.test.mjs: OK");
