@@ -13,6 +13,7 @@ import {
   stockUnitOf,
   stockDensityOf,
   fiscalQtyOf,
+  operationalKgOf,
   liveLotOf,
   isTransferDestinationContainer,
   containerLiveNetWeight,
@@ -84,6 +85,7 @@ export default function ProductionViewDialog({
   const lotOf = (mp) => liveLotOf(mp, stocks);
   const densityOf = (mp) => stockDensityOf(mp, stocks);
   const fiscalOf = (mp) => (editingMp ? (mp.qty_fiscal || 0) : fiscalQtyOf(mp, stocks));
+  const operationalOf = (mp) => (editingMp ? (mp.qty_operational || 0) : operationalKgOf(mp, stocks));
 
   // Preferir prop explícita do parent (mesmo vazia) para não misturar com cálculo local
   // enquanto o parent ainda não limpou embalagens da OP anterior.
@@ -155,10 +157,11 @@ export default function ProductionViewDialog({
   }, [open, production?.id, production?.raw_materials_used]);
 
   const startEditMp = () => {
-    // Recalcula qty_fiscal pela unidade atual da nota (kg operacional é a fonte da verdade).
+    // Recalcula pela unidade e densidade atuais do recebimento.
     setDraftMps(parseArr(viewProduction.raw_materials_used).map((m) => ({
       ...m,
       qty_fiscal: fiscalQtyOf(m, stocks),
+      qty_operational: operationalKgOf(m, stocks),
     })));
     setEditingMp(true);
   };
@@ -457,7 +460,7 @@ export default function ProductionViewDialog({
                             <span className="text-xs text-muted-foreground">kg</span>
                           </div>
                         ) : (
-                          <>{fmt(m.qty_operational)} kg</>
+                          <>{fmt(operationalOf(m))} kg</>
                         )}
                       </td>
                     </tr>
@@ -468,7 +471,7 @@ export default function ProductionViewDialog({
                   const units = mps.map(unitOf);
                   const sameUnit = units.length > 0 && units.every(u => u === units[0]);
                   const tFiscal = mps.reduce((s, m) => s + (fiscalOf(m) || 0), 0);
-                  const tOp = mps.reduce((s, m) => s + (m.qty_operational || 0), 0);
+                  const tOp = mps.reduce((s, m) => s + (operationalOf(m) || 0), 0);
                   return (
                     <tr className="border-t bg-muted/50 font-bold" style={{ color: '#2575D1' }}>
                       <td colSpan={3} className="px-3 py-2">{t('production.checklist.total').toUpperCase()}</td>

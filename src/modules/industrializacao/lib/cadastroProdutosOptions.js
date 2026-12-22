@@ -10,11 +10,13 @@ import {
   toProdutoSelectOption,
   matchProdutoCliente,
   ORIGEM_INDUSTRIALIZACAO,
+  normProdutoKey,
 } from '@transbordo/lib/cadastroProdutosCentral';
 import {
   getLatestRecipes,
   getLatestRecipeForProduct,
 } from '@industrializacao/lib/recipeRevisions';
+import { entities, invalidateEntityTableCache } from '@transbordo/services/entities';
 
 /**
  * Carrega produtos do cadastro para o módulo Industrialização.
@@ -203,4 +205,83 @@ export function buildIndMpSelectOptions({
 
 export function toCatalogMpOption(produto) {
   return toProdutoSelectOption(produto, { valueMode: 'codigo' });
+}
+
+const recipeSortTime = (recipe) => {
+  const raw = recipe?.revision_date || recipe?.updated_date || recipe?.created_date || 0;
+  const time = new Date(raw).getTime();
+  return Number.isFinite(time) ? time : 0;
+};
+
+/**
+ * Densidade padrão da MP para um novo recebimento.
+ * Usa a revisão mais recente da receita (por cliente, depois geral) e cai no cadastro.
+ */
+export function latestRecipeMpDensity(recipes, mpCode, clientNome = '') {
+  const codeKey = normProdutoKey(mpCode);
+  if (!codeKey) return null;
+  const clientKey = normProdutoKey(clientNome);
+  const latest = [...getLatestRecipes(recipes)].sort(
+    (a, b) => recipeSortTime(b) - recipeSortTime(a)
+  );
+  const pools = clientKey
+    ? [
+        latest.filter((r) => normProdutoKey(r.client) === clientKey),
+        latest,
+      ]
+    : [latest];
+
+  for (const pool of pools) {
+    for (const recipe of pool) {
+      const mp = (recipe.raw_materials || []).find(
+        (row) => normProdutoKey(row.mp_code) === codeKey
+      );
+      const density = Number(mp?.mp_density);
+      if (Number.isFinite(density) && density > 0) return density;
+    }
+  }
+  return null;
+}
+
+export function defaultReceiptMpDensity({
+  recipes = [],
+  mpCode = '',
+  clientNome = '',
+  catalogDensity = null,
+} = {}) {
+  return latestRecipeMpDensity(recipes, mpCode, clientNome)
+    || (Number.isFinite(Number(catalogDensity)) && Number(catalogDensity) > 0
+      ? Number(catalogDensity)
+      : null);
+}
+
+/**
+ * Atualiza a densidade do cadastro central quando a receita altera a MP.
+ * Recebimentos já lançados permanecem com a densidade do lote.
+ */
+export async function syncCatalogMpDensities(rawMaterials = [], catalogProdutos = []) {
+  const updates = [];
+  for (const mp of rawMaterials || []) {
+    const density = Number(mp?.mp_density);
+    if (!Number.isFinite(density) || density <= 0) continue;
+    const codeKey = normProdutoKey(mp.mp_code);
+    const nameKey = normProdutoKey(mp.mp_name);
+    if (!codeKey || !nameKey) continue;
+    const match = (catalogProdutos || []).find(
+      (p) => normProdutoKey(p.codigo) === codeKey && normProdutoKey(p.produto) === nameKey
+    );
+    if (!match?.id) continue;
+    const current = Number(String(match.densidade || '').replace(',', '.'));
+    if (Number.isFinite(current) && Math.abs(current - density) < 0.0000005) continue;
+    updates.push(
+      entities.produtos.update(match.id, {
+        densidade: String(density),
+        densidade_tabelada: true,
+      })
+    );
+  }
+  if (!updates.length) return 0;
+  await Promise.all(updates);
+  invalidateEntityTableCache('01_cadastro_produtos');
+  return updates.length;
 }

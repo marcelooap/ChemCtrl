@@ -28,6 +28,7 @@ import { createProductionWithUniqueOp, parseOpNumber } from '@industrializacao/l
 import { deductStockBatch } from '@industrializacao/lib/stockRpc';
 import { useSubmitGuard } from '@industrializacao/hooks/useSubmitGuard';
 import { resolveProductionRecipe, syncFractionalVolumesAfterMpChange, } from '@industrializacao/lib/syncProductionMpVolumes';
+import { densityForMpConversion } from '@industrializacao/lib/productionViewUtils';
 const convertToKg = (value, unit, density) => {
     const d = density || 1;
     switch (unit) {
@@ -290,7 +291,7 @@ export default function NovaProducao() {
             }
             const stock = stocks.find(s => s.id === lot.stock_id);
             const unit = stock?.unit || 'kg';
-            const d = mp.mp_density || stock?.density || 1;
+            const d = densityForMpConversion(stock, mp.mp_density);
             const stockAvailableKg = convertToKg(stock?.current_stock || 0, unit, d);
             const qtyKg = Math.min(stockAvailableKg, Math.max(0, remainingKg));
             remainingKg -= qtyKg;
@@ -453,7 +454,7 @@ export default function NovaProducao() {
             const mp = updated[mpIdx];
             const stock = lot.stock_id ? stocks.find(s => s.id === lot.stock_id) : null;
             const unit = stock?.unit || 'kg';
-            const d = mp.mp_density || stock?.density || 1;
+            const d = densityForMpConversion(stock, mp.mp_density);
             const kg = convertToKg(val, unit, d);
             lot.qty_operational = round3(kg);
             lot.qty_operational_raw = kg;
@@ -477,7 +478,7 @@ export default function NovaProducao() {
             const mp = updated[mpIdx];
             const stock = lot.stock_id ? stocks.find(s => s.id === lot.stock_id) : null;
             const unit = stock?.unit || 'kg';
-            const d = mp.mp_density || stock?.density || 1;
+            const d = densityForMpConversion(stock, mp.mp_density);
             const fiscal = convertFromKg(val, unit, d);
             lot.qty_fiscal = round3(fiscal);
             lots[lotIdx] = lot;

@@ -76,12 +76,33 @@ export const stockUnitOf = (mp, stocks) => {
   return 'kg';
 };
 
+export const parseDensity = (value) => {
+  if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? value : 0;
+  const raw = String(value ?? '').trim().replace(/\s/g, '');
+  if (!raw) return 0;
+  const normalized = raw.includes(',') ? raw.replace(/\./g, '').replace(',', '.') : raw;
+  const n = Number(normalized);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+
 export const stockDensityOf = (mp, stocks) => {
   const s = resolveStockOf(mp, stocks);
-  const fromStock = parseFloat(s?.density);
-  if (Number.isFinite(fromStock) && fromStock > 0) return fromStock;
-  const fromMp = parseFloat(mp?.density);
-  if (Number.isFinite(fromMp) && fromMp > 0) return fromMp;
+  const fromStock = parseDensity(s?.density);
+  if (fromStock) return fromStock;
+  const fromMp = parseDensity(mp?.density);
+  if (fromMp) return fromMp;
+  return 1;
+};
+
+/**
+ * Densidade para converter L/gal ↔ kg na produção.
+ * O lote recebido é a fonte da verdade; a receita só entra se o recebimento não tiver densidade.
+ */
+export const densityForMpConversion = (stock, recipeDensity) => {
+  const fromStock = parseDensity(stock?.density);
+  if (fromStock) return fromStock;
+  const fromRecipe = parseDensity(recipeDensity);
+  if (fromRecipe) return fromRecipe;
   return 1;
 };
 
@@ -112,6 +133,101 @@ export const fiscalQtyOf = (mp, stocks) => {
   if (hasStored) return round3(stored);
   if (hasOp) return round3(convertFromKg(opKg, unit, dens));
   return 0;
+};
+
+/**
+ * Massa operacional (kg) alinhada à densidade atual do recebimento.
+ * Em L/gal a quantidade fiscal do lote é a fonte da verdade.
+ */
+export const operationalKgOf = (mp, stocks) => {
+  const unit = stockUnitOf(mp, stocks);
+  const dens = stockDensityOf(mp, stocks);
+  const opKg = parseFloat(mp?.qty_operational);
+  const hasOp = Number.isFinite(opKg);
+
+  if (unit === 'kg' || unit === 'lb') {
+    if (hasOp) return round3(opKg);
+    return round3(convertToKg(fiscalQtyOf(mp, stocks), unit, dens));
+  }
+
+  return round3(convertToKg(fiscalQtyOf(mp, stocks), unit, dens));
+};
+
+const densitiesDiffer = (a, b) => Math.abs((parseDensity(a) || 0) - (parseDensity(b) || 0)) > 0.0000005;
+
+/**
+ * Recalcula a linha da OP depois de editar o recebimento.
+ * Troca de unidade: mantém kg e reconverte a qtd fiscal.
+ * Troca só de densidade: mantém a qtd fiscal do lote e reconverte kg.
+ */
+export const applyReceiptEditToProductionMp = (mp, liveStock, {
+  lotChanged = false,
+  unitChanged = false,
+  densityChanged = false,
+  newLot = '',
+} = {}) => {
+  if (!mp || !liveStock) return false;
+
+  const prevLot = mp.lot || '';
+  const prevFiscal = parseFloat(mp.qty_fiscal);
+  const prevOp = parseFloat(mp.qty_operational);
+  const prevUnit = mp.unit || '';
+  const prevDensity = mp.density;
+
+  if (lotChanged && prevLot !== newLot) {
+    mp.lot = newLot;
+  }
+
+  if (unitChanged || densityChanged) {
+    const nextUnit = normalizeUnit(liveStock.unit);
+    const nextDens = parseDensity(liveStock.density) || parseDensity(mp.density) || 1;
+
+    if (unitChanged) {
+      const opKg = Number.isFinite(prevOp) ? prevOp : 0;
+      mp.qty_operational = round3(opKg);
+      mp.qty_fiscal = round3(convertFromKg(opKg, nextUnit, nextDens));
+    } else {
+      const fiscalQty = Number.isFinite(prevFiscal)
+        ? prevFiscal
+        : convertFromKg(Number.isFinite(prevOp) ? prevOp : 0, nextUnit, parseDensity(mp.density) || nextDens);
+      mp.qty_fiscal = round3(fiscalQty);
+      mp.qty_operational = round3(convertToKg(fiscalQty, nextUnit, nextDens));
+    }
+
+    mp.unit = nextUnit;
+    mp.density = parseDensity(liveStock.density) || null;
+  }
+
+  return (
+    (mp.lot || '') !== prevLot
+    || round3(parseFloat(mp.qty_fiscal) || 0) !== round3(Number.isFinite(prevFiscal) ? prevFiscal : 0)
+    || round3(parseFloat(mp.qty_operational) || 0) !== round3(Number.isFinite(prevOp) ? prevOp : 0)
+    || normalizeUnit(mp.unit) !== normalizeUnit(prevUnit || liveStock.unit)
+    || densitiesDiffer(mp.density, prevDensity)
+  );
+};
+
+export const applyReceiptEditToSupplyHistory = (production, stockId, liveStock) => {
+  const history = parseArr(production?.supply_complements);
+  if (!history.length || !stockId || !liveStock) return { changed: false, history };
+  const nextUnit = normalizeUnit(liveStock.unit);
+  const nextDens = parseDensity(liveStock.density) || 1;
+  let changed = false;
+
+  const nextHistory = history.map((entry) => {
+    const entries = parseArr(entry?.entries).map((row) => {
+      if (row?.stock_id !== stockId) return row;
+      const fiscal = parseFloat(row.qty_fiscal);
+      if (!Number.isFinite(fiscal)) return row;
+      const nextOp = round3(convertToKg(fiscal, nextUnit, nextDens));
+      if (round3(parseFloat(row.qty_operational) || 0) === nextOp) return row;
+      changed = true;
+      return { ...row, qty_operational: nextOp, qty_fiscal: round3(fiscal) };
+    });
+    return { ...entry, entries };
+  });
+
+  return { changed, history: nextHistory };
 };
 
 export const liveLotOf = (mp, stocks) => {

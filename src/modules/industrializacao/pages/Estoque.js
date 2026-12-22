@@ -29,9 +29,9 @@ import moment from 'moment';
 import { fmtNumber, fmtCurrency, fmtDate, fmtDateTime } from '@/i18n/formatters';
 import { translateStockDestination } from '@/i18n/domainMaps';
 import { calcPackagingQty } from '@industrializacao/lib/stockUtils';
-import { createEmptyMpItem, parseJsonArray, buildMpStockPayload, validateMpStockForm, } from '@industrializacao/lib/mpStockForm';
+import { createEmptyMpItem, parseJsonArray, buildMpStockPayload, validateMpStockForm, parseLocaleNumber, } from '@industrializacao/lib/mpStockForm';
 import { tankEntriesFromDestinos, syncIndContainersFromMpTankEntries, } from '@industrializacao/lib/syncIndTankagemFromValidacao';
-import { fiscalQtyOf, round3 } from '@industrializacao/lib/productionViewUtils';
+import { applyReceiptEditToProductionMp, applyReceiptEditToSupplyHistory, parseDensity, } from '@industrializacao/lib/productionViewUtils';
 import { usePermissions } from '@industrializacao/lib/rbac/PermissionProvider';
 import { isAdminUser } from '@industrializacao/lib/permissions';
 import { useDebouncedValue } from '@industrializacao/hooks/useDebouncedValue';
@@ -39,7 +39,7 @@ import { allocateMpEntryIds, compareMpEntryIdDesc } from '@industrializacao/lib/
 import { printRawMaterialLabel } from '@industrializacao/lib/labelprint';
 import { ensureRawMaterialStockPublicToken } from '@industrializacao/lib/ensurePublicToken';
 import { createEntradaFromMpRows, deleteEntradaLinkedToMp, upsertEntradaFromMp, } from '@industrializacao/lib/syncMpEntradaTransbordo';
-import { loadProdutosIndustrializacao, buildIndMpSelectOptions, } from '@industrializacao/lib/cadastroProdutosOptions';
+import { loadProdutosIndustrializacao, buildIndMpSelectOptions, defaultReceiptMpDensity, } from '@industrializacao/lib/cadastroProdutosOptions';
 import { listTankas, normalizeTankaRow, } from '@transbordo/lib/cadastroTankaCentral';
 import { invalidateTransbordoWorkspaceCache } from '@transbordo/services/transbordoWorkspace';
 import ConciliacaoEstoqueSection from '@transbordo/components/estoque/ConciliacaoEstoqueSection';
@@ -133,7 +133,7 @@ export default function Estoque() {
                 mp_code: o.mp_code || o.codigo,
                 mp_name: o.mp_name || o.produto,
                 client: o.cliente_nome || '',
-                density: o.mp_density,
+                density: defaultReceiptMpDensity({ recipes, mpCode: o.mp_code || o.codigo, clientNome: o.cliente_nome, catalogDensity: o.mp_density }),
             },
         }));
         const seen = new Set(fromCatalog.map((o) => String(o.value).toLowerCase()));
@@ -151,7 +151,7 @@ export default function Estoque() {
                         mp_code: mp.mp_code || '',
                         mp_name: mp.mp_name || '',
                         client: r.client || '',
-                        density: mp.mp_density || null,
+                        density: defaultReceiptMpDensity({ recipes, mpCode: mp.mp_code, clientNome: r.client, catalogDensity: mp.mp_density }),
                     },
                 });
             });
@@ -395,11 +395,12 @@ export default function Estoque() {
                 const oldLot = (editing.lot || '').trim();
                 const newUnit = (form.unit || '').trim();
                 const oldUnit = (editing.unit || '').trim();
-                const newDensity = parseFloat(form.density) || 0;
-                const oldDensity = parseFloat(editing.density) || 0;
+                const newDensity = parseDensity(parseLocaleNumber(form.density) ?? data.density);
+                const oldDensity = parseDensity(editing.density);
                 const lotChanged = newLot !== oldLot;
-                const unitChanged = newUnit !== oldUnit || newDensity !== oldDensity;
-                if (lotChanged || unitChanged) {
+                const unitChanged = newUnit !== oldUnit;
+                const densityChanged = Math.abs(newDensity - oldDensity) > 0.0000005;
+                if (lotChanged || unitChanged || densityChanged) {
                     try {
                         const allProductions = await base44.entities.Production.list('-created_date', 500);
                         const liveStock = { ...editing, ...data, id: editing.id };
@@ -409,29 +410,24 @@ export default function Estoque() {
                             for (const mp of mps) {
                                 if (mp.stock_id !== editing.id)
                                     continue;
-                                if (lotChanged && (mp.lot || '') !== newLot) {
-                                    mp.lot = newLot;
+                                if (applyReceiptEditToProductionMp(mp, liveStock, { lotChanged, unitChanged, densityChanged, newLot })) {
                                     changed = true;
                                 }
-                                if (unitChanged) {
-                                    // Recalcula qty_fiscal na nova unidade a partir do kg operacional.
-                                    const nextFiscal = fiscalQtyOf(mp, [liveStock]);
-                                    if (round3(parseFloat(mp.qty_fiscal) || 0) !== nextFiscal
-                                        || (mp.unit || '') !== newUnit
-                                        || round3(parseFloat(mp.density) || 0) !== round3(newDensity)) {
-                                        mp.qty_fiscal = nextFiscal;
-                                        mp.unit = newUnit;
-                                        mp.density = newDensity || null;
-                                        changed = true;
-                                    }
-                                }
                             }
-                            if (changed) {
-                                await base44.entities.Production.update(prod.id, { raw_materials_used: mps });
+                            const historyPatch = densityChanged || unitChanged
+                                ? applyReceiptEditToSupplyHistory(prod, editing.id, liveStock)
+                                : { changed: false };
+                            if (changed || historyPatch.changed) {
+                                await base44.entities.Production.update(prod.id, {
+                                    raw_materials_used: mps,
+                                    ...(historyPatch.changed ? { supply_complements: historyPatch.history } : {}),
+                                });
                             }
                         }
                     }
-                    catch (_e) { }
+                    catch (syncErr) {
+                        toast({ title: t('rawMaterialStock.messages.productionSyncFailed'), description: syncErr.message, variant: 'destructive' });
+                    }
                 }
             }
             else {

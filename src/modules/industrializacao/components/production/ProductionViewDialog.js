@@ -9,7 +9,7 @@ import { Input } from '@shared/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@shared/components/ui/select';
 import { fmtDateTime, fmtNumber, fmtVolume, fmtMass, fmtCurrency } from '@/i18n/formatters';
 import { translateProductionStatus } from '@/i18n/domainMaps';
-import { parseArr, stockUnitOf, stockDensityOf, fiscalQtyOf, liveLotOf, isTransferDestinationContainer, containerLiveNetWeight, resolveProductDensity, convertToKg, convertFromKg, round3, formatContainerPackagingForProduction, } from '@industrializacao/lib/productionViewUtils';
+import { parseArr, stockUnitOf, stockDensityOf, fiscalQtyOf, operationalKgOf, liveLotOf, isTransferDestinationContainer, containerLiveNetWeight, resolveProductDensity, convertToKg, convertFromKg, round3, formatContainerPackagingForProduction, } from '@industrializacao/lib/productionViewUtils';
 import FractionalBadge from '@industrializacao/components/production/FractionalBadge';
 import { isComplementPending } from '@industrializacao/lib/fractionalSupply';
 import { packagingRowsForProduction, originShareKey } from '@industrializacao/lib/containerOrigins';
@@ -49,6 +49,7 @@ onProductionHydrated, }) {
     const lotOf = (mp) => liveLotOf(mp, stocks);
     const densityOf = (mp) => stockDensityOf(mp, stocks);
     const fiscalOf = (mp) => (editingMp ? (mp.qty_fiscal || 0) : fiscalQtyOf(mp, stocks));
+    const operationalOf = (mp) => (editingMp ? (mp.qty_operational || 0) : operationalKgOf(mp, stocks));
     // Preferir prop explícita do parent (mesmo vazia) para não misturar com cálculo local
     // enquanto o parent ainda não limpou embalagens da OP anterior.
     const packagingRows = packagingRowsProp != null
@@ -118,10 +119,10 @@ onProductionHydrated, }) {
         return () => { cancelled = true; };
     }, [open, production?.id, production?.raw_materials_used]);
     const startEditMp = () => {
-        // Recalcula qty_fiscal pela unidade atual da nota (kg operacional é a fonte da verdade).
         setDraftMps(parseArr(viewProduction.raw_materials_used).map((m) => ({
             ...m,
             qty_fiscal: fiscalQtyOf(m, stocks),
+            qty_operational: operationalKgOf(m, stocks),
         })));
         setEditingMp(true);
     };
@@ -265,13 +266,13 @@ onProductionHydrated, }) {
                                                                             lot: s.lot || t('common.notAvailable'),
                                                                             balance: fmt(s.current_stock || 0),
                                                                             unit: s.unit || 'kg',
-                                                                        }) }, s.id))) })] })) : (lotOf(m) || t('common.notAvailable')) }), _jsx("td", { className: "px-3 py-2 text-right", children: editingMp ? (_jsxs("div", { className: "inline-flex items-center justify-end gap-1", children: [_jsx(Input, { type: "number", step: "0.001", min: "0", value: m.qty_fiscal ?? '', onChange: (e) => handleQtyFiscalChange(i, e.target.value), disabled: savingMp, className: "h-8 w-[7.5rem] text-xs text-right" }), _jsx("span", { className: "text-xs text-muted-foreground min-w-[1.5rem]", children: unit })] })) : (_jsxs(_Fragment, { children: [fmt(fiscalOf(m)), " ", unit] })) }), _jsx("td", { className: "px-3 py-2 text-right font-medium", children: editingMp ? (_jsxs("div", { className: "inline-flex items-center justify-end gap-1", children: [_jsx(Input, { type: "number", step: "0.001", min: "0", value: m.qty_operational ?? '', onChange: (e) => handleQtyOperationalChange(i, e.target.value), disabled: savingMp, className: "h-8 w-[7.5rem] text-xs text-right" }), _jsx("span", { className: "text-xs text-muted-foreground", children: "kg" })] })) : (_jsxs(_Fragment, { children: [fmt(m.qty_operational), " kg"] })) })] }, i));
+                                                                        }) }, s.id))) })] })) : (lotOf(m) || t('common.notAvailable')) }), _jsx("td", { className: "px-3 py-2 text-right", children: editingMp ? (_jsxs("div", { className: "inline-flex items-center justify-end gap-1", children: [_jsx(Input, { type: "number", step: "0.001", min: "0", value: m.qty_fiscal ?? '', onChange: (e) => handleQtyFiscalChange(i, e.target.value), disabled: savingMp, className: "h-8 w-[7.5rem] text-xs text-right" }), _jsx("span", { className: "text-xs text-muted-foreground min-w-[1.5rem]", children: unit })] })) : (_jsxs(_Fragment, { children: [fmt(fiscalOf(m)), " ", unit] })) }), _jsx("td", { className: "px-3 py-2 text-right font-medium", children: editingMp ? (_jsxs("div", { className: "inline-flex items-center justify-end gap-1", children: [_jsx(Input, { type: "number", step: "0.001", min: "0", value: m.qty_operational ?? '', onChange: (e) => handleQtyOperationalChange(i, e.target.value), disabled: savingMp, className: "h-8 w-[7.5rem] text-xs text-right" }), _jsx("span", { className: "text-xs text-muted-foreground", children: "kg" })] })) : (_jsxs(_Fragment, { children: [fmt(operationalOf(m)), " kg"] })) })] }, i));
                                         }), (() => {
                                             const mps = rawMaterials;
                                             const units = mps.map(unitOf);
                                             const sameUnit = units.length > 0 && units.every(u => u === units[0]);
                                             const tFiscal = mps.reduce((s, m) => s + (fiscalOf(m) || 0), 0);
-                                            const tOp = mps.reduce((s, m) => s + (m.qty_operational || 0), 0);
+                                            const tOp = mps.reduce((s, m) => s + (operationalOf(m) || 0), 0);
                                             return (_jsxs("tr", { className: "border-t bg-muted/50 font-bold", style: { color: '#2575D1' }, children: [_jsx("td", { colSpan: 3, className: "px-3 py-2", children: t('production.checklist.total').toUpperCase() }), _jsxs("td", { className: "px-3 py-2 text-right", children: [fmt(tFiscal), sameUnit ? ' ' + units[0] : ''] }), _jsxs("td", { className: "px-3 py-2 text-right", children: [fmt(tOp), " kg"] })] }));
                                         })()] })] }), !simplified && packagingRows.length === 0 && (_jsx("div", { className: "flex justify-end mb-4", children: _jsxs(Button, { size: "sm", onClick: handleGenerateOpFiscalPdf, className: "gap-2 text-white hover:opacity-90", style: { background: '#2575D1' }, children: [_jsx(FileText, { className: "w-4 h-4" }), " ", t('production.actions.generateTanksPdf')] }) })), viewProduction.fractional_supply && parseArr(viewProduction.supply_complements).length > 0 && (_jsxs("div", { className: "mt-4 mb-4", children: [_jsx("h4", { className: "text-sm font-semibold mb-3", children: t('production.fractional.historyTitle') }), _jsx("div", { className: "space-y-3", children: parseArr(viewProduction.supply_complements).map((entry, i) => (_jsxs("div", { className: "border rounded-lg p-3 text-sm", children: [_jsxs("div", { className: "flex items-center justify-between mb-2", children: [_jsx("span", { className: "font-semibold", children: entry.type === 'complement'
                                                             ? t('production.fractional.historyComplement')

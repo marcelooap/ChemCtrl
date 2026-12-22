@@ -31,7 +31,7 @@ import { useChemflowClientes } from '@transbordo/hooks/useChemflowCatalogs';
 import { ensureClienteByNome } from '@transbordo/lib/ensureCliente';
 import { useDebouncedValue } from '@industrializacao/hooks/useDebouncedValue';
 import { formatRevisionLabel, getRevisionsForProduct, getLatestRecipeForProduct, getLatestRecipes, nextRevisionNumber, canDeleteRevision, getRevisionNumber, } from '@industrializacao/lib/recipeRevisions';
-import { loadProdutosIndustrializacao, buildIndMpSelectOptions, } from '@industrializacao/lib/cadastroProdutosOptions';
+import { loadProdutosIndustrializacao, buildIndMpSelectOptions, syncCatalogMpDensities, } from '@industrializacao/lib/cadastroProdutosOptions';
 const todayISO = () => new Date().toISOString().split('T')[0];
 const DEFAULT_CREATED_BY = 'Marcelo Amaral';
 const normalizeCreatedBy = (value) => (value || '').trim();
@@ -539,6 +539,14 @@ export default function Receitas() {
                 mode,
             });
             anchorId = saved?.anchor_id || anchorId;
+            try {
+                await syncCatalogMpDensities(mps, catalogProdutos);
+                const refreshedCatalog = await loadProdutosIndustrializacao();
+                setCatalogProdutos(refreshedCatalog || []);
+            }
+            catch {
+                // A receita já foi salva; o recebimento ainda pode informar a densidade do lote.
+            }
             if (pendingFdsFile && anchorId) {
                 const path = await uploadRecipeDocument(anchorId, DOC_TYPES.SDS, pendingFdsFile);
                 await base44.entities.Recipe.update(anchorId, {

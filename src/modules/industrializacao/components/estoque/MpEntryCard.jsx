@@ -49,6 +49,54 @@ function sanitizeVolumeDraft(raw) {
   return cleaned;
 }
 
+function DensityInput({ value, onValueChange, ariaLabel }) {
+  const [text, setText] = useState(() => (value == null || value === '' ? '' : String(value).replace('.', ',')));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setText(value == null || value === '' ? '' : String(value).replace('.', ','));
+  }, [value, focused]);
+
+  return (
+    <div className="relative">
+      <Input
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        value={text}
+        aria-label={ariaLabel}
+        className="pr-14 text-blue-700 font-semibold tabular-nums"
+        placeholder="0,000"
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false);
+          const parsed = parseLocaleNumber(text);
+          if (parsed == null) {
+            onValueChange('');
+            setText('');
+            return;
+          }
+          onValueChange(parsed);
+          setText(String(parsed).replace('.', ','));
+        }}
+        onChange={(e) => {
+          const next = e.target.value.replace(/[^\d.,]/g, '');
+          setText(next);
+          if (!next || next === ',' || next === '.') {
+            onValueChange('');
+            return;
+          }
+          const parsed = parseLocaleNumber(next);
+          onValueChange(parsed == null ? '' : parsed);
+        }}
+      />
+      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+        g/mL
+      </span>
+    </div>
+  );
+}
+
 function TankVolumeInput({ value, onValueChange, ariaLabel }) {
   const { i18n } = useTranslation();
   const [text, setText] = useState(() => formatVolumeInput(value, i18n.language));
@@ -133,6 +181,20 @@ function MpEntryFormFields({
   const stockForPackaging = isEditing
     ? (parseFloat(form.current_stock) || 0)
     : (parseFloat(form.initial_stock) || 0);
+
+  const applyDensity = (nextDensity) => {
+    onChange({
+      ...form,
+      density: nextDensity,
+      tank_entries: (form.tank_entries || []).map((entry) => {
+        const vol = parseLocaleNumber(entry.volume) || 0;
+        return {
+          ...entry,
+          mass: round3((parseLocaleNumber(nextDensity) || 0) * vol),
+        };
+      }),
+    });
+  };
 
   const handleMPSelect = (selected) => {
     if (!selected) return;
@@ -271,12 +333,20 @@ function MpEntryFormFields({
           </Select>
         </div>
       </div>
-      {form.density > 0 && (
-        <div>
-          <label className="text-xs font-medium text-muted-foreground">{t('rawMaterialStock.form.density')}</label>
-          <Input value={`${form.density} g/mL`} readOnly className="bg-muted/50 text-blue-700 font-semibold" />
-        </div>
-      )}
+      <div>
+        <label className="text-xs font-medium text-muted-foreground">
+          {t('rawMaterialStock.form.density')}
+          {['l', 'gal'].includes(String(form.unit || '').toLowerCase()) ? ' *' : ''}
+        </label>
+        <DensityInput
+          value={form.density}
+          ariaLabel={t('rawMaterialStock.form.density')}
+          onValueChange={applyDensity}
+        />
+        <p className="text-[11px] text-muted-foreground mt-1.5 leading-snug">
+          {t('rawMaterialStock.form.densityHint')}
+        </p>
+      </div>
       <div className="border-t pt-3 mt-1">
         <p className="text-xs font-semibold text-muted-foreground mb-2">{t('rawMaterialStock.form.packaging')}</p>
         <div className="grid grid-cols-3 gap-3">

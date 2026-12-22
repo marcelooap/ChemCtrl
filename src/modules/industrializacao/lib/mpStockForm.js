@@ -179,7 +179,7 @@ export function buildMpStockPayload(form, { isEditing } = {}) {
     unit_price: parseFloat(form.unit_price) || 0,
     initial_stock: initialStock,
     current_stock: isEditing ? (parseFloat(form.current_stock) || 0) : initialStock,
-    density: parseFloat(form.density) || 0,
+    density: parseLocaleNumber(form.density) || 0,
     entry_date: form.entry_date || null,
     packaging_capacity: packagingCapacity,
     packaging_quantity: calcPackagingQty(stockForPackaging, packagingCapacity),
@@ -230,6 +230,24 @@ export function validateMpStockForm(form, { t, fmtNumber, index } = {}) {
       title: at
         ? t('rawMaterialStock.messages.mpRequiredAt', at)
         : t('rawMaterialStock.messages.mpRequired'),
+    };
+  }
+
+  const unit = String(form.unit || '').trim().toLowerCase();
+  const needsDensity = unit === 'l' || unit === 'gal';
+  const density = parseLocaleNumber(form.density) || 0;
+  if (needsDensity && !(density > 0)) {
+    return {
+      title: at
+        ? t('rawMaterialStock.messages.densityRequiredAt', at)
+        : t('rawMaterialStock.messages.densityRequired'),
+    };
+  }
+  if (density > 0 && (density < 0.1 || density > 20)) {
+    return {
+      title: at
+        ? t('rawMaterialStock.messages.densityInvalidAt', at)
+        : t('rawMaterialStock.messages.densityInvalid'),
     };
   }
 
