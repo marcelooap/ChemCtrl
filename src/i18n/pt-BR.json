@@ -2198,6 +2198,7 @@
         "checklistPrintError": "Não foi possível gerar o PDF do checklist.",
         "checklistColumn": "Checklist",
         "checklistAwaiting": "Aguardando",
+        "checklistLoading": "Carregando checklist",
         "checklistDownload": "Baixar PDF do checklist",
         "checklistUnify": "Unificar checklists",
         "checklistUnifyHint": "Gera um único PDF com os checklists concluídos desta saída.",

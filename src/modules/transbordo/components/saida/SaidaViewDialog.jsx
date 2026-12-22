@@ -80,12 +80,14 @@ import {
   listSaidaWmsNokOrigins,
 } from "@transbordo/lib/saidaStatusWms";
 import {
+  checklistItemsFromBooking,
   findChecklistItemForSaidaLinha,
   isChecklistItemRealizado,
 } from "@painel/lib/carregamentoChecklistConfig";
 import {
   formatJustificativaAtrasoMotivo,
   formatJustificativaAtrasoResponsavel,
+  getAgendamentoChecklistRespostas,
   getAgendamentoPontualidade,
 } from "@painel/lib/agendamentosCarregamento";
 import SaidaChecklistItemViewDialog from "@painel/components/logistica/SaidaChecklistItemViewDialog";
@@ -390,6 +392,8 @@ export default function SaidaViewDialog({
   const [stocksById, setStocksById] = useState(() => new Map());
   const [devalidarItem, setDevalidarItem] = useState(null);
   const [devalidando, setDevalidando] = useState(false);
+  const [loadedChecklistItems, setLoadedChecklistItems] = useState(null);
+  const [checklistStatusLoading, setChecklistStatusLoading] = useState(false);
 
   useEffect(() => {
     setSelected(new Set());
@@ -401,7 +405,73 @@ export default function SaidaViewDialog({
     setUnifyingChecklists(false);
     setDevalidarItem(null);
     setDevalidando(false);
+    setLoadedChecklistItems(null);
+    setChecklistStatusLoading(false);
   }, [open, saida?.id]);
+
+  // A listagem de agendamentos omite checklist_respostas (JSONB pesado).
+  // Sem hidratar ao abrir, a coluna Checklist fica "Aguardando" mesmo após a conferência.
+  useEffect(() => {
+    if (!open || !showChecklistColumn || !saida?.id) return undefined;
+
+    const passedItems = Array.isArray(checklistItems) ? checklistItems : [];
+    if (passedItems.length > 0) {
+      setLoadedChecklistItems(passedItems);
+      setChecklistStatusLoading(false);
+      return undefined;
+    }
+
+    if (!agendamento?.id) {
+      setLoadedChecklistItems([]);
+      setChecklistStatusLoading(false);
+      return undefined;
+    }
+
+    if (agendamento.checklist_respostas !== undefined) {
+      setLoadedChecklistItems(
+        checklistItemsFromBooking(agendamento, saida.id, { vasilhames })
+      );
+      setChecklistStatusLoading(false);
+      return undefined;
+    }
+
+    let cancelled = false;
+    setChecklistStatusLoading(true);
+    getAgendamentoChecklistRespostas(agendamento.id)
+      .then((checklistRespostas) => {
+        if (cancelled) return;
+        setLoadedChecklistItems(
+          checklistItemsFromBooking(
+            { ...agendamento, checklist_respostas: checklistRespostas },
+            saida.id,
+            { vasilhames }
+          )
+        );
+      })
+      .catch((err) => {
+        console.error(
+          "[SaidaViewDialog] Falha ao carregar checklist da saída:",
+          err
+        );
+        if (!cancelled) setLoadedChecklistItems([]);
+      })
+      .finally(() => {
+        if (!cancelled) setChecklistStatusLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+    // Identidade de agendamento/checklistItems/vasilhames muda a cada render da listagem.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ids + respostas
+  }, [
+    open,
+    showChecklistColumn,
+    saida?.id,
+    agendamento?.id,
+    agendamento?.checklist_respostas,
+    Array.isArray(checklistItems) ? checklistItems.length : 0,
+  ]);
 
   // Persiste volume do tanque nas saídas abertas (ex.: 4.648 → 5.000 L),
   // incluindo containers da Industrialização já carregados no diálogo.
@@ -620,9 +690,15 @@ export default function SaidaViewDialog({
   if (!saida) return null;
 
   const isAgendamento = variant === "agendamento";
-  const hasChecklist = Array.isArray(checklistItems) && checklistItems.length > 0;
+  const resolvedChecklistItems =
+    loadedChecklistItems ?? (Array.isArray(checklistItems) ? checklistItems : []);
+  const hasChecklist = resolvedChecklistItems.length > 0;
   const itens = displayItens;
-  const checklistProntos = checklistItemsProntos(checklistItems, saida, itens);
+  const checklistProntos = checklistItemsProntos(
+    resolvedChecklistItems,
+    saida,
+    itens
+  );
   const itemPertenceAoModulo = (item) =>
     !highlightModule || resolveItemOrigem(item) === highlightModule;
   const selectableIndexes = itens
@@ -1019,7 +1095,12 @@ export default function SaidaViewDialog({
                     resolveItemOrigem(item) !== highlightModule;
                   const checklistItem =
                     !aguardandoInfo && (hasChecklist || showChecklistColumn)
-                      ? findChecklistItemForSaidaLinha(checklistItems, saida, item, i)
+                      ? findChecklistItemForSaidaLinha(
+                          resolvedChecklistItems,
+                          saida,
+                          item,
+                          i
+                        )
                       : null;
                   const checklistPronto = isChecklistItemRealizado(checklistItem);
                   const wmsNokOriginsItem =
@@ -1239,7 +1320,12 @@ export default function SaidaViewDialog({
                     ) : null}
                     {showChecklistColumn ? (
                       <td className="px-3 py-2.5 text-center whitespace-nowrap">
-                        {checklistPronto ? (
+                        {checklistStatusLoading ? (
+                          <Loader2
+                            className="mx-auto w-4 h-4 animate-spin text-muted-foreground"
+                            aria-label={t("painel.logistica.carregamentos.checklistLoading")}
+                          />
+                        ) : checklistPronto ? (
                           <button
                             type="button"
                             className="inline-flex p-1 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-60"

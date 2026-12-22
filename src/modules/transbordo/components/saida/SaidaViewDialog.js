@@ -19,8 +19,8 @@ import { TIPO_EMBALADO, TIPO_CONVENCIONAL, TIPO_IND_VASILHAME, TIPO_IND_RETORNO_
 import { resolveVasilhameDaSaida } from "@transbordo/lib/vasilhameSaidaLink";
 import { containerAsVolumeSource } from "@transbordo/lib/containerVolumeSource";
 import { formatWmsNokAlertMessage, listSaidaItemWmsNokOrigins, listSaidaWmsNokOrigins, } from "@transbordo/lib/saidaStatusWms";
-import { findChecklistItemForSaidaLinha, isChecklistItemRealizado, } from "@painel/lib/carregamentoChecklistConfig";
-import { formatJustificativaAtrasoMotivo, formatJustificativaAtrasoResponsavel, getAgendamentoPontualidade, } from "@painel/lib/agendamentosCarregamento";
+import { checklistItemsFromBooking, findChecklistItemForSaidaLinha, isChecklistItemRealizado, } from "@painel/lib/carregamentoChecklistConfig";
+import { formatJustificativaAtrasoMotivo, formatJustificativaAtrasoResponsavel, getAgendamentoChecklistRespostas, getAgendamentoPontualidade, } from "@painel/lib/agendamentosCarregamento";
 import SaidaChecklistItemViewDialog from "@painel/components/logistica/SaidaChecklistItemViewDialog";
 import PrintContainerLabelDialog from "@industrializacao/components/vasilhames/PrintContainerLabelDialog";
 import { loadIndContainerLabelContext } from "@transbordo/lib/saidaIndEtiqueta";
@@ -222,6 +222,8 @@ canEditCarregamento = false, onEditCarregamento, }) {
     const [stocksById, setStocksById] = useState(() => new Map());
     const [devalidarItem, setDevalidarItem] = useState(null);
     const [devalidando, setDevalidando] = useState(false);
+    const [loadedChecklistItems, setLoadedChecklistItems] = useState(null);
+    const [checklistStatusLoading, setChecklistStatusLoading] = useState(false);
     useEffect(() => {
         setSelected(new Set());
         setMarkedLocal(new Set());
@@ -232,7 +234,60 @@ canEditCarregamento = false, onEditCarregamento, }) {
         setUnifyingChecklists(false);
         setDevalidarItem(null);
         setDevalidando(false);
+        setLoadedChecklistItems(null);
+        setChecklistStatusLoading(false);
     }, [open, saida?.id]);
+    // A listagem de agendamentos omite checklist_respostas (JSONB pesado).
+    // Sem hidratar ao abrir, a coluna Checklist fica "Aguardando" mesmo após a conferência.
+    useEffect(() => {
+        if (!open || !showChecklistColumn || !saida?.id)
+            return undefined;
+        const passedItems = Array.isArray(checklistItems) ? checklistItems : [];
+        if (passedItems.length > 0) {
+            setLoadedChecklistItems(passedItems);
+            setChecklistStatusLoading(false);
+            return undefined;
+        }
+        if (!agendamento?.id) {
+            setLoadedChecklistItems([]);
+            setChecklistStatusLoading(false);
+            return undefined;
+        }
+        if (agendamento.checklist_respostas !== undefined) {
+            setLoadedChecklistItems(checklistItemsFromBooking(agendamento, saida.id, { vasilhames }));
+            setChecklistStatusLoading(false);
+            return undefined;
+        }
+        let cancelled = false;
+        setChecklistStatusLoading(true);
+        getAgendamentoChecklistRespostas(agendamento.id)
+            .then((checklistRespostas) => {
+            if (cancelled)
+                return;
+            setLoadedChecklistItems(checklistItemsFromBooking({ ...agendamento, checklist_respostas: checklistRespostas }, saida.id, { vasilhames }));
+        })
+            .catch((err) => {
+            console.error("[SaidaViewDialog] Falha ao carregar checklist da saída:", err);
+            if (!cancelled)
+                setLoadedChecklistItems([]);
+        })
+            .finally(() => {
+            if (!cancelled)
+                setChecklistStatusLoading(false);
+        });
+        return () => {
+            cancelled = true;
+        };
+        // Identidade de agendamento/checklistItems/vasilhames muda a cada render da listagem.
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- ids + respostas
+    }, [
+        open,
+        showChecklistColumn,
+        saida?.id,
+        agendamento?.id,
+        agendamento?.checklist_respostas,
+        Array.isArray(checklistItems) ? checklistItems.length : 0,
+    ]);
     // Persiste volume do tanque nas saídas abertas (ex.: 4.648 → 5.000 L),
     // incluindo containers da Industrialização já carregados no diálogo.
     useEffect(() => {
@@ -411,9 +466,10 @@ canEditCarregamento = false, onEditCarregamento, }) {
     if (!saida)
         return null;
     const isAgendamento = variant === "agendamento";
-    const hasChecklist = Array.isArray(checklistItems) && checklistItems.length > 0;
+    const resolvedChecklistItems = loadedChecklistItems ?? (Array.isArray(checklistItems) ? checklistItems : []);
+    const hasChecklist = resolvedChecklistItems.length > 0;
     const itens = displayItens;
-    const checklistProntos = checklistItemsProntos(checklistItems, saida, itens);
+    const checklistProntos = checklistItemsProntos(resolvedChecklistItems, saida, itens);
     const itemPertenceAoModulo = (item) => !highlightModule || resolveItemOrigem(item) === highlightModule;
     const selectableIndexes = itens
         .map((item, index) => itemPertenceAoModulo(item) && !isItemSaidaVazio(item) ? index : -1)
@@ -675,7 +731,7 @@ canEditCarregamento = false, onEditCarregamento, }) {
                                                 Boolean(highlightModule) &&
                                                 resolveItemOrigem(item) !== highlightModule;
                                             const checklistItem = !aguardandoInfo && (hasChecklist || showChecklistColumn)
-                                                ? findChecklistItemForSaidaLinha(checklistItems, saida, item, i)
+                                                ? findChecklistItemForSaidaLinha(resolvedChecklistItems, saida, item, i)
                                                 : null;
                                             const checklistPronto = isChecklistItemRealizado(checklistItem);
                                             const wmsNokOriginsItem = !isAgendamento && !aguardandoInfo
@@ -720,7 +776,7 @@ canEditCarregamento = false, onEditCarregamento, }) {
                                                                         ? "bg-green-50 text-green-700 border-green-300"
                                                                         : "bg-amber-50 text-amber-700 border-amber-300"}`, children: itemStatusAtual(item) })) }), _jsx("td", { className: "px-2 py-2.5 text-center whitespace-nowrap", children: !isForeignModule && itemPodeDesvalidar(item) ? (_jsxs("button", { type: "button", className: "inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-xs font-medium text-amber-800 hover:bg-amber-50 disabled:opacity-60", title: "Remover valida\u00E7\u00E3o deste item", "aria-label": `Desvalidar ${item.produto_nome || "item"}`, disabled: devalidando, onClick: () => setDevalidarItem(item), children: [_jsx(Undo2, { className: "w-3.5 h-3.5 shrink-0" }), "Desvalidar"] })) : (_jsx("span", { className: "text-muted-foreground", children: "\u2014" })) })] })) : null, isAgendamento ? (_jsx("td", { className: "px-2 py-2.5 text-right", children: _jsxs("div", { className: "inline-flex items-center justify-end gap-0.5", children: [checklistItem ? (_jsx("button", { type: "button", className: "p-1 rounded hover:bg-muted", title: t("painel.logistica.carregamentos.viewChecklist"), "aria-label": t("painel.logistica.carregamentos.viewChecklist"), onClick: () => setChecklistItemView(checklistItem), children: _jsx(ClipboardList, { className: "w-3.5 h-3.5 text-muted-foreground" }) })) : null, showPrintEtiqueta &&
                                                                     (item.tipo === TIPO_CONVENCIONAL ||
-                                                                        (item.tipo === TIPO_IND_VASILHAME && item.container_id)) ? (_jsx("button", { type: "button", className: "p-1 rounded hover:bg-muted disabled:opacity-60", title: t("painel.comercial.agendamentos.printLabel"), "aria-label": t("painel.comercial.agendamentos.printLabel"), disabled: labelLoadingIndex === i, onClick: () => handlePrintEtiqueta(item, i), children: labelLoadingIndex === i ? (_jsx(Loader2, { className: "w-3.5 h-3.5 text-muted-foreground animate-spin" })) : (_jsx(Printer, { className: "w-3.5 h-3.5 text-muted-foreground" })) })) : null] }) })) : null, showChecklistColumn ? (_jsx("td", { className: "px-3 py-2.5 text-center whitespace-nowrap", children: checklistPronto ? (_jsx("button", { type: "button", className: "inline-flex p-1 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-60", title: t("painel.logistica.carregamentos.checklistDownload"), "aria-label": t("painel.logistica.carregamentos.checklistDownload"), disabled: checklistDownloadingIndex != null || unifyingChecklists, onClick: () => handleDownloadChecklist(checklistItem, i), children: checklistDownloadingIndex === i ? (_jsx(Loader2, { className: "w-4 h-4 animate-spin" })) : (_jsx(Download, { className: "w-4 h-4" })) })) : (_jsx("span", { className: "inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border bg-amber-50 text-amber-700 border-amber-300", children: t("painel.logistica.carregamentos.checklistAwaiting") })) })) : null] }, i));
+                                                                        (item.tipo === TIPO_IND_VASILHAME && item.container_id)) ? (_jsx("button", { type: "button", className: "p-1 rounded hover:bg-muted disabled:opacity-60", title: t("painel.comercial.agendamentos.printLabel"), "aria-label": t("painel.comercial.agendamentos.printLabel"), disabled: labelLoadingIndex === i, onClick: () => handlePrintEtiqueta(item, i), children: labelLoadingIndex === i ? (_jsx(Loader2, { className: "w-3.5 h-3.5 text-muted-foreground animate-spin" })) : (_jsx(Printer, { className: "w-3.5 h-3.5 text-muted-foreground" })) })) : null] }) })) : null, showChecklistColumn ? (_jsx("td", { className: "px-3 py-2.5 text-center whitespace-nowrap", children: checklistStatusLoading ? (_jsx(Loader2, { className: "mx-auto w-4 h-4 animate-spin text-muted-foreground", "aria-label": t("painel.logistica.carregamentos.checklistLoading") })) : checklistPronto ? (_jsx("button", { type: "button", className: "inline-flex p-1 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-60", title: t("painel.logistica.carregamentos.checklistDownload"), "aria-label": t("painel.logistica.carregamentos.checklistDownload"), disabled: checklistDownloadingIndex != null || unifyingChecklists, onClick: () => handleDownloadChecklist(checklistItem, i), children: checklistDownloadingIndex === i ? (_jsx(Loader2, { className: "w-4 h-4 animate-spin" })) : (_jsx(Download, { className: "w-4 h-4" })) })) : (_jsx("span", { className: "inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border bg-amber-50 text-amber-700 border-amber-300", children: t("painel.logistica.carregamentos.checklistAwaiting") })) })) : null] }, i));
                                         })) })] }) }), _jsxs("div", { className: "flex items-center justify-between text-sm text-muted-foreground", children: [_jsxs("span", { children: [String(itens.length).padStart(2, "0"), " ", itens.length === 1 ? "produto" : "produtos"] }), _jsxs("span", { children: ["Qtd. total:", " ", _jsxs("span", { className: "font-medium text-foreground", children: [formatMass(displayQuantidadeTotal || saida.quantidade_total), " kg"] })] })] }), _jsx(SaidaAgendamentoResumo, { agendamento: agendamento, t: t }), cancelada ? (_jsxs("div", { className: "rounded-lg border border-slate-200 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-950/40 px-3 py-3 space-y-3", children: [_jsx("p", { className: "text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300", children: "Cancelamento do carregamento" }), _jsxs("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-3", children: [_jsx(InfoItem, { label: "Cancelado por", value: saida.cancelamento_usuario || "—" }), _jsx(InfoItem, { label: "Data e hor\u00E1rio", value: formatDateTime(saida.cancelamento_data) })] }), _jsxs("div", { className: "space-y-0.5", children: [_jsx("p", { className: "text-xs text-muted-foreground", children: "Justificativa" }), _jsx("p", { className: "text-sm font-medium text-foreground whitespace-pre-wrap", children: saida.cancelamento_justificativa || "—" })] })] })) : null, canSelectFiscal ? (_jsx("p", { className: "text-xs text-muted-foreground -mt-1", children: selected.size > 0
                                 ? `${selected.size} ${selected.size === 1 ? "item selecionado" : "itens selecionados"}. O relatório sai só com eles.`
                                 : highlightModule

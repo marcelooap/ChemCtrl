@@ -2193,6 +2193,7 @@
         "checklistPrintError": "Could not generate the checklist PDF.",
         "checklistColumn": "Checklist",
         "checklistAwaiting": "Waiting",
+        "checklistLoading": "Loading checklist",
         "checklistDownload": "Download checklist PDF",
         "checklistUnify": "Combine checklists",
         "checklistUnifyHint": "Creates one PDF with the completed checklists for this outbound.",
