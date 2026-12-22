@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
-import { Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock, Eye, Truck, UtensilsCrossed } from 'lucide-react';
+import { Check, CheckCircle2, ChevronLeft, ChevronRight, ClipboardList, Clock, Eye, Search, Truck, UtensilsCrossed, X } from 'lucide-react';
 import { Button } from '@shared/components/ui/button';
+import { Input } from '@shared/components/ui/input';
 import { useToast } from '@shared/components/ui/use-toast';
+import SearchableSelect from '@transbordo/components/cadastro/SearchableSelect';
+import { uniqueClientesByNome } from '@painel/lib/recebimentoCatalog';
+import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
+import { bookingMatchesGradeFilter } from '@painel/lib/agendamentosGradeFilter';
 import { entities } from '@transbordo/services/entities';
 import {
   isSaidaAgendamentoPendente,
@@ -153,7 +158,12 @@ export default function AgendamentosGrade({
   const canTransporte = showTransporte && !lockedSaida;
   const canConcluir = showConcluirCarregamento && !lockedSaida;
   const canChecklist = canConcluir;
-  const needVasilhames = canViewSaida || canChecklist;
+  const showGradeFilters = !compact && !hideHeader && !lockedSaida;
+  const needVasilhames = canViewSaida || canChecklist || showGradeFilters;
+  const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 200);
+  const [clienteFilterId, setClienteFilterId] = useState('all');
+  const [clientes, setClientes] = useState([]);
 
   const weekDays = useMemo(() => getWeekDays(weekStart), [weekStart]);
   const today = todayISO();
@@ -174,6 +184,54 @@ export default function AgendamentosGrade({
     }
     return map;
   }, [saidas]);
+
+  const allClientsLabel = t('painel.comercial.agendamentos.allClients');
+  const clienteOptions = useMemo(() => {
+    const registered = uniqueClientesByNome(clientes);
+    const fallback =
+      registered.length > 0
+        ? registered
+        : uniqueClientesByNome(
+            (saidas || []).map((saida) => ({
+              id: saida?.cliente_id || saida?.cliente_nome,
+              nome: saida?.cliente_nome,
+            }))
+          );
+    return [{ id: 'all', nome: allClientsLabel }, ...fallback];
+  }, [clientes, saidas, allClientsLabel]);
+  const selectedCliente = useMemo(
+    () =>
+      clienteOptions.find((cliente) => String(cliente.id) === String(clienteFilterId)) ||
+      clienteOptions[0],
+    [clienteOptions, clienteFilterId]
+  );
+  const filtersActive =
+    showGradeFilters &&
+    (Boolean(debouncedSearch.trim()) || String(clienteFilterId) !== 'all');
+
+  const displayBookingMap = useMemo(() => {
+    if (!filtersActive) return bookingMap;
+    const map = new Map();
+    for (const [key, bookings] of bookingMap.entries()) {
+      const matched = normalizeBookings(bookings).filter((booking) =>
+        bookingMatchesGradeFilter(booking, {
+          query: debouncedSearch,
+          cliente: selectedCliente,
+          saidasById,
+          vasilhames,
+        })
+      );
+      if (matched.length > 0) map.set(key, matched);
+    }
+    return map;
+  }, [
+    filtersActive,
+    bookingMap,
+    debouncedSearch,
+    selectedCliente,
+    saidasById,
+    vasilhames,
+  ]);
 
   /**
    * Saídas elegíveis no modal de horário livre:
@@ -247,10 +305,13 @@ export default function AgendamentosGrade({
         // Apenas dados essenciais para renderizar a grade imediatamente.
         // Vasilhames e estoque (usados só nos modais de visualização/checklist)
         // são carregados em background via cache compartilhado do workspace.
-        const [bookings, saidasList, statusAgendamento] = await Promise.all([
+        const [bookings, saidasList, statusAgendamento, clientesList] = await Promise.all([
           listAgendamentosByRange(fromIso, toIso),
           entities.saidas.list('-created_date'),
           listSaidaStatusAgendamento(),
+          showGradeFilters
+            ? entities.clientes.list('nome', { select: 'id,nome' }).catch(() => [])
+            : Promise.resolve([]),
         ]);
         if (seq !== loadSeqRef.current) return;
         const recentPatches = getRecentSaidaPatches();
@@ -268,6 +329,7 @@ export default function AgendamentosGrade({
         });
         setAgendamentos(bookings || []);
         setSaidas(mergedSaidas);
+        if (showGradeFilters) setClientes(clientesList || []);
         setExpedidasIds(
           statusAgendamento?.expedidasIds instanceof Set
             ? statusAgendamento.expedidasIds
@@ -316,13 +378,14 @@ export default function AgendamentosGrade({
         });
         setAgendamentos([]);
         setSaidas([]);
+        setClientes([]);
         setExpedidasIds(new Set());
         setAgendadasIds(new Set());
       } finally {
         if (seq === loadSeqRef.current && !isSilent) setLoading(false);
       }
     },
-    [weekStart, t, toast, needVasilhames]
+    [weekStart, t, toast, needVasilhames, showGradeFilters]
   );
 
   useEffect(() => {
@@ -396,6 +459,22 @@ export default function AgendamentosGrade({
   };
 
   const weekKey = toISODate(weekStart);
+
+  useEffect(() => {
+    if (!filtersActive) return;
+    const dayHasVisibleBookings = (iso) => {
+      for (const key of displayBookingMap.keys()) {
+        if (key.startsWith(`${iso}|`)) return true;
+      }
+      return false;
+    };
+    if (dayHasVisibleBookings(selectedIso)) return;
+    const matchDay = weekDays.find((day) => dayHasVisibleBookings(day.iso));
+    if (matchDay) setSelectedIso(matchDay.iso);
+    // Reposiciona o dia só quando o filtro, a semana ou os dados visíveis mudam.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtersActive, debouncedSearch, clienteFilterId, weekKey, displayBookingMap]);
+
   const weekMotion = {
     initial: reduceMotion || weekDir === 0 ? false : { opacity: 0.4, x: weekDir * 56 },
     animate: { opacity: 1, x: 0 },
@@ -407,30 +486,46 @@ export default function AgendamentosGrade({
 
   const occupiedSlotCountByDay = useMemo(() => {
     const map = new Map();
-    for (const [key, bookings] of bookingMap.entries()) {
+    for (const [key, bookings] of displayBookingMap.entries()) {
       const [day, horario] = key.split('|');
       // Encaixe: cada saída é um carregamento independente (como na grade).
       if (horario === ENCAIXE_HORARIO) {
         const groups = groupSlotCarregamentos(bookings, { splitBySaida: true });
-        const pending = groups.filter((g) => !isCarregado(g.bookings)).length;
-        if (pending > 0) map.set(day, (map.get(day) || 0) + pending);
+        const count = filtersActive
+          ? groups.length
+          : groups.filter((g) => !isCarregado(g.bookings)).length;
+        if (count > 0) map.set(day, (map.get(day) || 0) + count);
         continue;
       }
-      if (isCarregado(bookings)) continue;
+      if (!filtersActive && isCarregado(bookings)) continue;
       map.set(day, (map.get(day) || 0) + 1);
     }
     return map;
-  }, [bookingMap]);
+  }, [displayBookingMap, filtersActive]);
 
   const stats = useMemo(() => {
     const allHorarios = [...slots.morning, ...slots.afternoon, ENCAIXE_HORARIO];
     let occupied = 0;
     for (const hora of allHorarios) {
-      const list = bookingMap.get(`${selectedIso}|${hora}`);
+      const list = displayBookingMap.get(`${selectedIso}|${hora}`);
       if (list?.length) occupied += 1;
     }
+    if (filtersActive) {
+      const encaixeMatched = groupSlotCarregamentos(
+        displayBookingMap.get(`${selectedIso}|${ENCAIXE_HORARIO}`),
+        { splitBySaida: true }
+      ).length;
+      const regularOccupied = [...slots.morning, ...slots.afternoon].filter(
+        (hora) => displayBookingMap.get(`${selectedIso}|${hora}`)?.length
+      ).length;
+      return {
+        total: regularOccupied + encaixeMatched,
+        occupied: regularOccupied + encaixeMatched,
+        free: 0,
+      };
+    }
     return { total: allHorarios.length, occupied, free: allHorarios.length - occupied };
-  }, [slots, bookingMap, selectedIso]);
+  }, [slots, displayBookingMap, selectedIso, filtersActive]);
 
   // Pontualidade dos carregamentos concluídos do dia selecionado na grade.
   const showPontualidade = canConcluir && !compact && !hideHeader;
@@ -498,10 +593,10 @@ export default function AgendamentosGrade({
 
   const encaixeGroups = useMemo(
     () =>
-      groupSlotCarregamentos(bookingMap.get(`${selectedIso}|${ENCAIXE_HORARIO}`), {
+      groupSlotCarregamentos(displayBookingMap.get(`${selectedIso}|${ENCAIXE_HORARIO}`), {
         splitBySaida: true,
       }),
-    [bookingMap, selectedIso]
+    [displayBookingMap, selectedIso]
   );
 
   const openSlot = (horario, tipo = 'regular', groupBookings = null) => {
@@ -773,15 +868,57 @@ export default function AgendamentosGrade({
         >
           <ChevronLeft className="w-4 h-4" />
         </Button>
-        <div className="flex-1 overflow-hidden">
-          <motion.p
-            key={weekKey}
-            {...weekMotion}
-            className="text-center text-sm font-medium text-foreground capitalize"
-          >
-            {weekLabel}
-          </motion.p>
-        </div>
+        {showGradeFilters ? (
+          <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
+            <span className="sr-only">{weekLabel}</span>
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t('painel.comercial.agendamentos.searchPlaceholder')}
+                aria-label={t('painel.comercial.agendamentos.searchAria')}
+                className="h-9 bg-card pl-10 pr-9"
+              />
+              {search ? (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  className="absolute right-2 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label={t('painel.comercial.agendamentos.clearSearch')}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : null}
+            </div>
+            <div className="w-full shrink-0 sm:w-56">
+              <SearchableSelect
+                value={selectedCliente?.nome || allClientsLabel}
+                onChange={(_label, option) => {
+                  if (!option?.id) return;
+                  setClienteFilterId(String(option.id));
+                }}
+                options={clienteOptions}
+                getOptionLabel={(cliente) => cliente.nome}
+                getOptionValue={(cliente) => cliente.id}
+                placeholder={t('painel.comercial.agendamentos.clientPlaceholder')}
+                ariaLabel={t('painel.comercial.agendamentos.clientPlaceholder')}
+                selectOnly
+                inputClassName="h-9"
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="flex-1 overflow-hidden">
+            <motion.p
+              key={weekKey}
+              {...weekMotion}
+              className="text-center text-sm font-medium text-foreground capitalize"
+            >
+              {weekLabel}
+            </motion.p>
+          </div>
+        )}
         <Button
           type="button"
           variant="outline"
@@ -808,7 +945,12 @@ export default function AgendamentosGrade({
               aria-pressed={selected}
               aria-label={`${t(`painel.comercial.agendamentos.weekdays.${WEEKDAY_KEYS[index]}`)} ${day.date.getDate()}, ${
                 dayBookings > 0
-                  ? t('painel.comercial.agendamentos.dayBooked', { count: dayBookings })
+                  ? t(
+                      filtersActive
+                        ? 'painel.comercial.agendamentos.dayMatches'
+                        : 'painel.comercial.agendamentos.dayBooked',
+                      { count: dayBookings }
+                    )
                   : t('painel.comercial.agendamentos.dayFree')
               }`}
               onClick={() => setSelectedIso(day.iso)}
@@ -853,11 +995,15 @@ export default function AgendamentosGrade({
           <div>
             <h2 className="text-sm font-semibold text-foreground capitalize">{selectedDateLabel}</h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {t('painel.comercial.agendamentos.slotSummary', {
-                free: stats.free,
-                occupied: stats.occupied,
-                total: stats.total,
-              })}
+              {filtersActive
+                ? t('painel.comercial.agendamentos.filterSummary', {
+                    count: stats.occupied,
+                  })
+                : t('painel.comercial.agendamentos.slotSummary', {
+                    free: stats.free,
+                    occupied: stats.occupied,
+                    total: stats.total,
+                  })}
             </p>
           </div>
           <div className="flex items-center gap-3 text-xs">
@@ -869,12 +1015,24 @@ export default function AgendamentosGrade({
         </div>
 
         <div className={`${compact ? 'p-3 space-y-3' : 'p-5 space-y-5'}`}>
+          {filtersActive && stats.occupied === 0 ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              {t('painel.comercial.agendamentos.filterEmpty')}
+            </p>
+          ) : null}
+          {(!filtersActive ||
+            slots.morning.some(
+              (hora) => displayBookingMap.get(`${selectedIso}|${hora}`)?.length
+            )) ? (
           <SlotSection compact={compact} title={t('painel.comercial.agendamentos.morning')}>
-            {slots.morning.map((hora) => (
+            {slots.morning.map((hora) => {
+              const bookings = displayBookingMap.get(`${selectedIso}|${hora}`);
+              if (filtersActive && !bookings?.length) return null;
+              return (
               <TimeSlotButton
                 key={hora}
                 hora={hora}
-                bookings={bookingMap.get(`${selectedIso}|${hora}`)}
+                bookings={bookings}
                 onClick={canBook ? () => openSlot(hora, 'regular') : undefined}
                 availableLabel={t('painel.comercial.agendamentos.available')}
                 carregadoLabel={t('painel.comercial.agendamentos.carregado')}
@@ -895,9 +1053,12 @@ export default function AgendamentosGrade({
                 partialInfoLabel={t('painel.comercial.agendamentos.partialInfo')}
                 compact={compact}
               />
-            ))}
+              );
+            })}
           </SlotSection>
+          ) : null}
 
+          {filtersActive && stats.occupied === 0 ? null : (
           <div className="flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-amber-800">
             <UtensilsCrossed className="w-4 h-4 shrink-0" />
             <div className="min-w-0">
@@ -909,13 +1070,21 @@ export default function AgendamentosGrade({
               </p>
             </div>
           </div>
+          )}
 
+          {(!filtersActive ||
+            slots.afternoon.some(
+              (hora) => displayBookingMap.get(`${selectedIso}|${hora}`)?.length
+            )) ? (
           <SlotSection compact={compact} title={t('painel.comercial.agendamentos.afternoon')}>
-            {slots.afternoon.map((hora) => (
+            {slots.afternoon.map((hora) => {
+              const bookings = displayBookingMap.get(`${selectedIso}|${hora}`);
+              if (filtersActive && !bookings?.length) return null;
+              return (
               <TimeSlotButton
                 key={hora}
                 hora={hora}
-                bookings={bookingMap.get(`${selectedIso}|${hora}`)}
+                bookings={bookings}
                 onClick={canBook ? () => openSlot(hora, 'regular') : undefined}
                 availableLabel={t('painel.comercial.agendamentos.available')}
                 carregadoLabel={t('painel.comercial.agendamentos.carregado')}
@@ -936,9 +1105,12 @@ export default function AgendamentosGrade({
                 partialInfoLabel={t('painel.comercial.agendamentos.partialInfo')}
                 compact={compact}
               />
-            ))}
+              );
+            })}
           </SlotSection>
+          ) : null}
 
+          {(!filtersActive || encaixeGroups.length > 0) ? (
           <div className="pt-1">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-2">
               {t('painel.comercial.agendamentos.encaixe')}
@@ -979,7 +1151,7 @@ export default function AgendamentosGrade({
                   encaixe
                 />
               ))}
-              {canBook ? (
+              {canBook && !filtersActive ? (
                 <TimeSlotButton
                   hora={t('painel.comercial.agendamentos.encaixe')}
                   bookings={[]}
@@ -992,6 +1164,7 @@ export default function AgendamentosGrade({
               ) : null}
             </div>
           </div>
+          ) : null}
         </div>
       </div>
         </motion.div>
