@@ -7,6 +7,7 @@ import {
   calcSaidaQuantidadeTotal,
   TIPO_IND_VASILHAME,
 } from "@transbordo/lib/saidaOrigem";
+import { replacePlacaQuantidade } from "@transbordo/lib/tiposEmbalagem";
 import {
   alignSaidaItemVolumeToVasilhame,
   refreshSaidaItemMassaFromVasilhame,
@@ -14,8 +15,11 @@ import {
 import { containerAsVolumeSource } from "@transbordo/lib/containerVolumeSource";
 import { entities } from "@transbordo/services/entities";
 import {
+  checklistItemContainerId,
   parseStoredChecklist,
   patchChecklistItemFromSaidaLinha,
+  resolveChecklistPlacaBarril,
+  withChecklistTanqueIdentificacao,
 } from "@painel/lib/carregamentoChecklistConfig";
 import { invalidateChemflowSaidasCache } from "@industrializacao/lib/chemflowSaidasCache";
 
@@ -78,7 +82,10 @@ export function collectIndVasilhameItemsForContainer(saidas = [], containerId) {
   const items = [];
   for (const saida of saidas || []) {
     for (const item of saida.itens || []) {
-      if (item?.tipo === TIPO_IND_VASILHAME && item.container_id === containerId) {
+      if (
+        item?.tipo === TIPO_IND_VASILHAME &&
+        String(item.container_id || "") === String(containerId)
+      ) {
         items.push({ saida, item });
       }
     }
@@ -90,9 +97,12 @@ async function syncChecklistMetricsForContainerSaidaUpdates(
   saidaUpdates,
   containerSource
 ) {
-  if (!saidaUpdates?.length) return;
+  const sourceContainerId = String(containerSource?.id || "");
+  if (!saidaUpdates?.length && !sourceContainerId) return;
   const bySaidaId = new Map(
-    saidaUpdates.map((u) => [String(u.id), u])
+    (saidaUpdates || [])
+      .filter((u) => u?.id)
+      .map((u) => [String(u.id), u])
   );
   let bookings = [];
   try {
@@ -111,12 +121,11 @@ async function syncChecklistMetricsForContainerSaidaUpdates(
   const bookingUpdates = [];
   for (const booking of bookings) {
     const update = bySaidaId.get(String(booking?.saida_id || ""));
-    if (!update) continue;
     const parsed = parseStoredChecklist(booking.checklist_respostas);
     if (!parsed.items?.length) continue;
 
     const linhaByContainer = new Map();
-    for (const linha of update.itens || []) {
+    for (const linha of update?.itens || []) {
       if (linha?.container_id) {
         linhaByContainer.set(String(linha.container_id), linha);
       }
@@ -124,15 +133,21 @@ async function syncChecklistMetricsForContainerSaidaUpdates(
 
     let changed = false;
     const items = parsed.items.map((it) => {
-      const linha = it?.container_id
-        ? linhaByContainer.get(String(it.container_id))
+      const itemContainerId = checklistItemContainerId(it);
+      const linha = itemContainerId
+        ? linhaByContainer.get(itemContainerId)
         : null;
-      if (!linha) return it;
-      const next = patchChecklistItemFromSaidaLinha(
-        it,
-        linha,
-        containerSource
-      );
+      const matchesSource =
+        Boolean(sourceContainerId) && itemContainerId === sourceContainerId;
+      if (!linha && !matchesSource) return it;
+
+      let next;
+      if (linha) {
+        next = patchChecklistItemFromSaidaLinha(it, linha, containerSource);
+      } else {
+        const { placa, barril } = resolveChecklistPlacaBarril(it, containerSource);
+        next = withChecklistTanqueIdentificacao(it, placa, barril);
+      }
       if (
         next.quantidade !== it.quantidade ||
         Number(next.peso_liquido) !== Number(it.peso_liquido) ||
@@ -163,6 +178,84 @@ async function syncChecklistMetricsForContainerSaidaUpdates(
   if (bookingUpdates.length > 0) {
     await entities.agendamentosCarregamento.bulkUpdate(bookingUpdates);
   }
+}
+
+function placaSaidaDoContainer(item, placa) {
+  const live = String(placa || "").trim();
+  const qtd = Number(item?.quantidade_embalagens) || 0;
+  const tipo = item?.container_type || item?.tipo_embalagem || "";
+  if (qtd > 0 && isUnitPackagingType(tipo)) {
+    return replacePlacaQuantidade(live, qtd, tipo);
+  }
+  return live;
+}
+
+/**
+ * Propaga placa/barril editados no container da Industrialização para saídas
+ * abertas e para o checklist de carregamento. Não altera saídas já enviadas
+ * ao fiscal.
+ */
+export async function syncSaidaPlacaDoContainer(containerId, container) {
+  if (!containerId || !container) return [];
+  const source = containerAsVolumeSource(container);
+  if (!source) return [];
+  const nextPlaca = String(source.placa || "").trim();
+  const nextBarril = String(source.barril || "").trim();
+
+  const saidas = await entities.saidas.list();
+  const updates = [];
+  for (const saida of saidas || []) {
+    if (saida?.enviado_ao_fiscal || saida?.status === "enviado_fiscal") {
+      continue;
+    }
+    let changed = false;
+    const itens = (saida.itens || []).map((item) => {
+      if (item?.tipo !== TIPO_IND_VASILHAME) return item;
+      if (String(item?.container_id || "") !== String(containerId)) {
+        return item;
+      }
+      const placa = placaSaidaDoContainer(item, nextPlaca);
+      if (
+        sameText(item.vasilhame_placa, placa) &&
+        sameText(item.vasilhame_barril, nextBarril)
+      ) {
+        return item;
+      }
+      changed = true;
+      return {
+        ...item,
+        vasilhame_placa: placa,
+        vasilhame_barril: nextBarril,
+      };
+    });
+    if (changed) updates.push({ id: saida.id, itens });
+  }
+
+  if (updates.length === 0) {
+    // A saída pode já estar alinhada, mas o snapshot do checklist ainda
+    // guarda o barril antigo — reconcilia mesmo sem alteração de itens.
+    try {
+      await syncChecklistMetricsForContainerSaidaUpdates([], source);
+    } catch (err) {
+      console.error(
+        "[Ind] Falha ao sincronizar checklist após ajuste de placa/barril:",
+        err
+      );
+    }
+    return [];
+  }
+
+  await entities.saidas.bulkUpdate(updates);
+  invalidateChemflowSaidasCache();
+  try {
+    await syncChecklistMetricsForContainerSaidaUpdates(updates, source);
+  } catch (err) {
+    console.error(
+      "[Ind] Falha ao sincronizar checklist após ajuste de placa/barril:",
+      err
+    );
+  }
+  return updates;
 }
 
 /**

@@ -19,7 +19,7 @@ import { loadChecklistExpedicaoOperacional } from '@painel/lib/checklistExpedica
 import { formatDataLimiteTestes } from '@painel/lib/validadeTestesTanque';
 import { entities } from '@transbordo/services/entities';
 import { TIPO_IND_VASILHAME } from '@transbordo/lib/saidaOrigem';
-import { loadContainerLoteDatasMap } from '@industrializacao/lib/containerLoteDatas';
+import { loadContainerIdentityMap, loadContainerLoteDatasMap } from '@industrializacao/lib/containerLoteDatas';
 const STATUS_STYLE = {
     [CHECKLIST_STATUS.PENDENTE]: 'bg-muted text-muted-foreground',
     [CHECKLIST_STATUS.EM_CONFERENCIA]: 'bg-amber-100 text-amber-800',
@@ -240,9 +240,16 @@ export default function AgendamentoCarregamentoChecklistModal({ open, onClose, b
     }, [saidas]);
     const [transbordos, setTransbordos] = useState([]);
     const [containerDatasById, setContainerDatasById] = useState(null);
+    const [containerDatasLoading, setContainerDatasLoading] = useState(false);
+    const awaitingContainers = Boolean(origemNeeds.containerKey) &&
+        (containerDatasLoading || containerDatasById == null);
     useEffect(() => {
-        if (!open)
+        if (!open) {
+            setTransbordos([]);
+            setContainerDatasById(null);
+            setContainerDatasLoading(false);
             return undefined;
+        }
         let cancelled = false;
         if (origemNeeds.precisaTransbordos) {
             entities.transbordos
@@ -250,17 +257,43 @@ export default function AgendamentoCarregamentoChecklistModal({ open, onClose, b
                 .then((rows) => !cancelled && setTransbordos(rows || []))
                 .catch(() => { });
         }
-        if (origemNeeds.containerKey) {
-            loadContainerLoteDatasMap(origemNeeds.containerKey.split(','))
-                .then((map) => !cancelled && setContainerDatasById(map))
-                .catch(() => { });
+        if (!origemNeeds.containerKey) {
+            setContainerDatasById(null);
+            setContainerDatasLoading(false);
+            return () => {
+                cancelled = true;
+            };
         }
+        const ids = origemNeeds.containerKey.split(',');
+        setContainerDatasLoading(true);
+        loadContainerIdentityMap(ids)
+            .then(async (identityMap) => {
+            if (cancelled)
+                return;
+            setContainerDatasById(identityMap);
+            setContainerDatasLoading(false);
+            try {
+                const fullMap = await loadContainerLoteDatasMap(ids);
+                if (!cancelled)
+                    setContainerDatasById(fullMap);
+            }
+            catch {
+                /* identidade já aplicada — datas/lote seguem o snapshot */
+            }
+        })
+            .catch(() => {
+            if (cancelled)
+                return;
+            setContainerDatasById(new Map());
+            setContainerDatasLoading(false);
+        });
         return () => {
             cancelled = true;
         };
     }, [open, origemNeeds.precisaTransbordos, origemNeeds.containerKey]);
     const builtItems = useMemo(() => {
         if (defsLoading ||
+            awaitingContainers ||
             checkDefsByCliente == null ||
             checkDefsTanqueVazioByCliente == null) {
             return [];
@@ -287,6 +320,7 @@ export default function AgendamentoCarregamentoChecklistModal({ open, onClose, b
         checkDefsTanqueVazioByCliente,
         validadeTestesByCliente,
         defsLoading,
+        awaitingContainers,
     ]);
     const [items, setItems] = useState([]);
     const [activeKey, setActiveKey] = useState(null);
@@ -304,6 +338,7 @@ export default function AgendamentoCarregamentoChecklistModal({ open, onClose, b
         }
         if (!booking ||
             defsLoading ||
+            awaitingContainers ||
             checkDefsByCliente == null ||
             checkDefsTanqueVazioByCliente == null) {
             return;
@@ -324,6 +359,7 @@ export default function AgendamentoCarregamentoChecklistModal({ open, onClose, b
         booking,
         builtItems,
         defsLoading,
+        awaitingContainers,
         checkDefsByCliente,
         checkDefsTanqueVazioByCliente,
     ]);
@@ -549,7 +585,7 @@ export default function AgendamentoCarregamentoChecklistModal({ open, onClose, b
                                 }), summary.codesLabel && summary.codesLabel !== '—' ? ` · ${summary.codesLabel}` : ''] }), items.length > 0 ? (_jsxs("div", { className: "space-y-1.5", children: [_jsxs("div", { className: "flex items-center justify-between text-xs", children: [_jsx("span", { className: "font-medium text-muted-foreground", children: t('painel.comercial.agendamentos.checklist.progress', {
                                                 done: doneCount,
                                                 total: items.length,
-                                            }) }), allApproved && hasInspectedApproval ? (_jsxs("span", { className: "inline-flex items-center gap-1 font-semibold text-emerald-700", children: [_jsx(CheckCircle2, { className: "h-3.5 w-3.5" }), t('painel.comercial.agendamentos.checklist.status.aprovado')] })) : anyRejected ? (_jsxs("span", { className: "inline-flex items-center gap-1 font-semibold text-red-700", children: [_jsx(XCircle, { className: "h-3.5 w-3.5" }), t('painel.comercial.agendamentos.checklist.status.reprovado')] })) : null] }), _jsx("div", { className: "h-1.5 w-full overflow-hidden rounded-full bg-muted", children: _jsx("div", { className: cn('h-full rounded-full transition-all', anyRejected ? 'bg-red-500' : 'bg-emerald-500'), style: { width: `${items.length ? (doneCount / items.length) * 100 : 0}%` } }) })] })) : null] }), _jsx("div", { ref: bodyRef, className: "min-h-0 flex-1 overflow-y-auto", children: defsLoading ? (_jsxs("div", { className: "flex items-center justify-center gap-2 px-6 py-10 text-sm text-muted-foreground", children: [_jsx(Loader2, { className: "h-4 w-4 animate-spin" }), t('painel.comercial.agendamentos.checklist.loadingDefs', {
+                                            }) }), allApproved && hasInspectedApproval ? (_jsxs("span", { className: "inline-flex items-center gap-1 font-semibold text-emerald-700", children: [_jsx(CheckCircle2, { className: "h-3.5 w-3.5" }), t('painel.comercial.agendamentos.checklist.status.aprovado')] })) : anyRejected ? (_jsxs("span", { className: "inline-flex items-center gap-1 font-semibold text-red-700", children: [_jsx(XCircle, { className: "h-3.5 w-3.5" }), t('painel.comercial.agendamentos.checklist.status.reprovado')] })) : null] }), _jsx("div", { className: "h-1.5 w-full overflow-hidden rounded-full bg-muted", children: _jsx("div", { className: cn('h-full rounded-full transition-all', anyRejected ? 'bg-red-500' : 'bg-emerald-500'), style: { width: `${items.length ? (doneCount / items.length) * 100 : 0}%` } }) })] })) : null] }), _jsx("div", { ref: bodyRef, className: "min-h-0 flex-1 overflow-y-auto", children: defsLoading || awaitingContainers ? (_jsxs("div", { className: "flex items-center justify-center gap-2 px-6 py-10 text-sm text-muted-foreground", children: [_jsx(Loader2, { className: "h-4 w-4 animate-spin" }), t('painel.comercial.agendamentos.checklist.loadingDefs', {
                                 defaultValue: 'Carregando checklist...',
                             })] })) : items.length === 0 ? (_jsx("div", { className: "px-6 py-10 text-center text-sm text-muted-foreground", children: t('painel.comercial.agendamentos.checklist.emptyItems') })) : !active ? (
                     /* ---- Tela 1: lista de itens ---- */

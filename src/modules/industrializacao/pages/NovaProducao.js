@@ -27,6 +27,7 @@ import { buildRecipeProductSelectOptions } from '@industrializacao/lib/cadastroP
 import { createProductionWithUniqueOp, parseOpNumber } from '@industrializacao/lib/allocateOpNumber';
 import { deductStockBatch } from '@industrializacao/lib/stockRpc';
 import { useSubmitGuard } from '@industrializacao/hooks/useSubmitGuard';
+import { resolveProductionRecipe, syncFractionalVolumesAfterMpChange, } from '@industrializacao/lib/syncProductionMpVolumes';
 const convertToKg = (value, unit, density) => {
     const d = density || 1;
     switch (unit) {
@@ -771,6 +772,21 @@ export default function NovaProducao() {
             catch (stockErr) {
                 await base44.entities.Production.update(complementProduction.id, complementSnapshot).catch(() => { });
                 throw stockErr;
+            }
+            const nextProduction = { ...complementProduction, ...complementPatch };
+            try {
+                await syncFractionalVolumesAfterMpChange({
+                    entities: base44.entities,
+                    production: nextProduction,
+                    recipe: recipe || resolveProductionRecipe(nextProduction, recipes),
+                    containers: containers || [],
+                    origins: [],
+                    transfers: transfers || [],
+                    forcePackaging: true,
+                });
+            }
+            catch (syncErr) {
+                console.error('[NovaProducao] Falha ao realinhar vasilhame após complemento:', syncErr);
             }
             toast({ title: t('production.fractional.complementSuccess') });
             navigate('/producoes');

@@ -59,9 +59,61 @@ export function resolveContainerFabricacao(container, production) {
   return production?.end_time || container?.created_date || null;
 }
 
+function containerIdentityFields(container) {
+  const placa = String(container?.placa || container?.container_number || '').trim();
+  const barril = String(container?.barril || container?.barril_number || '').trim();
+  return {
+    placa,
+    barril,
+    container_number: placa,
+    barril_number: barril,
+    lote: String(container?.lot || container?.lote || '').trim(),
+    lacres: String(container?.seals || container?.lacres || '').trim(),
+  };
+}
+
+/** Busca só os containers pedidos — evita listar o pátio inteiro. */
+async function fetchContainersByIds(containerIds = []) {
+  const ids = [...new Set((containerIds || []).filter(Boolean).map(String))];
+  if (ids.length === 0) return [];
+  const api = base44.entities.Container;
+  if (typeof api?.getByIds === 'function') {
+    const rows = (await api.getByIds(ids).catch(() => [])) || [];
+    const found = new Set(rows.filter((row) => row?.id).map((row) => String(row.id)));
+    const missing = ids.filter((id) => !found.has(id));
+    if (missing.length === 0) return rows.filter((row) => row?.id);
+    const extra = await Promise.all(
+      missing.map((id) => api.get(id).catch(() => null))
+    );
+    return [...rows.filter((row) => row?.id), ...extra.filter(Boolean)];
+  }
+  const rows = await Promise.all(
+    ids.map((id) => api.get(id).catch(() => null))
+  );
+  return rows.filter(Boolean);
+}
+
 /**
- * Carrega uma única vez containers, produções, receitas e CQ e devolve
- * `Map<containerId, { lote, data_fabricacao, data_validade }>` dos ids pedidos.
+ * Identidade viva do container (placa/barril/lote/lacres), sem esperar
+ * produção, receita ou CQ. O checklist usa isso para o nº do tanque.
+ * @returns {Promise<Map<string, object>>}
+ */
+export async function loadContainerIdentityMap(containerIds = []) {
+  const result = new Map();
+  const selected = await fetchContainersByIds(containerIds);
+  for (const container of selected) {
+    result.set(String(container.id), {
+      ...containerIdentityFields(container),
+      data_fabricacao: null,
+      data_validade: null,
+    });
+  }
+  return result;
+}
+
+/**
+ * Carrega containers, produções, receitas e CQ e devolve
+ * `Map<containerId, { lote, lacres, placa, barril, data_fabricacao, data_validade }>`.
  */
 export async function loadContainerLoteDatasMap(containerIds = []) {
   const wanted = new Set((containerIds || []).filter(Boolean).map(String));
@@ -69,9 +121,9 @@ export async function loadContainerLoteDatasMap(containerIds = []) {
   if (wanted.size === 0) return result;
 
   // Cada consulta é independente: falha em produção/receita/CQ não pode esconder
-  // lote e lacres do container.
-  const [containers, productions, recipes, tests] = await Promise.all([
-    base44.entities.Container.list('-created_date', 1000).catch(() => []),
+  // lote, lacres e identidade do container.
+  const [selected, productions, recipes, tests] = await Promise.all([
+    fetchContainersByIds([...wanted]),
     base44.entities.Production.list('-created_date', 500).catch(() => []),
     import('@industrializacao/hooks/useRecipes')
       .then(({ listRecipesGrouped }) => listRecipesGrouped('-updated_date', 2000))
@@ -80,16 +132,6 @@ export async function loadContainerLoteDatasMap(containerIds = []) {
       .then((rows) => groupQualityTestRows(rows || []))
       .catch(() => null),
   ]);
-
-  const selected = (containers || []).filter((c) => wanted.has(String(c.id)));
-
-  // Containers fora da janela da listagem são buscados individualmente.
-  const found = new Set(selected.map((c) => String(c.id)));
-  const missing = [...wanted].filter((id) => !found.has(id));
-  const extra = await Promise.all(
-    missing.map((id) => base44.entities.Container.get(id).catch(() => null))
-  );
-  selected.push(...extra.filter(Boolean));
 
   const datas = await Promise.all(
     selected.map((container) =>
@@ -103,7 +145,12 @@ export async function loadContainerLoteDatasMap(containerIds = []) {
       )
     )
   );
-  selected.forEach((container, i) => result.set(String(container.id), datas[i]));
+  selected.forEach((container, i) => {
+    result.set(String(container.id), {
+      ...containerIdentityFields(container),
+      ...datas[i],
+    });
+  });
   return result;
 }
 

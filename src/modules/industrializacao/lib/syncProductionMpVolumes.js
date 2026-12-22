@@ -115,6 +115,24 @@ function containerWeightPatch(container, nextVolume, production) {
   };
 }
 
+function containerFractionalFlag(container) {
+  return container?.is_fractional === true || container?.fracionado === true;
+}
+
+function expectedFractionalFlag(production) {
+  return toNum(production?.volume_pendente) > 0.001;
+}
+
+function packagingRowNeedsUpdate(row, nextShare, production) {
+  const otherVolume = round3(Math.max(0, toNum(row.container.volume) - row.previousShare));
+  const nextContainerVolume = round3(otherVolume + toNum(nextShare));
+  return (
+    !volumesClose(row.previousShare, nextShare) ||
+    !volumesClose(row.container.volume, nextContainerVolume) ||
+    containerFractionalFlag(row.container) !== expectedFractionalFlag(production)
+  );
+}
+
 /**
  * Embalagens ainda com o envase original desta OP recebem o novo volume apontado.
  * Um único vasilhame fica com o apontado inteiro; vários são reescalados.
@@ -153,7 +171,12 @@ export function planFractionalPackagingSync({
 
   if (rows.every((row) => volumesClose(row.previousShare, nextApontado) && rows.length === 1)) {
     const only = rows[0];
-    if (volumesClose(only.container.volume, nextApontado)) return [];
+    if (
+      volumesClose(only.container.volume, nextApontado) &&
+      containerFractionalFlag(only.container) === expectedFractionalFlag(production)
+    ) {
+      return [];
+    }
   }
 
   const planned = [];
@@ -172,7 +195,7 @@ export function planFractionalPackagingSync({
   }
 
   return planned
-    .filter((row) => !volumesClose(row.previousShare, row.nextShare) || !volumesClose(row.container.volume, row.nextShare))
+    .filter((row) => packagingRowNeedsUpdate(row, row.nextShare, production))
     .map((row) => {
       const otherVolume = round3(Math.max(0, toNum(row.container.volume) - row.previousShare));
       const nextContainerVolume = round3(otherVolume + row.nextShare);
@@ -184,10 +207,33 @@ export function planFractionalPackagingSync({
         nextContainerVolume,
         containerPatch: {
           ...containerWeightPatch(row.container, nextContainerVolume, production),
-          is_fractional: toNum(production.volume_pendente) > 0.001,
+          is_fractional: expectedFractionalFlag(production),
         },
       };
     });
+}
+
+/** Volume ou tag Fracionado do envase ainda não acompanham o apontado atual. */
+export function fractionalPackagingNeedsSync({
+  production,
+  containers = [],
+  origins = [],
+  transfers = [],
+} = {}) {
+  if (!production?.fractional_supply) return false;
+  const nextApontado = toNum(production.volume_apontado);
+  if (nextApontado < 0) return false;
+  return (
+    planFractionalPackagingSync({
+      production,
+      previousApontado: nextApontado,
+      nextApontado,
+      containers,
+      origins,
+      transfers,
+      requireCloserToPrevious: false,
+    }).length > 0
+  );
 }
 
 async function loadProductionPackaging(entities, production, containers, origins) {
@@ -321,7 +367,7 @@ export async function syncFractionalVolumesAfterMpChange({
 
 let healInFlight = null;
 
-/** Corrige OPs fracionadas cujo apontado ficou defasado depois de editar MP. */
+/** Corrige OPs fracionadas com apontado defasado ou vasilhame ainda no saldo anterior. */
 export async function healStaleFractionalMpVolumes({
   entities,
   productions = [],
@@ -340,7 +386,17 @@ export async function healStaleFractionalMpVolumes({
       if (parseArr(production.raw_materials_used).length === 0) continue;
       const recipe = resolveProductionRecipe(production, recipes);
       const metrics = calcProductionVolumeMetricsFromUsed(production, recipe);
-      if (volumesClose(production.volume_apontado, metrics.volume_apontado)) continue;
+      const apontadoStale = !volumesClose(production.volume_apontado, metrics.volume_apontado);
+      const pendingProduction = apontadoStale
+        ? { ...production, ...fractionalMetricsPatch(production, metrics) }
+        : production;
+      const packagingStale = fractionalPackagingNeedsSync({
+        production: pendingProduction,
+        containers,
+        origins,
+        transfers,
+      });
+      if (!apontadoStale && !packagingStale) continue;
       const result = await syncFractionalVolumesAfterMpChange({
         entities,
         production,

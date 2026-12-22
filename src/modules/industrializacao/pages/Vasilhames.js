@@ -19,7 +19,7 @@ import { zeroOutTankaStock } from '@industrializacao/lib/tankUtils';
 import { PACKAGING_TYPES, isAggregatedUnitContainer, getContainerPackageQty, formatAggregatedContainerLabel, isUnitPackagingLike, getOriginalPackageQty, } from '@industrializacao/lib/packagingTypes';
 import { fmtDate, fmtNumber, todayDateInputValue, toDateInputValue } from '@/i18n/formatters';
 import { matchesSearchText, normalizeSearchKey } from '@shared/lib/utils';
-import { buildContainerYardRestorePatch, collectIndVasilhameItemsForContainer, syncSaidaVolumeDoContainer, } from '@transbordo/lib/saidaIndContainer';
+import { buildContainerYardRestorePatch, collectIndVasilhameItemsForContainer, syncSaidaPlacaDoContainer, syncSaidaVolumeDoContainer, } from '@transbordo/lib/saidaIndContainer';
 import { reconcileValidatedSaidaEmbalagens } from '@transbordo/lib/saidaFiscal';
 import AddTankDialog from '@industrializacao/components/vasilhames/AddTankDialog';
 import HistoryDialog from '@industrializacao/components/vasilhames/HistoryDialog';
@@ -357,6 +357,19 @@ export default function Vasilhames() {
                     }
                     catch (err) {
                         console.error('[Ind] Falha ao alinhar saídas após editar volume do vasilhame:', err);
+                    }
+                }
+                const identificacaoChanged =
+                    String(updates.container_number || '').trim() !==
+                        String(original.container_number || '').trim() ||
+                    String(updates.barril_number || '').trim() !==
+                        String(original.barril_number || '').trim();
+                if (identificacaoChanged) {
+                    try {
+                        await syncSaidaPlacaDoContainer(editing.id, updates);
+                    }
+                    catch (err) {
+                        console.error('[Ind] Falha ao atualizar placa/barril nas saídas e checklist:', err);
                     }
                 }
             }

@@ -70,7 +70,10 @@ import { loadChecklistExpedicaoOperacional } from '@painel/lib/checklistExpedica
 import { formatDataLimiteTestes } from '@painel/lib/validadeTestesTanque';
 import { entities } from '@transbordo/services/entities';
 import { TIPO_IND_VASILHAME } from '@transbordo/lib/saidaOrigem';
-import { loadContainerLoteDatasMap } from '@industrializacao/lib/containerLoteDatas';
+import {
+  loadContainerIdentityMap,
+  loadContainerLoteDatasMap,
+} from '@industrializacao/lib/containerLoteDatas';
 
 const STATUS_STYLE = {
   [CHECKLIST_STATUS.PENDENTE]: 'bg-muted text-muted-foreground',
@@ -555,9 +558,18 @@ export default function AgendamentoCarregamentoChecklistModal({
 
   const [transbordos, setTransbordos] = useState([]);
   const [containerDatasById, setContainerDatasById] = useState(null);
+  const [containerDatasLoading, setContainerDatasLoading] = useState(false);
+  const awaitingContainers =
+    Boolean(origemNeeds.containerKey) &&
+    (containerDatasLoading || containerDatasById == null);
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open) {
+      setTransbordos([]);
+      setContainerDatasById(null);
+      setContainerDatasLoading(false);
+      return undefined;
+    }
     let cancelled = false;
     if (origemNeeds.precisaTransbordos) {
       entities.transbordos
@@ -565,11 +577,33 @@ export default function AgendamentoCarregamentoChecklistModal({
         .then((rows) => !cancelled && setTransbordos(rows || []))
         .catch(() => {});
     }
-    if (origemNeeds.containerKey) {
-      loadContainerLoteDatasMap(origemNeeds.containerKey.split(','))
-        .then((map) => !cancelled && setContainerDatasById(map))
-        .catch(() => {});
+    if (!origemNeeds.containerKey) {
+      setContainerDatasById(null);
+      setContainerDatasLoading(false);
+      return () => {
+        cancelled = true;
+      };
     }
+    const ids = origemNeeds.containerKey.split(',');
+    setContainerDatasLoading(true);
+    // Identidade (placa/barril) primeiro: o nº do tanque não espera produção/CQ.
+    loadContainerIdentityMap(ids)
+      .then(async (identityMap) => {
+        if (cancelled) return;
+        setContainerDatasById(identityMap);
+        setContainerDatasLoading(false);
+        try {
+          const fullMap = await loadContainerLoteDatasMap(ids);
+          if (!cancelled) setContainerDatasById(fullMap);
+        } catch {
+          /* identidade já aplicada — datas/lote seguem o snapshot */
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setContainerDatasById(new Map());
+        setContainerDatasLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -579,6 +613,7 @@ export default function AgendamentoCarregamentoChecklistModal({
     () => {
       if (
         defsLoading ||
+        awaitingContainers ||
         checkDefsByCliente == null ||
         checkDefsTanqueVazioByCliente == null
       ) {
@@ -607,6 +642,7 @@ export default function AgendamentoCarregamentoChecklistModal({
       checkDefsTanqueVazioByCliente,
       validadeTestesByCliente,
       defsLoading,
+      awaitingContainers,
     ]
   );
 
@@ -628,6 +664,7 @@ export default function AgendamentoCarregamentoChecklistModal({
     if (
       !booking ||
       defsLoading ||
+      awaitingContainers ||
       checkDefsByCliente == null ||
       checkDefsTanqueVazioByCliente == null
     ) {
@@ -648,6 +685,7 @@ export default function AgendamentoCarregamentoChecklistModal({
     booking,
     builtItems,
     defsLoading,
+    awaitingContainers,
     checkDefsByCliente,
     checkDefsTanqueVazioByCliente,
   ]);
@@ -943,7 +981,7 @@ export default function AgendamentoCarregamentoChecklistModal({
 
         {/* Corpo */}
         <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto">
-          {defsLoading ? (
+          {defsLoading || awaitingContainers ? (
             <div className="flex items-center justify-center gap-2 px-6 py-10 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
               {t('painel.comercial.agendamentos.checklist.loadingDefs', {

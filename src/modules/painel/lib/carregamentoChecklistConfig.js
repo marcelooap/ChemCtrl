@@ -307,29 +307,52 @@ export function resolveChecklistPesoLiquido(linha, vasilhame) {
   return linha?.peso_liquido ?? vasilhame?.peso_liquido ?? null;
 }
 
+function liveCadastroText(source, keys) {
+  if (!source) return '';
+  for (const key of keys) {
+    const value = String(source[key] ?? '').trim();
+    if (value) return value;
+  }
+  return '';
+}
+
+/** Embalagem unitária grava "NN x placa"; o cadastro vivo traz só a placa. */
+function preferSnapshotPlacaIfAggregated(livePlaca, snapshotPlaca) {
+  const live = String(livePlaca || '').trim();
+  const snap = String(snapshotPlaca || '').trim();
+  if (!live) return snap;
+  if (snap && snap !== live) {
+    const withoutQty = snap.replace(/^\d+\s*x\s+/i, '').trim();
+    if (withoutQty === live) return snap;
+  }
+  return live;
+}
+
 /**
  * Placa/barril do tanque no checklist.
- * Cadastro vivo do vasilhame prevalece sobre o snapshot da saída
- * (mesmo critério da solicitação comercial). Tanque vazio usa só o texto digitado.
+ * Cadastro vivo (vasilhame do Transbordo ou container da Industrialização)
+ * prevalece sobre o snapshot da saída. Tanque vazio usa só o texto digitado.
  */
 export function resolveChecklistPlacaBarril(item, vasilhame) {
   if (item?.tanque_vazio || isTanqueVazioItem(item)) {
     return { placa: '', barril: '' };
   }
-  const placa = String(
-    vasilhame?.placa ||
-      vasilhame?.container_number ||
-      item?.vasilhame_placa ||
-      item?.container_number ||
-      ''
+  const livePlaca = liveCadastroText(vasilhame, ['placa', 'container_number']);
+  const snapshotPlaca = String(
+    item?.vasilhame_placa || item?.container_number || ''
   ).trim();
-  const barril = String(
-    vasilhame?.barril ||
-      vasilhame?.barril_number ||
-      item?.vasilhame_barril ||
-      ''
-  ).trim();
+  const placa = preferSnapshotPlacaIfAggregated(livePlaca, snapshotPlaca);
+  const liveBarril = liveCadastroText(vasilhame, ['barril', 'barril_number']);
+  const barril = liveBarril || String(item?.vasilhame_barril || '').trim();
   return { placa, barril };
+}
+
+/** Id do container da Industrialização no item (campo novo ou chave `conv:…`). */
+export function checklistItemContainerId(item) {
+  if (item?.container_id) return String(item.container_id);
+  if (item?.vasilhame_id) return '';
+  const match = String(item?.item_key || '').match(/^conv:[^:]+:(.+)$/);
+  return match ? String(match[1]) : '';
 }
 
 /** Mantém o prefixo "Tanque 01" / "Tanque Vazio 01" e atualiza o Nº. */
@@ -588,9 +611,10 @@ export function buildChecklistItemsFromSaidas({
         tanque_vazio: isTanqueVazio,
       });
 
+      const identitySource = isTanqueVazio ? null : vasilhame || container;
       const { placa, barril } = resolveChecklistPlacaBarril(
         isTanqueVazio ? { ...linha, tanque_vazio: true } : linha,
-        isTanqueVazio ? null : vasilhame
+        identitySource
       );
 
       items.push({
@@ -607,7 +631,7 @@ export function buildChecklistItemsFromSaidas({
         label: isTanqueVazio
           ? descricaoCarregamentoGenerico(linha) || 'Carregamento genérico'
           : isConv
-            ? tanqueLabel(linha, vasilhame, convencionalSeq - 1)
+            ? tanqueLabel(linha, identitySource, convencionalSeq - 1)
             : `${linha.produto_nome || linha.produto || 'Produto'} · ${saida.codigo || ''}`.trim(),
         produto: isTanqueVazio
           ? descricaoCarregamentoGenerico(linha) || 'Carregamento genérico'
@@ -620,6 +644,7 @@ export function buildChecklistItemsFromSaidas({
           : linha.quantidade_embalagens ?? null,
         unidade: isTanqueVazio ? '' : linha.unidade || (isConv ? 'L' : 'kg'),
         vasilhame_id: isTanqueVazio ? null : linha.vasilhame_id || null,
+        container_id: isTanqueVazio ? null : linha.container_id || null,
         vasilhame_placa: placa,
         vasilhame_barril: barril,
         peso_liquido: isTanqueVazio
@@ -942,20 +967,38 @@ export function findChecklistItemForSaidaLinha(checklistItems, saida, linha, ind
 }
 
 /**
- * Atualiza placa/barril/label dos itens a partir do cadastro vivo dos vasilhames.
+ * Atualiza placa/barril/label dos itens a partir do cadastro vivo
+ * (vasilhames do Transbordo e/ou containers da Industrialização).
  */
-export function enrichChecklistItemsFromVasilhames(items, vasilhames = []) {
-  if (!items?.length || !vasilhames?.length) return items || [];
+export function enrichChecklistItemsFromVasilhames(
+  items,
+  vasilhames = [],
+  containersById = null
+) {
+  if (!items?.length) return items || [];
   const byId = new Map(
     (vasilhames || [])
       .filter((v) => v?.id != null)
       .map((v) => [String(v.id), v])
   );
+  const containers =
+    containersById instanceof Map
+      ? containersById
+      : containersById && typeof containersById === 'object'
+        ? new Map(Object.entries(containersById))
+        : null;
+  if (byId.size === 0 && !(containers && containers.size > 0)) return items;
   return items.map((it) => {
-    if (!it?.vasilhame_id || it.tanque_vazio) return it;
-    const vasilhame = byId.get(String(it.vasilhame_id));
-    if (!vasilhame) return it;
-    const { placa, barril } = resolveChecklistPlacaBarril(it, vasilhame);
+    if (it?.tanque_vazio) return it;
+    const vasilhame = it?.vasilhame_id ? byId.get(String(it.vasilhame_id)) : null;
+    const containerId = checklistItemContainerId(it);
+    const container =
+      !vasilhame && containerId && containers
+        ? containers.get(String(containerId))
+        : null;
+    const source = vasilhame || container;
+    if (!source) return it;
+    const { placa, barril } = resolveChecklistPlacaBarril(it, source);
     if (
       String(it.vasilhame_placa || '') === placa &&
       String(it.vasilhame_barril || '') === barril
@@ -968,19 +1011,19 @@ export function enrichChecklistItemsFromVasilhames(items, vasilhames = []) {
 
 /**
  * Extrai itens de checklist de um booking (checklist_respostas), filtrando por saída.
- * Com `vasilhames`, o nº do tanque acompanha o cadastro vivo (não o snapshot antigo).
+ * Com `vasilhames` / `containersById`, o nº do tanque acompanha o cadastro vivo.
  */
 export function checklistItemsFromBooking(
   booking,
   saidaId = null,
-  { vasilhames } = {}
+  { vasilhames, containersById } = {}
 ) {
   const parsed = parseStoredChecklist(booking?.checklist_respostas);
   let items = parsed.items || [];
   if (saidaId) {
     items = items.filter((it) => String(it.saida_id) === String(saidaId));
   }
-  return enrichChecklistItemsFromVasilhames(items, vasilhames);
+  return enrichChecklistItemsFromVasilhames(items, vasilhames, containersById);
 }
 
 /**
@@ -1011,6 +1054,7 @@ export function buildChecklistPayloadV2({ items, user }) {
       quantidade_embalagens: it.quantidade_embalagens,
       unidade: it.unidade,
       vasilhame_id: it.vasilhame_id,
+      container_id: it.container_id || null,
       vasilhame_placa: it.vasilhame_placa,
       vasilhame_barril: it.vasilhame_barril,
       peso_liquido: it.peso_liquido,
