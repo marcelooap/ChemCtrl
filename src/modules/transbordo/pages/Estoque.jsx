@@ -560,12 +560,15 @@ export default function Estoque() {
       unidade_medida: data.unidade_medida,
       lotes,
     };
-    const saldo_final = computeEstoqueSaldo(
+    const saldo_final = valorNaUnidadeEntrada(
       provisional,
-      transbordos,
-      saidas,
-      vasilhames,
-      saldoCtx
+      computeEstoqueSaldo(
+        provisional,
+        transbordos,
+        saidas,
+        vasilhames,
+        saldoCtx
+      )
     );
 
     const payload = {

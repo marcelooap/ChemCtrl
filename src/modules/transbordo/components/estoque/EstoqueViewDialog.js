@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, } from "@shared/compo
 import { Button } from "@shared/components/ui/button";
 import { formatMass, formatVolume, formatCurrency, formatDensidade, formatQuantidade, } from "@transbordo/lib/format";
 import { toast } from "@shared/components/ui/use-toast";
-import { listSaidasHistoricoForEstoque, listHistoricoTransbordosEncadeados, listDestinosFifoForEstoque, quantidadesDestinoParaExibicao, getEstoqueQuantidade, getEstoqueNotaFiscal, getEstoqueNotaFiscalTroca, computeEstoqueSaldo, createEstoqueSaldoContext, } from "@transbordo/lib/estoqueSaldo";
+import { listSaidasHistoricoForEstoque, listHistoricoTransbordosEncadeados, listDestinosFifoForEstoque, quantidadesDestinoParaExibicao, getEstoqueQuantidade, valorNaUnidadeEntrada, getEstoqueNotaFiscal, getEstoqueNotaFiscalTroca, computeEstoqueSaldo, createEstoqueSaldoContext, } from "@transbordo/lib/estoqueSaldo";
 import { resolveTipoRecebimentoEstoque, getTipoRecebimentoLabel, getTipoRecebimentoBadgeClass, } from "@transbordo/lib/tipoRecebimento";
 import { formatEstoqueCodigo } from "@transbordo/lib/estoqueCodigo";
 import LotBlockedIndicator from "@shared/components/estoque/LotBlockedIndicator";
@@ -180,7 +180,7 @@ estoques = [], ajustes = [], isAdmin = false, }) {
             pesoLiq: ex.pesoKg,
         };
     };
-    const estoqueInicial = getEstoqueQuantidade(item);
+    const estoqueInicial = valorNaUnidadeEntrada(item, getEstoqueQuantidade(item));
     // Contexto completo (todas as entradas): FIFO tanka entre irmãs do mesmo
     // lote (METANOL E707/E718) — sem isso o histórico soma o envase inteiro.
     const estoquesCtx = Array.isArray(estoques) && estoques.length > 0
@@ -202,7 +202,7 @@ estoques = [], ajustes = [], isAdmin = false, }) {
     const totalMassaDestinos = destinosList.reduce((sum, d) => sum + (Number(d.pesoLiq) || 0), 0);
     const totalVolumeHistorico = historicoTransbordos.reduce((sum, d) => sum + (Number(d.volume) || 0), 0);
     const totalMassaHistorico = historicoTransbordos.reduce((sum, d) => sum + (Number(d.pesoLiq) || 0), 0);
-    const saldoCalculado = computeEstoqueSaldo(item, transbordos, saidas, vasilhames, saldoCtx);
+    const saldoCalculado = valorNaUnidadeEntrada(item, computeEstoqueSaldo(item, transbordos, saidas, vasilhames, saldoCtx));
     const custoTotal = (Number(saldoCalculado) || 0) * (Number(item.preco_unitario) || 0);
     const isEmbalado = tipoRecebimento === "embalado";
     const hasTransbordoMovimento = destinosList.length > 0 || historicoTransbordos.length > 0;

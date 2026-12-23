@@ -49,7 +49,35 @@ const cabecalho = {
   },
 };
 
+const tanqueValidado = {
+  ...tanque,
+  id: "tanque-validado",
+  placa: "18150-9",
+  validacao: "VALIDADO",
+  validacao_meta: {
+    tipo: "transbordo",
+    transbordo_id: "tb-1",
+    transbordo_payload: { codigo_transbordo: "T679" },
+  },
+};
+
 assert(isFiltracaoElegivel(tanque) === true, "tanque operacional deve entrar na filtração");
+assert(
+  isFiltracaoElegivel(tanqueValidado) === true,
+  "tanque operacional com carimbo de validação deve entrar na filtração"
+);
+assert(
+  isFiltracaoElegivel({ ...tanqueValidado, validacao: "PENDENTE" }) === false,
+  "validação pendente fica fora da filtração"
+);
+assert(
+  isFiltracaoElegivel({ ...tanqueValidado, placa: "", barril: "" }) === false,
+  "cabeçalho de validação sem placa fica fora da filtração"
+);
+assert(
+  filtracaoDeCabecalhoValidacao({ vasilhame_id: tanqueValidado.id }, tanqueValidado) === false,
+  "espelho do tanque operacional validado permanece na filtração"
+);
 assert(
   isFiltracaoElegivel(cabecalho) === false,
   "cabeçalho de validação não pode entrar na filtração"

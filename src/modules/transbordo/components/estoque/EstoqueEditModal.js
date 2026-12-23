@@ -9,7 +9,7 @@ import { UNIDADES } from "@transbordo/components/entrada/LoteBlock";
 import { TIPOS_EMBALAGEM_ENTRADA } from "@transbordo/lib/tiposEmbalagem";
 import NumberInputBr from "@transbordo/components/NumberInputBr";
 import { formatCurrency } from "@transbordo/lib/format";
-import { getEstoqueNotaFiscal, getEstoqueNotaFiscalTroca, } from "@transbordo/lib/estoqueSaldo";
+import { getEstoqueNotaFiscal, getEstoqueNotaFiscalTroca, getEstoqueQuantidadeEntrada, } from "@transbordo/lib/estoqueSaldo";
 function toInputDate(value) {
     if (!value)
         return "";
@@ -44,8 +44,9 @@ export default function EstoqueEditModal({ open, onClose, onSave, item }) {
         setNotaFiscal(getEstoqueNotaFiscal(item));
         setNotaFiscalTroca(getEstoqueNotaFiscalTroca(item));
         setLote(item.lote || "");
+        const quantidadeEntrada = getEstoqueQuantidadeEntrada(item);
         setQuantidade(item.quantidade != null && item.quantidade !== ""
-            ? String(item.quantidade)
+            ? String(quantidadeEntrada)
             : "");
         setUnidade(item.unidade_medida || "kg");
         setDataFabricacao(toInputDate(item.data_fabricacao));

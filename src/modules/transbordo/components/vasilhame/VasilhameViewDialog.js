@@ -179,6 +179,12 @@ function VasilhameViewDialog({
           description: "Apenas embalagens do tipo Vasilhame entram na Filtra\xE7\xE3o.",
           variant: "destructive"
         });
+      } else if (result.status === "cabecalho_validacao") {
+        toast({
+          title: "Tanque n\xE3o eleg\xEDvel",
+          description: "Este registro \xE9 um cabe\xE7alho de valida\xE7\xE3o e n\xE3o entra na Filtra\xE7\xE3o.",
+          variant: "destructive"
+        });
       } else {
         toast({
           title: "N\xE3o foi poss\xEDvel enviar",

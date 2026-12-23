@@ -11,6 +11,8 @@ import {
 import {
   getEstoqueNotaFiscal,
   getEstoqueNotaFiscalTroca,
+  getEstoqueQuantidadeEntrada,
+  valorNaUnidadeEntrada,
 } from "@transbordo/lib/estoqueSaldo";
 import {
   resolveTipoRecebimentoEstoque,
@@ -532,9 +534,12 @@ export function generateRelatorioEstoquePDF({
   const idEstoque =
     estoqueCodigo || formatEstoqueCodigo(item.codigo_estoque);
   const idEntrada = displayId || item.entrada_codigo || "-";
-  const custoTotal =
-    (Number(item.saldo_final ?? item.saldo_atual) || 0) *
-    (Number(item.preco_unitario) || 0);
+  const quantidadeEntrada = getEstoqueQuantidadeEntrada(item);
+  const saldoFinalEntrada = valorNaUnidadeEntrada(
+    item,
+    Number(item.saldo_final ?? item.saldo_atual) || 0
+  );
+  const custoTotal = saldoFinalEntrada * (Number(item.preco_unitario) || 0);
 
   const title =
     codigo !== "-"
@@ -595,10 +600,10 @@ export function generateRelatorioEstoquePDF({
   );
 
   const estoquePairs = [
-    ["Quantidade", `${formatQuantidade(item.quantidade, { empty: "0" })} ${unidade}`],
+    ["Quantidade", `${formatQuantidade(quantidadeEntrada, { empty: "0" })} ${unidade}`],
     [
       "Saldo Final",
-      `${formatQuantidade(item.saldo_final ?? item.saldo_atual, { empty: "0" })} ${unidade}`,
+      `${formatQuantidade(saldoFinalEntrada, { empty: "0" })} ${unidade}`,
     ],
     ["Unidade", unidade],
     ["Preço Unitário", formatCurrency(item.preco_unitario)],

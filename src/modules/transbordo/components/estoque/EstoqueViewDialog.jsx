@@ -30,6 +30,7 @@ import {
   listDestinosFifoForEstoque,
   quantidadesDestinoParaExibicao,
   getEstoqueQuantidade,
+  valorNaUnidadeEntrada,
   getEstoqueNotaFiscal,
   getEstoqueNotaFiscalTroca,
   computeEstoqueSaldo,
@@ -329,7 +330,7 @@ export default function EstoqueViewDialog({
     };
   };
 
-  const estoqueInicial = getEstoqueQuantidade(item);
+  const estoqueInicial = valorNaUnidadeEntrada(item, getEstoqueQuantidade(item));
   // Contexto completo (todas as entradas): FIFO tanka entre irmãs do mesmo
   // lote (METANOL E707/E718) — sem isso o histórico soma o envase inteiro.
   const estoquesCtx =
@@ -390,12 +391,9 @@ export default function EstoqueViewDialog({
     (sum, d) => sum + (Number(d.pesoLiq) || 0),
     0
   );
-  const saldoCalculado = computeEstoqueSaldo(
+  const saldoCalculado = valorNaUnidadeEntrada(
     item,
-    transbordos,
-    saidas,
-    vasilhames,
-    saldoCtx
+    computeEstoqueSaldo(item, transbordos, saidas, vasilhames, saldoCtx)
   );
   const custoTotal =
     (Number(saldoCalculado) || 0) * (Number(item.preco_unitario) || 0);

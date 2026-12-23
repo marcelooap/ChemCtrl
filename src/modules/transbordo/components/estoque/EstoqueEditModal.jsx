@@ -16,6 +16,7 @@ import NumberInputBr from "@transbordo/components/NumberInputBr";
 import { formatCurrency } from "@transbordo/lib/format";
 import {
   getEstoqueNotaFiscal,
+  getEstoqueQuantidadeEntrada,
   getEstoqueNotaFiscalTroca,
 } from "@transbordo/lib/estoqueSaldo";
 
@@ -54,7 +55,7 @@ export default function EstoqueEditModal({ open, onClose, onSave, item }) {
     setLote(item.lote || "");
     setQuantidade(
       item.quantidade != null && item.quantidade !== ""
-        ? String(item.quantidade)
+        ? String(getEstoqueQuantidadeEntrada(item))
         : ""
     );
     setUnidade(item.unidade_medida || "kg");

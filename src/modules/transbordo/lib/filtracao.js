@@ -77,25 +77,57 @@ export function calcSaeFinal(particulas = {}) {
   return max;
 }
 
+function parseValidacaoMeta(meta) {
+  if (meta && typeof meta === "object") return meta;
+  if (typeof meta !== "string") return null;
+  try {
+    const value = JSON.parse(meta);
+    return value && typeof value === "object" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Cabeçalho de validação que não é tanque do pátio.
+ * O primeiro destino de um OP pode guardar o carimbo de validação na própria
+ * linha do tanque; validado e com placa, esse registro é o tanque operacional.
+ * Ficam de fora o cabeçalho histórico/restaurado, a validação pendente e o
+ * cabeçalho sem placa nem barril.
+ */
+export function isCabecalhoValidacaoNaoOperacional(vasilhame) {
+  if (!isCabecalhoValidacaoVasilhame(vasilhame)) return false;
+  const meta = parseValidacaoMeta(vasilhame?.validacao_meta);
+  if (meta?.cabecalho_historico === true || meta?.restaurado === true) return true;
+  if (String(vasilhame?.validacao || "").trim().toUpperCase() === "PENDENTE") {
+    return true;
+  }
+  const temIdentificacao = Boolean(
+    String(vasilhame?.placa || "").trim() || String(vasilhame?.barril || "").trim()
+  );
+  return !temIdentificacao;
+}
+
 /**
  * Filtração só registra tipo Vasilhame.
  * Tanque fracionado fica de fora até ser completado (tag removida em Vasilhames).
  * Tanque com filtracao_omitida (excluído na tela de Filtração) não é recriado pelo sync.
- * Cabeçalho de validação não é tanque operacional — mesmo com tipo Vasilhame.
+ * Cabeçalho de validação não operacional fica de fora — mesmo com tipo Vasilhame.
  */
 export function isFiltracaoElegivel(vasilhame) {
   return (
     (vasilhame?.tipo || "") === "Vasilhame" &&
     vasilhame?.fracionado !== true &&
     vasilhame?.filtracao_omitida !== true &&
-    !isCabecalhoValidacaoVasilhame(vasilhame)
+    String(vasilhame?.validacao || "").trim().toUpperCase() !== "PENDENTE" &&
+    !isCabecalhoValidacaoNaoOperacional(vasilhame)
   );
 }
 
 /** Filtração espelhada de cabeçalho de validação — não é tanque do pátio. */
 export function filtracaoDeCabecalhoValidacao(filtracao, vasilhame) {
   if (!filtracao?.vasilhame_id || !vasilhame) return false;
-  return isCabecalhoValidacaoVasilhame(vasilhame);
+  return isCabecalhoValidacaoNaoOperacional(vasilhame);
 }
 
 /**
@@ -154,6 +186,97 @@ async function removerFiltracoesDeCabecalho(entities, ids = []) {
   }
 }
 
+let recuperacaoFiltracoesEmAndamento = null;
+
+/**
+ * Recupera filtrações de tanques operacionais que carregam o carimbo de validação
+ * e foram ignorados enquanto esse carimbo era tratado como cabeçalho.
+ * Só produtos marcados como filtrados; respeita omissão e fracionado.
+ */
+async function recuperarFiltracoesDeTanquesValidados(
+  entitiesApi,
+  vasilhames,
+  filtracoes
+) {
+  if (!entitiesApi?.filtracoes?.bulkCreate || !entitiesApi?.produtos?.list) return [];
+  const existentes = new Set(
+    (filtracoes || []).map((f) => f?.vasilhame_id).filter(Boolean)
+  );
+  const vistos = new Set();
+  const candidatos = (vasilhames || []).filter((vasilhame) => {
+    if (!vasilhame?.id || vistos.has(vasilhame.id)) return false;
+    vistos.add(vasilhame.id);
+    return (
+      isCabecalhoValidacaoVasilhame(vasilhame) &&
+      isFiltracaoElegivel(vasilhame) &&
+      vasilhame.filtracao_omitida !== true &&
+      Boolean(vasilhame.produto_id) &&
+      !existentes.has(vasilhame.id)
+    );
+  });
+  if (candidatos.length === 0) return [];
+
+  const produtos = await entitiesApi.produtos.list();
+  const filtrados = new Set(
+    (produtos || []).filter((p) => p?.filtrado).map((p) => String(p.id))
+  );
+  const pendentes = candidatos.filter((v) => filtrados.has(String(v.produto_id)));
+  if (pendentes.length === 0) return [];
+
+  const atuais = await entitiesApi.filtracoes.list("-created_date");
+  for (const row of atuais || []) {
+    if (row?.vasilhame_id) existentes.add(row.vasilhame_id);
+  }
+  const faltantes = pendentes.filter((v) => !existentes.has(v.id));
+  if (faltantes.length === 0) return [];
+
+  let filtro = null;
+  try {
+    filtro = await getFiltroEmUso(entitiesApi);
+  } catch {
+    filtro = null;
+  }
+  const payloads = faltantes.map((vasilhame) => {
+    const payload = buildFiltracaoFromVasilhame(vasilhame, {
+      codigo: vasilhame.codigo || vasilhame.numero_op || "",
+      transbordo_id: vasilhame.transbordo_id,
+      filtro_id: filtro?.id ?? null,
+      filtro_codigo: filtro?.codigo ?? "",
+    });
+    const volume = volumeExibidoDoVasilhame(vasilhame);
+    if (volume > 0) payload.volume = volume;
+    return payload;
+  });
+  const created = await entitiesApi.filtracoes.bulkCreate(payloads);
+  return Array.isArray(created) ? created : [];
+}
+
+async function recuperarFiltracoesAusentes(entitiesApi, vasilhames, filtracoes) {
+  if (recuperacaoFiltracoesEmAndamento) {
+    const emAndamento = await recuperacaoFiltracoesEmAndamento.catch(() => []);
+    const existentes = new Set(
+      (filtracoes || []).map((f) => f?.vasilhame_id).filter(Boolean)
+    );
+    return (emAndamento || []).filter((row) => row?.vasilhame_id && !existentes.has(row.vasilhame_id));
+  }
+  recuperacaoFiltracoesEmAndamento = recuperarFiltracoesDeTanquesValidados(
+    entitiesApi,
+    vasilhames,
+    filtracoes
+  ).finally(() => {
+    recuperacaoFiltracoesEmAndamento = null;
+  });
+  try {
+    return await recuperacaoFiltracoesEmAndamento;
+  } catch (err) {
+    console.error(
+      "[Filtração] Falha ao recuperar tanques validados na Filtração:",
+      err
+    );
+    return [];
+  }
+}
+
 /**
  * Lista de filtrações só com tanques operacionais.
  * Usada na Home e no badge de pendentes, sem reescrever volume.
@@ -162,8 +285,13 @@ export async function listFiltracoesOperacionais(
   entitiesApi,
   sort = "-created_date"
 ) {
-  const filtracoes = await entitiesApi.filtracoes.list(sort);
-  const vasById = await mapVasilhamesDasFiltracoes(entitiesApi, filtracoes);
+  let filtracoes = await entitiesApi.filtracoes.list(sort);
+  const vasList = await entitiesApi.vasilhames.list();
+  const vasById = await mapVasilhamesDasFiltracoes(entitiesApi, filtracoes, vasList);
+  const recuperadas = await recuperarFiltracoesAusentes(entitiesApi, vasList, filtracoes);
+  if (recuperadas.length > 0) {
+    filtracoes = [...recuperadas, ...(filtracoes || [])];
+  }
   return filtrarFiltracoesOperacionais(filtracoes, vasById);
 }
 
@@ -534,12 +662,17 @@ export async function alignFiltracoesComVasilhames(
   ]);
 
   const vasById = await mapVasilhamesDasFiltracoes(entities, filList, vasList);
+  const recuperadas = persist
+    ? await recuperarFiltracoesAusentes(entities, vasList, filList)
+    : [];
+  const filListCompleta =
+    recuperadas.length > 0 ? [...recuperadas, ...(filList || [])] : filList || [];
   const saidaByVas = indexSaidaItemsByVasilhame(saidaList);
   const rows = [];
   const patches = [];
   const cabecalhoIds = [];
 
-  for (const filtracao of filList || []) {
+  for (const filtracao of filListCompleta) {
     const vasilhame = vasById.get(filtracao.vasilhame_id);
     if (filtracaoDeCabecalhoValidacao(filtracao, vasilhame)) {
       if (filtracao?.id) cabecalhoIds.push(filtracao.id);
@@ -754,6 +887,12 @@ export async function enviarVasilhameParaFiltracao(entitiesApi, vasilhame) {
   }
   if (vasilhame.fracionado === true) {
     return { ok: false, status: "fracionado", filtracao: null };
+  }
+  if (
+    isCabecalhoValidacaoNaoOperacional(vasilhame) ||
+    String(vasilhame.validacao || "").trim().toUpperCase() === "PENDENTE"
+  ) {
+    return { ok: false, status: "cabecalho_validacao", filtracao: null };
   }
 
   const existing = await entitiesApi.filtracoes.filter({

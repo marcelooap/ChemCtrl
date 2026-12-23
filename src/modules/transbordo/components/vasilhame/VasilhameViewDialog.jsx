@@ -207,6 +207,13 @@ const formatDate = (d) => {
             description: "Apenas embalagens do tipo Vasilhame entram na Filtração.",
             variant: "destructive",
           });
+        } else if (result.status === "cabecalho_validacao") {
+          toast({
+            title: "Tanque não elegível",
+            description:
+              "Este registro é um cabeçalho de validação e não entra na Filtração.",
+            variant: "destructive",
+          });
         } else {
           toast({
             title: "Não foi possível enviar",

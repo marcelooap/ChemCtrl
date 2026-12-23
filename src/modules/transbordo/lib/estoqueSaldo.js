@@ -61,8 +61,22 @@ export function getEstoqueQuantidade(estoqueItem) {
     if (umOp === "l" && qtd > 0) return quantidadeComDecimalDoLote(lote, qtd);
     // Persistido em galões → litros operacionais
     if (umOp === "gal" && qtd > 0) {
-      const litros = roundQuantidade(qtd * 3.78541);
       const declaredGal = roundQuantidade(lote?.quantidade);
+      const loteUm = normalizeUnidadeEntrada(lote?.unidade_medida || umOp);
+      // buildEstoqueView grava o operacional em litros e, no embalado,
+      // mantém unidade_medida = gal. Uma segunda chamada não pode converter
+      // de novo (1134: 440 gal virava 1.665,58 na coluna Saldo Inicial).
+      if (loteUm === "gal" && declaredGal > 0) {
+        const declaredAsLitros = roundQuantidade(declaredGal * 3.78541);
+        const tolerancia = Math.max(0.01, declaredAsLitros * 1e-4);
+        if (
+          Math.abs(qtd - declaredAsLitros) <= tolerancia &&
+          Math.abs(qtd - declaredGal) > tolerancia
+        ) {
+          return qtd;
+        }
+      }
+      const litros = roundQuantidade(qtd * 3.78541);
       const galTemFracao = Math.abs(declaredGal - Math.trunc(declaredGal)) > 1e-9;
       if (
         galTemFracao &&
@@ -473,6 +487,44 @@ function collectTankaIdsForVasilhame(
     saldoCtx.tankaIdsByVasilhameId.set(vasId, tankaIds);
   }
   return tankaIds;
+}
+
+/**
+ * Chaves `${tanka_id}|${codigo}` da tanka representada por um registro
+ * Tankagem. Registros unificados de Tankagem não trazem placa/tanka_id no
+ * topo — a identidade fica no destino Tankagem da OP de origem.
+ * Só devolve a tanka quando o vínculo é inequívoco.
+ */
+function tankaKeysDoVasilhameTankagem(vasilhame, transbordos = [], saldoCtx = null) {
+  const keys = [];
+  if (!vasilhame || (vasilhame.tipo || "") !== "Tankagem") return keys;
+  const index = saldoCtx?.transbordoIndex || getTransbordoIndex(transbordos);
+  const t = vasilhame.transbordo_id
+    ? index.byId.get(vasilhame.transbordo_id)
+    : null;
+  const payloadDests = vasilhame.validacao_meta?.transbordo_payload?.destinos;
+  const destinos = (
+    Array.isArray(t?.destinos) ? t.destinos : Array.isArray(payloadDests) ? payloadDests : []
+  ).filter((d) => d?.tipo_embalagem === "Tankagem");
+  if (destinos.length === 0) return keys;
+
+  let matched = destinos;
+  if (destinos.length > 1) {
+    const vol = Number(vasilhame.volume) || 0;
+    const sameVol = destinos.filter((d) => {
+      const dv = Number(d.volume_total ?? d.volume) || 0;
+      return vol > 0 && Math.abs(dv - vol) <= 1;
+    });
+    if (sameVol.length === 1) matched = sameVol;
+  }
+  // Ambíguo: marca todas as tankas da OP para não somar de novo a mesma tanka.
+  for (const destino of matched) {
+    const id = destino.tanka_id || "";
+    const codigo = destino.tanka_codigo || destino.placa || "";
+    if (!id && !codigo) continue;
+    keys.push(`${id}|${normCodigo(codigo)}`);
+  }
+  return keys;
 }
 
 /**
@@ -3434,6 +3486,8 @@ export function computeEstoqueQuantidadesPorLocal(
   let qtyTankasOp = 0;
   let qtyPatioOp = 0;
   const tankasContadasViaVasilhame = new Set();
+  /** Tankas já cobertas por um registro Tankagem contado no pátio. */
+  const tankasJaCobertas = new Set();
   const vasilhamesContados = new Set();
 
   // Candidatos: fatias FIFO/cadeia + stamps de composição + chaves rastreadas.
@@ -3677,6 +3731,9 @@ export function computeEstoqueQuantidadesPorLocal(
       qtyTankasOp += qtd;
       const key = `${v.tanka_id || v.id || ""}|${normCodigo(v.placa || v.tanka || "")}`;
       tankasContadasViaVasilhame.add(key);
+      for (const k of tankaKeysDoVasilhameTankagem(v, transbordos, saldoCtx)) {
+        tankasJaCobertas.add(k);
+      }
     } else if (isVasilhameLegadoEmbalado(tipo)) {
       // Bombona / tambor / IBC: permanecem em Vasilhames, mas no Estoque
       // entram na coluna Embalado (não em Saldo Tanque).
@@ -3781,10 +3838,11 @@ export function computeEstoqueQuantidadesPorLocal(
   const loteEstoque = normLoteKey(
     estoqueItem.lote || estoqueItem.lotes?.[0]?.lote
   );
-  for (const [key, { id, codigo, enviado }] of tankaKeys) {
-    if (tankasContadasViaVasilhame.has(key)) continue;
-    if (!(roomOp > 0)) break;
-
+  // Residual físico desta entrada ainda na tanka. O orçamento acima só
+  // cobre o pátio (tanques/unitários); quando o livro já foi baixado por
+  // uma saída do pátio (1114: tanque expedido e reenvasado em T740), os
+  // tanques No Pátio esgotam roomOp e a tanka desta entrada ficava "—".
+  const residualTankaLitros = ({ id, codigo, enviado }) => {
     // Preferir residual lastreado pelo id deste estoque (FIFO por origem).
     // Matching só por lote reivindicava refill de entrada irmã (E632) no
     // estoque já drenado (E508) — Saldo Tanka fantasma ~36.272 kg.
@@ -3815,6 +3873,34 @@ export function computeEstoqueQuantidadesPorLocal(
     }
 
     if (enviado > 0) litros = Math.min(litros, enviado);
+    return litros;
+  };
+
+  let tankaPendenteOp = 0;
+  for (const [key, entry] of tankaKeys) {
+    if (tankasContadasViaVasilhame.has(key)) continue;
+    entry.litros = residualTankaLitros(entry);
+    if (tankasJaCobertas.has(key)) continue;
+    tankaPendenteOp += litrosParaQuantidadeOperacional(
+      estoqueItem,
+      entry.litros
+    );
+  }
+  tankaPendenteOp = roundOp(estoqueItem, tankaPendenteOp);
+  if (tankaPendenteOp > roomOp) {
+    const alocadoOp = qtyVasilhamesOp + qtyTankasOp + qtyPatioOp;
+    const tetoRestanteOp =
+      qtyEntradaOp > 0
+        ? Math.max(0, roundOp(estoqueItem, qtyEntradaOp - alocadoOp))
+        : tankaPendenteOp;
+    roomOp = Math.max(roomOp, Math.min(tetoRestanteOp, tankaPendenteOp));
+  }
+
+  for (const [key, entry] of tankaKeys) {
+    if (tankasContadasViaVasilhame.has(key) || tankasJaCobertas.has(key)) continue;
+    if (!(roomOp > 0)) break;
+
+    const litros = entry.litros;
     const qtdTankaRaw = litrosParaQuantidadeOperacional(estoqueItem, litros);
     if (!(qtdTankaRaw > 0)) continue;
     const qtdTanka = Math.min(qtdTankaRaw, roomOp);
