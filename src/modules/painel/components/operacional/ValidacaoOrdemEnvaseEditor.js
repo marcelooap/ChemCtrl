@@ -5,9 +5,9 @@ import { Pencil } from "lucide-react";
 import OrdemTransbordoEnvaseModal from "@painel/components/operacional/OrdemTransbordoEnvaseModal";
 import { buildEnvaseEditModelFromValidacao, buildGranelPrefillFromPayload, } from "@transbordo/lib/validacaoTransbordo";
 import { formatQuantidade, parseDensidade, roundVolume, } from "@transbordo/lib/format";
-import { getLoteQuantidadeDeclarada, loteToLitros, } from "@transbordo/lib/conversao";
+import { getLoteQuantidadeDeclarada, litrosToGal, } from "@transbordo/lib/conversao";
 import { matchesProdutoOperacional, matchesProdutoOperacionalTanka, } from "@transbordo/lib/produtoMatch";
-import { computeEstoqueQuantidadesPorLocal, getEstoqueUnidadeEntrada, isEstoqueEmbalado, isUnidadeVolumeEntrada, } from "@transbordo/lib/estoqueSaldo";
+import { computeEstoqueLocaisPersistidos, embaladoSaldoToLitros, getEstoqueUnidadeEntrada, isEstoqueEmbalado, isUnidadeVolumeEntrada, normalizeUnidadeEntrada, saldoPatioGalEmLitros, } from "@transbordo/lib/estoqueSaldo";
 import { Button } from "@shared/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, } from "@shared/components/ui/dialog";
 import { Input } from "@shared/components/ui/input";
@@ -17,13 +17,6 @@ import DateInputBr from "@transbordo/components/cadastro/DateInputBr";
 import SearchableSelect from "@transbordo/components/cadastro/SearchableSelect";
 import { UNIDADES } from "@transbordo/components/entrada/LoteBlock";
 /** Saldo do estoque embalado (UOM de entrada) → litros operacionais. */
-function embaladoSaldoToLitros(saldo, unidade, dens) {
-    return roundVolume(loteToLitros({
-        quantidade: saldo,
-        unidade_medida: unidade || "kg",
-        densidade: dens,
-    }));
-}
 const INPUT_EDITABLE = "bg-card";
 function emptyGranelDraft() {
     return {
@@ -238,10 +231,9 @@ export default function ValidacaoOrdemEnvaseEditor({ open, onClose, onSave, vali
         return (entradas || [])
             .filter((e) => isEstoqueEmbalado(e) && matchesProdutoOperacional(e, produtoCtx))
             .map((e) => {
-            const locais = computeEstoqueQuantidadesPorLocal(e, {
+            const locais = computeEstoqueLocaisPersistidos(e, {
                 transbordos,
                 vasilhames,
-                saldo: e.saldo_atual,
             });
             const saldoPatio = Number(locais?.patio) || 0;
             if (!(saldoPatio > 0))
@@ -253,6 +245,9 @@ export default function ValidacaoOrdemEnvaseEditor({ open, onClose, onSave, vali
                 embalado: true,
                 unidade_medida: um,
                 saldo_atual: saldoPatio,
+                saldo_litros_gal: normalizeUnidadeEntrada(um) === "gal"
+                    ? saldoPatioGalEmLitros(locais, saldoPatio)
+                    : 0,
                 lote: loteLabel,
                 display_label: `${loteLabel} - ${formatQuantidade(saldoPatio)} ${um}`,
             };
@@ -292,6 +287,10 @@ export default function ValidacaoOrdemEnvaseEditor({ open, onClose, onSave, vali
                         lote: current.lote || "",
                         unidade_medida: um,
                         saldo_atual: saldo,
+                        saldo_litros_gal: normalizeUnidadeEntrada(um) === "gal" &&
+                            litrosToGal(current.volume_l) === saldo
+                            ? Number(current.volume_l) || 0
+                            : 0,
                         display_label: `${current.lote || "—"} - ${formatQuantidade(saldo)} ${um}`,
                     },
                     ...opts,
@@ -400,7 +399,7 @@ export default function ValidacaoOrdemEnvaseEditor({ open, onClose, onSave, vali
                         parseDensidade(row.lotes?.[0]?.densidade) ||
                         0;
                     const volumeL = dens > 0 || isUnidadeVolumeEntrada(um)
-                        ? embaladoSaldoToLitros(saldo, um, dens)
+                        ? embaladoSaldoToLitros(saldo, um, dens, row.saldo_litros_gal)
                         : 0;
                     return {
                         ...o,

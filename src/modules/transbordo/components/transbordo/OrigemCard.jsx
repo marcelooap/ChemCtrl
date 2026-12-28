@@ -19,7 +19,7 @@ import {
   roundVolume,
   roundMass,
 } from "@transbordo/lib/format";
-import { saldoKgToLitros } from "@transbordo/lib/conversao";
+import { litrosToGal, saldoKgToLitros } from "@transbordo/lib/conversao";
 import {
   isEstoqueEmbalado,
   normalizeUnidadeEntrada,
@@ -183,6 +183,10 @@ export default function OrigemCard({
   const saldoRestanteKg = densOk
     ? roundMass(saldoRestanteOp * densidade)
     : 0;
+  const saldoRestanteEntrada =
+    normalizeUnidadeEntrada(unidadeEntrada) === "gal"
+      ? formatVolume(litrosToGal(saldoRestanteOp))
+      : formatMass(saldoRestanteKg);
 
   const handleTipoChange = (label, item) => {
     onChange({
@@ -790,7 +794,7 @@ export default function OrigemCard({
             <span className="text-muted-foreground">
               /{" "}
               <span className="font-medium text-green-700">
-                {formatMass(saldoRestanteKg)}{" "}
+                {saldoRestanteEntrada}{" "}
                 {labelUnidade(unidadeEntrada)}
               </span>
             </span>

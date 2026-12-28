@@ -49,10 +49,13 @@ import {
 import { loteToKg, loteToLitros, saldoKgToLitros, applyPesoLiquidoForaMargem } from "@transbordo/lib/conversao";
 import {
   computeDisponivelTransbordo,
-  computeEstoqueQuantidadesPorLocal,
+  computeEstoqueLocaisPersistidos,
+  embaladoSaldoToLitros,
+  getEstoqueUnidadeEntrada,
   isEstoqueEmbalado,
   isUnidadeMassaEntrada,
   normalizeUnidadeEntrada,
+  saldoPatioGalEmLitros,
 } from "@transbordo/lib/estoqueSaldo";
 import {
   findAllLinkedTransbordos,
@@ -956,28 +959,32 @@ export default function TransbordoModal({
         (e.produto_id === produtoId || e.produto_nome === produtoNome)
     )
     .map((e) => {
-      const locais = computeEstoqueQuantidadesPorLocal(e, {
+      const locais = computeEstoqueLocaisPersistidos(e, {
         transbordos,
         vasilhames,
-        saldo: e.saldo_atual,
       });
       const saldoPatio = Number(locais?.patio) || 0;
       if (saldoPatio <= 0) return null;
-      const um = e.unidade_medida || locais.unidade || "kg";
+      const umEntrada = getEstoqueUnidadeEntrada(e);
+      const emGal = normalizeUnidadeEntrada(umEntrada) === "gal";
+      const um = emGal ? umEntrada : e.unidade_medida || locais.unidade || "kg";
       const resumoBloq = getResumoBloqueioEstoque(bloqueiosIndex, e);
       const qtdBloqEmb = resumoBloq.embalado || 0;
       const saldoLivre = Math.max(0, Math.round((saldoPatio - qtdBloqEmb) * 1000) / 1000);
       const bloqTotal = resumoBloq.hasTotalBlock || saldoLivre <= 0.0005;
-      const saldo = Math.round(bloqTotal ? 0 : saldoLivre);
+      const saldoDisponivel = bloqTotal ? 0 : saldoLivre;
+      const saldo = emGal ? saldoDisponivel : Math.round(saldoDisponivel);
+      const fmtSaldo = (v) => (emGal ? formatVolume(v) : Math.round(v));
       const baseLabel =
         qtdBloqEmb > 0 && !bloqTotal
-          ? `${entradaIdMap[e.id] || "E000"} - ${e.produto_nome || ""} (${saldo} ${um} disp. · ${Math.round(qtdBloqEmb)} ${um} bloq.)`
-          : `${entradaIdMap[e.id] || "E000"} - ${e.produto_nome || ""} (${Math.round(saldoPatio)} ${um})`;
+          ? `${entradaIdMap[e.id] || "E000"} - ${e.produto_nome || ""} (${fmtSaldo(saldo)} ${um} disp. · ${fmtSaldo(qtdBloqEmb)} ${um} bloq.)`
+          : `${entradaIdMap[e.id] || "E000"} - ${e.produto_nome || ""} (${fmtSaldo(saldoPatio)} ${um})`;
       return {
         ...e,
         embalado: true,
         unidade_medida: um,
         saldo_atual: saldo,
+        saldo_litros_gal: emGal ? saldoPatioGalEmLitros(locais, saldo) : 0,
         bloqueado: bloqTotal,
         display_label: bloqTotal ? `${baseLabel} — Bloqueado` : baseLabel,
         disabled: bloqTotal,
@@ -1047,8 +1054,12 @@ export default function TransbordoModal({
         const saldo = opt.saldo_atual || 0;
         const embaladoOpt = isEstoqueEmbalado(opt);
         const unid = opt.unidade_medida || (embaladoOpt ? "kg" : "L");
+        const embaladoGal = embaladoOpt && normalizeUnidadeEntrada(unid) === "gal";
         // Embalado em massa: saldo do estoque (kg/lb) → L no formulário (exige densidade).
         const saldoOp = (() => {
+          if (embaladoGal) {
+            return embaladoSaldoToLitros(saldo, unid, densidade, opt.saldo_litros_gal);
+          }
           if (embaladoOpt && isUnidadeMassaEntrada(unid)) {
             if (!(densidade > 0)) return 0;
             return embaladoMassaToLitros(saldo, unid, densidade);
@@ -1059,10 +1070,10 @@ export default function TransbordoModal({
           return roundVolume(saldo);
         })();
         const available = roundVolume(saldoOp - consumedL);
-        // Embalado em massa: preserva UOM do estoque (kg/lb) para o save.
+        // Embalado em massa ou gal: preserva UOM do estoque para o save.
         // Demais origens: unidade operacional do formulário é L.
         const unidadeForm =
-          embaladoOpt && isUnidadeMassaEntrada(unid) ? unid : "L";
+          embaladoGal || (embaladoOpt && isUnidadeMassaEntrada(unid)) ? unid : "L";
         if (!isSelf && available <= 0) {
           if (!keepZeroSaldo) return null;
           return {

@@ -8,6 +8,8 @@ import {
   TOLERANCIA_ALINHAMENTO_MASSA_KG,
 } from "@transbordo/lib/format";
 import {
+  galToLitros,
+  litrosToGal,
   loteToKg,
   loteToLitros,
   loteUnidadeEstoque,
@@ -3440,10 +3442,19 @@ function claimVasilhameQtyAgainstPatio(
  * @param {number} [deps.saldo] Saldo operacional já calculado para o item
  *   (evita recomputar `computeEstoqueSaldo` quando a tela já o possui).
  * @param {object} [deps.saldoCtx] Contexto de `createEstoqueSaldoContext`.
+ * @param {boolean} [deps.incluirPatioOperacional] Inclui `patioOperacional`
+ *   (pátio na unidade operacional, sem o arredondamento da UOM de entrada).
  */
 export function computeEstoqueQuantidadesPorLocal(
   estoqueItem,
-  { transbordos = [], vasilhames = [], saidas = [], saldo, saldoCtx = null } = {}
+  {
+    transbordos = [],
+    vasilhames = [],
+    saidas = [],
+    saldo,
+    saldoCtx = null,
+    incluirPatioOperacional = false,
+  } = {}
 ) {
   const empty = {
     vasilhames: 0,
@@ -4220,7 +4231,77 @@ export function computeEstoqueQuantidadesPorLocal(
       tankas: qtyTankasEntrada,
     }),
     unidade: getEstoqueUnidadeEntrada(estoqueItem),
+    ...(incluirPatioOperacional ? { patioOperacional: qtyPatioOp } : {}),
   };
+}
+
+/** Registro lido do banco cujas colunas de saldo estão gravadas em galões. */
+export function isEstoquePersistidoEmGal(estoqueItem) {
+  if (normalizeUnidadeEntrada(estoqueItem?.unidade_medida) !== "gal") return false;
+  if (normalizeUnidadeEntrada(getEstoqueUnidadeEntrada(estoqueItem)) !== "gal") {
+    return false;
+  }
+  const qtd = Number(estoqueItem?.saldo_inicial ?? estoqueItem?.quantidade) || 0;
+  if (!(qtd > 0)) return true;
+  // Visões em memória podem manter unidade gal com valores já em litros.
+  return Math.abs(getEstoqueQuantidade(estoqueItem) - qtd) > 0.0005;
+}
+
+/**
+ * Saldo gravado no banco convertido para a unidade operacional.
+ * Embalado em gal fica persistido em galões; o cálculo interno usa litros.
+ * Usar somente com registros carregados diretamente do estoque.
+ */
+export function getEstoqueSaldoOperacionalPersistido(estoqueItem) {
+  const saldo = estoqueItem?.saldo_atual;
+  if (!Number.isFinite(saldo) || !isEstoquePersistidoEmGal(estoqueItem)) {
+    return saldo;
+  }
+  const inicial = Number(estoqueItem?.saldo_inicial ?? estoqueItem?.quantidade) || 0;
+  if (inicial > 0 && Math.abs(saldo - inicial) < 0.0005) {
+    return getEstoqueQuantidade(estoqueItem);
+  }
+  return galToLitros(saldo);
+}
+
+/** Distribuição por local a partir de um registro de estoque lido do banco. */
+export function computeEstoqueLocaisPersistidos(
+  estoqueItem,
+  { transbordos = [], vasilhames = [] } = {}
+) {
+  return computeEstoqueQuantidadesPorLocal(estoqueItem, {
+    transbordos,
+    vasilhames,
+    saldo: getEstoqueSaldoOperacionalPersistido(estoqueItem),
+    incluirPatioOperacional: true,
+  });
+}
+
+/**
+ * Saldo disponível do pátio (UOM de entrada) → litros operacionais para gal.
+ * Preserva os litros exatos quando o saldo livre é o pátio inteiro.
+ */
+export function saldoPatioGalEmLitros(locais, saldoLivre) {
+  const livre = Number(saldoLivre) || 0;
+  if (!(livre > 0)) return 0;
+  const patio = Number(locais?.patio) || 0;
+  const patioL = Number(locais?.patioOperacional) || 0;
+  if (patioL > 0 && Math.abs(livre - patio) < 0.0005) return roundVolume(patioL);
+  return galToLitros(livre);
+}
+
+/** Saldo do lote embalado (UOM de entrada) → volume operacional em L. */
+export function embaladoSaldoToLitros(saldo, unidade, dens, saldoLitrosGal = 0) {
+  if (normalizeUnidadeEntrada(unidade) === "gal" && Number(saldoLitrosGal) > 0) {
+    return roundVolume(saldoLitrosGal);
+  }
+  return roundVolume(
+    loteToLitros({
+      quantidade: saldo,
+      unidade_medida: unidade || "kg",
+      densidade: dens,
+    })
+  );
 }
 
 /**
@@ -4306,6 +4387,32 @@ export function listTankaIdsLinkedToEstoque(
   return { ids, codigos };
 }
 
+/** Reparte `total` entre as modalidades conforme `locais`, com soma exata. */
+function distribuirSaldoPorModalidade(total, locais) {
+  if (total <= 0) return { saldo_embalado: 0, saldo_tanque: 0, saldo_tanka: 0 };
+  const emb = Math.max(0, Number(locais?.patio) || 0);
+  const tq = Math.max(0, Number(locais?.vasilhames) || 0);
+  const tk = Math.max(0, Number(locais?.tankas) || 0);
+  const sumLoc = emb + tq + tk;
+  if (!(sumLoc > 0)) return null;
+
+  const scale = Math.abs(sumLoc - total) > 0.001 ? total / sumLoc : 1;
+  let saldo_embalado = roundQuantidade(emb * scale);
+  let saldo_tanque = roundQuantidade(tq * scale);
+  let saldo_tanka = roundQuantidade(tk * scale);
+  const residual = roundQuantidade(total - (saldo_embalado + saldo_tanque + saldo_tanka));
+  if (residual !== 0) {
+    if (saldo_tanka >= saldo_tanque && saldo_tanka >= saldo_embalado) {
+      saldo_tanka = Math.max(0, roundQuantidade(saldo_tanka + residual));
+    } else if (saldo_tanque >= saldo_embalado) {
+      saldo_tanque = Math.max(0, roundQuantidade(saldo_tanque + residual));
+    } else {
+      saldo_embalado = Math.max(0, roundQuantidade(saldo_embalado + residual));
+    }
+  }
+  return { saldo_embalado, saldo_tanque, saldo_tanka };
+}
+
 /**
  * Recalcula e persiste saldo_atual dos registros de estoque informados.
  * Se `estoqueIds` for omitido/vazio, recalcula todos.
@@ -4385,64 +4492,52 @@ export async function syncEstoqueSaldos(estoqueIds, options = {}) {
     );
 
     // Calcula distribuição física por local garantindo soma exata === saldo_final.
-    let saldo_embalado = 0;
-    let saldo_tanque = 0;
-    let saldo_tanka = 0;
-    let hasLocais = false;
-    if (saldo_final <= 0) {
-      hasLocais = true;
-    } else {
-      const locais = computeEstoqueQuantidadesPorLocal(item, {
-        transbordos: allTransbordos,
-        vasilhames: allVasilhames,
-        saidas: allSaidas,
-        saldo: saldo_final,
-        saldoCtx,
-      });
-      const emb = Math.max(0, Number(locais?.patio) || 0);
-      const tq = Math.max(0, Number(locais?.vasilhames) || 0);
-      const tk = Math.max(0, Number(locais?.tankas) || 0);
-      const sumLoc = emb + tq + tk;
-      if (sumLoc > 0) {
-        const scale = Math.abs(sumLoc - saldo_final) > 0.001 ? saldo_final / sumLoc : 1;
-        saldo_embalado = roundQuantidade(emb * scale);
-        saldo_tanque = roundQuantidade(tq * scale);
-        saldo_tanka = roundQuantidade(tk * scale);
-        const residual = roundQuantidade(
-          saldo_final - (saldo_embalado + saldo_tanque + saldo_tanka)
-        );
-        if (residual !== 0) {
-          if (saldo_tanka >= saldo_tanque && saldo_tanka >= saldo_embalado) {
-            saldo_tanka = Math.max(0, roundQuantidade(saldo_tanka + residual));
-          } else if (saldo_tanque >= saldo_embalado) {
-            saldo_tanque = Math.max(0, roundQuantidade(saldo_tanque + residual));
-          } else {
-            saldo_embalado = Math.max(0, roundQuantidade(saldo_embalado + residual));
-          }
-        }
-        hasLocais = true;
+    const locais =
+      saldo_final > 0
+        ? computeEstoqueQuantidadesPorLocal(item, {
+            transbordos: allTransbordos,
+            vasilhames: allVasilhames,
+            saidas: allSaidas,
+            saldo: saldo_final,
+            saldoCtx,
+          })
+        : null;
+    const split = distribuirSaldoPorModalidade(saldo_final, locais);
+    const hasLocais = split != null;
+    const { saldo_embalado = 0, saldo_tanque = 0, saldo_tanka = 0 } = split || {};
+
+    // Embalado em gal: colunas do banco ficam em galões (mesma UOM de saldo_inicial).
+    const persisteEmGal = normalizeUnidadeEntrada(unidade_medida) === "gal";
+    let saldoFinalPersistido = persisteEmGal ? litrosToGal(saldo_final) : saldo_final;
+    if (persisteEmGal && isEstoquePersistidoEmGal(item)) {
+      const inicialGal = Number(item.saldo_inicial ?? item.quantidade) || 0;
+      if (
+        inicialGal > 0 &&
+        saldoFinalPersistido > inicialGal &&
+        saldoFinalPersistido - inicialGal <= 0.002
+      ) {
+        saldoFinalPersistido = inicialGal;
       }
     }
+    const splitPersistido = persisteEmGal
+      ? distribuirSaldoPorModalidade(saldoFinalPersistido, locais)
+      : split;
 
-    const patch = { id: item.id, saldo_final };
-    if (hasLocais) {
-      patch.saldo_embalado = saldo_embalado;
-      patch.saldo_tanque = saldo_tanque;
-      patch.saldo_tanka = saldo_tanka;
-    }
+    const patch = { id: item.id, saldo_final: saldoFinalPersistido };
+    if (splitPersistido) Object.assign(patch, splitPersistido);
     if ((Number(item.saldo_inicial ?? item.quantidade) || 0) <= 0 && saldo_inicial > 0) {
-      patch.saldo_inicial = saldo_inicial;
+      patch.saldo_inicial = persisteEmGal ? litrosToGal(saldo_inicial) : saldo_inicial;
     }
     if (item.unidade_medida !== unidade_medida) {
       patch.unidade_medida = unidade_medida;
     }
     const splitChanged =
-      hasLocais &&
-      (Math.abs((Number(item.saldo_embalado) || 0) - saldo_embalado) > 0.001 ||
-        Math.abs((Number(item.saldo_tanque) || 0) - saldo_tanque) > 0.001 ||
-        Math.abs((Number(item.saldo_tanka) || 0) - saldo_tanka) > 0.001);
+      splitPersistido != null &&
+      Object.entries(splitPersistido).some(
+        ([coluna, valor]) => Math.abs((Number(item[coluna]) || 0) - valor) > 0.001
+      );
     if (
-      Math.abs((Number(item.saldo_final ?? item.saldo_atual) || 0) - saldo_final) > 0.001 ||
+      Math.abs((Number(item.saldo_final ?? item.saldo_atual) || 0) - saldoFinalPersistido) > 0.001 ||
       splitChanged ||
       patch.saldo_inicial != null ||
       patch.unidade_medida != null

@@ -7,7 +7,8 @@ import {
 import { entities } from '@transbordo/services/entities';
 import { listProdutos } from '@transbordo/lib/cadastroProdutosCentral';
 import { listTankas } from '@transbordo/lib/cadastroTankaCentral';
-import { isUnidadeMassaEntrada, isUnidadeVolumeEntrada, normalizeUnidadeEntrada } from "@transbordo/lib/estoqueSaldo";
+import { getEstoqueUnidadeEntrada, isUnidadeMassaEntrada, isUnidadeVolumeEntrada, normalizeUnidadeEntrada } from "@transbordo/lib/estoqueSaldo";
+import { litrosToGal } from "@transbordo/lib/conversao";
 import { findLinkedTransbordo, findAllLinkedTransbordos } from "@transbordo/lib/findLinkedTransbordo";
 import { Plus, Search, Eye, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@shared/components/ui/button";
@@ -140,14 +141,20 @@ function resolveOrigemBadge(transbordo) {
 }
 
 /** Embalado vs granel a partir das origens do OP. */
-function resolveTransbordoMedida(transbordo) {
+function resolveTransbordoMedida(transbordo, entradas = []) {
   const origens = Array.isArray(transbordo?.origens) ? transbordo.origens : [];
   for (const o of origens) {
     if (o?.tipo_origem === "embalado" || o?.embalado) {
-      return {
-        embalado: true,
-        unidade: o.unidade_medida || "kg",
-      };
+      const unidade = o.unidade_medida || "kg";
+      // OPs antigos do módulo Transbordo gravavam origem em gal como L.
+      if (normalizeUnidadeEntrada(unidade) === "l" && o.entrada_id) {
+        const est = (entradas || []).find((e) => String(e?.id) === String(o.entrada_id));
+        const umEstoque = est ? getEstoqueUnidadeEntrada(est) : "";
+        if (normalizeUnidadeEntrada(umEstoque) === "gal") {
+          return { embalado: true, unidade: umEstoque };
+        }
+      }
+      return { embalado: true, unidade };
     }
   }
   const first = origens[0];
@@ -244,7 +251,7 @@ function renderTransbordoVolumeQuantidade(
   transbordo,
   { produtos = [], entradas = [] } = {}
 ) {
-  const medida = resolveTransbordoMedida(transbordo);
+  const medida = resolveTransbordoMedida(transbordo, entradas);
   const umLabel = labelUnidadeEntrada(medida.unidade);
   const isEmbalado = Boolean(medida.embalado);
   const umIsVolume = isUnidadeVolumeEntrada(medida.unidade);
@@ -265,12 +272,16 @@ function renderTransbordoVolumeQuantidade(
   }
 
   if (isEmbalado && umIsVolume) {
+    const emGal = normalizeUnidadeEntrada(medida.unidade) === "gal";
     const volTxt =
       volumeL > 0
-        ? `${formatVolume(volumeL, { empty: "-" })} ${umLabel || "L"}`
+        ? `${formatVolume(volumeL, { empty: "-" })} L`
         : "-";
-    const qtdTxt =
-      massaKg > 0
+    const qtdTxt = emGal
+      ? volumeL > 0
+        ? `${formatVolume(litrosToGal(volumeL), { empty: "-" })} gal`
+        : "-"
+      : massaKg > 0
         ? `${formatMass(massaKg, { empty: "-" })} kg`
         : volTxt;
     return { volume: volTxt, quantidade: qtdTxt };

@@ -4,7 +4,11 @@ import {
   isContainerFractional,
   productionOfContainer,
 } from "@industrializacao/lib/fractionalSupply";
-import { isUnidadeVolumeEntrada } from "@transbordo/lib/estoqueSaldo";
+import {
+  isUnidadeVolumeEntrada,
+  normalizeUnidadeEntrada,
+} from "@transbordo/lib/estoqueSaldo";
+import { litrosToGal } from "@transbordo/lib/conversao";
 import { parseNumero } from "@transbordo/lib/format";
 import {
   getUnitPackagingCapacity,
@@ -180,7 +184,7 @@ export function resolveQuantidadeTanquePorCapacidade(
 
   if (isUnidadeVolumeEntrada(unidade)) {
     return {
-      quantidade: litros,
+      quantidade: normalizeUnidadeEntrada(unidade) === "gal" ? litrosToGal(litros) : litros,
       unidade: unidadePreferida || "L",
       litros,
     };
@@ -266,7 +270,11 @@ export function resolveQuantidadeFisicaVasilhame(
   const volL = Number(v?.volume) || 0;
 
   if (isUnidadeVolumeEntrada(unidade)) {
-    return { quantidade: volL > 0 ? volL : 0, unidade: unidadePreferida || "L" };
+    const litros = volL > 0 ? volL : 0;
+    return {
+      quantidade: normalizeUnidadeEntrada(unidade) === "gal" ? litrosToGal(litros) : litros,
+      unidade: unidadePreferida || "L",
+    };
   }
 
   const peso = Number(v?.peso_liquido) || 0;

@@ -58,8 +58,8 @@ import {
   applyPesoLiquidoForaMargem,
   getLoteQuantidadeDeclarada,
   kgToLoteUnidade,
-  loteToKg,
-  loteToLitros
+  litrosToGal,
+  loteToKg
 } from "@transbordo/lib/conversao";
 import {
   formatMass,
@@ -103,10 +103,13 @@ import {
   matchesProdutoOperacionalTanka
 } from "@transbordo/lib/produtoMatch";
 import {
-  computeEstoqueQuantidadesPorLocal,
+  computeEstoqueLocaisPersistidos,
+  embaladoSaldoToLitros,
   getEstoqueUnidadeEntrada,
   isEstoqueEmbalado,
-  isUnidadeVolumeEntrada
+  isUnidadeVolumeEntrada,
+  normalizeUnidadeEntrada,
+  saldoPatioGalEmLitros
 } from "@transbordo/lib/estoqueSaldo";
 import {
   aggregateComposicaoByLote,
@@ -179,15 +182,6 @@ function emptyEmbaladoItem() {
     saldo_atual: 0,
     volume_l: 0
   };
-}
-function embaladoSaldoToLitros(saldo, unidade, dens) {
-  return roundVolume(
-    loteToLitros({
-      quantidade: saldo,
-      unidade_medida: unidade || "kg",
-      densidade: dens
-    })
-  );
 }
 function formatLotesLabel(lotes = []) {
   const names = (lotes || []).map((l) => String(l.lote || "").trim()).filter(Boolean);
@@ -754,6 +748,7 @@ function OrdemTransbordo() {
         setEmbaladoItens((prev) => {
           const next = prev.map((it) => {
             if (!it.entradaId) return it;
+            if (isUnidadeVolumeEntrada(it.unidade_medida)) return it;
             const vol = embaladoSaldoToLitros(
               it.saldo_atual,
               it.unidade_medida,
@@ -1122,10 +1117,9 @@ function OrdemTransbordo() {
       clienteNome
     };
     return (entradas || []).filter((e) => isEstoqueEmbalado(e) && matchesProdutoOperacional(e, produtoCtx)).map((e) => {
-      const locais = computeEstoqueQuantidadesPorLocal(e, {
+      const locais = computeEstoqueLocaisPersistidos(e, {
         transbordos,
-        vasilhames,
-        saldo: e.saldo_atual
+        vasilhames
       });
       const saldoPatio = Number(locais?.patio) || 0;
       if (!(saldoPatio > 0)) return null;
@@ -1141,6 +1135,7 @@ function OrdemTransbordo() {
         embalado: true,
         unidade_medida: um,
         saldo_atual: bloqTotal ? 0 : saldoLivre,
+        saldo_litros_gal: !bloqTotal && normalizeUnidadeEntrada(um) === "gal" ? saldoPatioGalEmLitros(locais, saldoLivre) : 0,
         lote,
         densidade_entrada: densEntrada,
         bloqueado: bloqTotal,
@@ -1192,7 +1187,7 @@ function OrdemTransbordo() {
     const dens = resolveEmbaladoDensidade(row);
     const um = row?.unidade_medida || getEstoqueUnidadeEntrada(row) || "kg";
     const saldo = Number(row?.saldo_atual) || 0;
-    const volumeL = dens > 0 || isUnidadeVolumeEntrada(um) ? embaladoSaldoToLitros(saldo, um, dens) : 0;
+    const volumeL = dens > 0 || isUnidadeVolumeEntrada(um) ? embaladoSaldoToLitros(saldo, um, dens, row?.saldo_litros_gal) : 0;
     patchEmbaladoItem(
       idx,
       {
@@ -2440,6 +2435,7 @@ function OrdemTransbordo() {
                 const selectedLote = loteOpts.find((o) => o.id === item.entradaId) || embaladosComSaldo.find((o) => o.id === item.entradaId);
                 const umEntrada = item.unidade_medida || selectedLote?.unidade_medida || "kg";
                 const showVolumeHint = Boolean(item.entradaId) && !isUnidadeVolumeEntrada(umEntrada) && Number(item.volume_l) > 0;
+                const equivalenteGal = item.entradaId && normalizeUnidadeEntrada(umEntrada) === "gal" ? litrosToGal(Number(item.quantidade) || 0) : 0;
                 return /* @__PURE__ */ jsxs(
                   "div",
                   {
@@ -2517,7 +2513,14 @@ function OrdemTransbordo() {
                               disabled: embaladoSemDensidade || !item.entradaId,
                               className: INPUT_EDITABLE
                             }
-                          )
+                          ),
+                          equivalenteGal > 0 ? /* @__PURE__ */ jsx("p", { className: "text-xs text-muted-foreground tabular-nums", children: t(
+                            "painel.operacional.ordemTransbordo.galEquivalentHint",
+                            {
+                              defaultValue: "Equivale a {{quantidade}} gal",
+                              quantidade: formatQuantidade(equivalenteGal)
+                            }
+                          ) }) : null
                         ] }),
                         /* @__PURE__ */ jsxs("div", { className: "space-y-1.5", children: [
                           /* @__PURE__ */ jsxs(Label, { children: [

@@ -95,6 +95,7 @@ import {
   normalizeUnidadeEntrada,
   resolveVolumeVasilhameParaBaixa
 } from "@transbordo/lib/estoqueSaldo";
+import { litrosToGal } from "@transbordo/lib/conversao";
 import {
   healLinkedLotes,
   syncSaidaLoteDoVasilhame,
@@ -213,9 +214,11 @@ function resolveVasilhameMedida(vasilhame, transbordos = [], estoqueById = null)
   for (const t of related) {
     for (const o of t.origens || []) {
       if (o.tipo_origem === "embalado" || o.embalado) {
+        const est = estoqueById?.get(o.entrada_id);
+        const umEstoque = est ? getEstoqueUnidadeEntrada(est) : "";
         return {
           embalado: true,
-          unidade: o.unidade_medida || "kg"
+          unidade: normalizeUnidadeEntrada(umEstoque) === "gal" ? umEstoque : o.unidade_medida || "kg"
         };
       }
       if (o.entrada_id && (!o.tipo_origem || o.tipo_origem === "entrada" || o.tipo_origem === "estoque")) {
@@ -293,8 +296,9 @@ function renderVolumeQuantidadeCells(vasilhame, medida, transbordos = [], { prod
       volume: qtdVol,
       densidade
     });
-    const volTxt = qtdVol > 0 ? `${formatVolume(qtdVol, { empty: "-" })} ${umLabel || "L"}` : "-";
-    const qtdTxt = parseDensidade(densidade) > 0 && resolved2.massa > 0 ? `${formatMass(resolved2.massa, { empty: "-" })} kg` : volTxt;
+    const emGal = normalizeUnidadeEntrada(medida.unidade) === "gal";
+    const volTxt = qtdVol > 0 ? `${formatVolume(qtdVol, { empty: "-" })} L` : "-";
+    const qtdTxt = emGal ? qtdVol > 0 ? `${formatVolume(litrosToGal(qtdVol), { empty: "-" })} gal` : "-" : parseDensidade(densidade) > 0 && resolved2.massa > 0 ? `${formatMass(resolved2.massa, { empty: "-" })} kg` : volTxt;
     return {
       volume: /* @__PURE__ */ jsxs("span", { className: "inline-flex items-center whitespace-nowrap", children: [
         volTxt,

@@ -13,17 +13,20 @@ import {
 } from "@transbordo/lib/format";
 import {
   getLoteQuantidadeDeclarada,
-  loteToLitros,
+  litrosToGal,
 } from "@transbordo/lib/conversao";
 import {
   matchesProdutoOperacional,
   matchesProdutoOperacionalTanka,
 } from "@transbordo/lib/produtoMatch";
 import {
-  computeEstoqueQuantidadesPorLocal,
+  computeEstoqueLocaisPersistidos,
+  embaladoSaldoToLitros,
   getEstoqueUnidadeEntrada,
   isEstoqueEmbalado,
   isUnidadeVolumeEntrada,
+  normalizeUnidadeEntrada,
+  saldoPatioGalEmLitros,
 } from "@transbordo/lib/estoqueSaldo";
 import { Button } from "@shared/components/ui/button";
 import {
@@ -39,17 +42,6 @@ import NumberInputBr from "@transbordo/components/NumberInputBr";
 import DateInputBr from "@transbordo/components/cadastro/DateInputBr";
 import SearchableSelect from "@transbordo/components/cadastro/SearchableSelect";
 import { UNIDADES } from "@transbordo/components/entrada/LoteBlock";
-
-/** Saldo do estoque embalado (UOM de entrada) → litros operacionais. */
-function embaladoSaldoToLitros(saldo, unidade, dens) {
-  return roundVolume(
-    loteToLitros({
-      quantidade: saldo,
-      unidade_medida: unidade || "kg",
-      densidade: dens,
-    })
-  );
-}
 
 const INPUT_EDITABLE = "bg-card";
 
@@ -320,10 +312,9 @@ export default function ValidacaoOrdemEnvaseEditor({
         (e) => isEstoqueEmbalado(e) && matchesProdutoOperacional(e, produtoCtx)
       )
       .map((e) => {
-        const locais = computeEstoqueQuantidadesPorLocal(e, {
+        const locais = computeEstoqueLocaisPersistidos(e, {
           transbordos,
           vasilhames,
-          saldo: e.saldo_atual,
         });
         const saldoPatio = Number(locais?.patio) || 0;
         if (!(saldoPatio > 0)) return null;
@@ -335,6 +326,10 @@ export default function ValidacaoOrdemEnvaseEditor({
           embalado: true,
           unidade_medida: um,
           saldo_atual: saldoPatio,
+          saldo_litros_gal:
+            normalizeUnidadeEntrada(um) === "gal"
+              ? saldoPatioGalEmLitros(locais, saldoPatio)
+              : 0,
           lote: loteLabel,
           display_label: `${loteLabel} - ${formatQuantidade(saldoPatio)} ${um}`,
         };
@@ -385,6 +380,11 @@ export default function ValidacaoOrdemEnvaseEditor({
               lote: current.lote || "",
               unidade_medida: um,
               saldo_atual: saldo,
+              saldo_litros_gal:
+                normalizeUnidadeEntrada(um) === "gal" &&
+                litrosToGal(current.volume_l) === saldo
+                  ? Number(current.volume_l) || 0
+                  : 0,
               display_label: `${current.lote || "—"} - ${formatQuantidade(saldo)} ${um}`,
             },
             ...opts,
@@ -505,7 +505,7 @@ export default function ValidacaoOrdemEnvaseEditor({
             0;
           const volumeL =
             dens > 0 || isUnidadeVolumeEntrada(um)
-              ? embaladoSaldoToLitros(saldo, um, dens)
+              ? embaladoSaldoToLitros(saldo, um, dens, row.saldo_litros_gal)
               : 0;
           return {
             ...o,

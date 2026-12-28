@@ -13,7 +13,7 @@ import { assertLotesDisponiveis, assertOrigensNaoBloqueadas } from "@industriali
 import { listBloqueiosAtivos, peekBloqueiosAtivos, indexBloqueiosAtivos, getResumoBloqueioEstoque, getBloqueioVasilhame, isTankaLoteBloqueado, BLOQUEIOS_CHANGED_EVENT, } from "@shared/lib/bloqueiosSaldo";
 import { distributeByWeights, formatVolume, formatMass, parseDensidade, roundVolume, roundMass, kgLotesToLitrosInteiros, qtdEmbalagensFromVolume, litrosFromMassaKg, massaKgFromLitrosOperacionais, resolveMassaOperacionalKg, } from "@transbordo/lib/format";
 import { loteToKg, loteToLitros, saldoKgToLitros, applyPesoLiquidoForaMargem } from "@transbordo/lib/conversao";
-import { computeDisponivelTransbordo, computeEstoqueQuantidadesPorLocal, isEstoqueEmbalado, isUnidadeMassaEntrada, normalizeUnidadeEntrada, } from "@transbordo/lib/estoqueSaldo";
+import { computeDisponivelTransbordo, computeEstoqueLocaisPersistidos, embaladoSaldoToLitros, getEstoqueUnidadeEntrada, isEstoqueEmbalado, isUnidadeMassaEntrada, normalizeUnidadeEntrada, saldoPatioGalEmLitros, } from "@transbordo/lib/estoqueSaldo";
 import { findAllLinkedTransbordos, multipleTransbordosMessage, } from "@transbordo/lib/findLinkedTransbordo";
 import { buildEstoqueDisplayCodigoMap } from "@transbordo/lib/entradaCodigo";
 import { densFromEntradasByLote } from "@transbordo/lib/densidadeOperacional";
@@ -766,28 +766,32 @@ export default function TransbordoModal({ open, onClose, onSave, editingTransbor
         .filter((e) => isEstoqueEmbalado(e) &&
         (e.produto_id === produtoId || e.produto_nome === produtoNome))
         .map((e) => {
-        const locais = computeEstoqueQuantidadesPorLocal(e, {
+        const locais = computeEstoqueLocaisPersistidos(e, {
             transbordos,
             vasilhames,
-            saldo: e.saldo_atual,
         });
         const saldoPatio = Number(locais?.patio) || 0;
         if (saldoPatio <= 0)
             return null;
-        const um = e.unidade_medida || locais.unidade || "kg";
+        const umEntrada = getEstoqueUnidadeEntrada(e);
+        const emGal = normalizeUnidadeEntrada(umEntrada) === "gal";
+        const um = emGal ? umEntrada : e.unidade_medida || locais.unidade || "kg";
         const resumoBloq = getResumoBloqueioEstoque(bloqueiosIndex, e);
         const qtdBloqEmb = resumoBloq.embalado || 0;
         const saldoLivre = Math.max(0, Math.round((saldoPatio - qtdBloqEmb) * 1000) / 1000);
         const bloqTotal = resumoBloq.hasTotalBlock || saldoLivre <= 0.0005;
-        const saldo = Math.round(bloqTotal ? 0 : saldoLivre);
+        const saldoDisponivel = bloqTotal ? 0 : saldoLivre;
+        const saldo = emGal ? saldoDisponivel : Math.round(saldoDisponivel);
+        const fmtSaldo = (v) => (emGal ? formatVolume(v) : Math.round(v));
         const baseLabel = qtdBloqEmb > 0 && !bloqTotal
-            ? `${entradaIdMap[e.id] || "E000"} - ${e.produto_nome || ""} (${saldo} ${um} disp. · ${Math.round(qtdBloqEmb)} ${um} bloq.)`
-            : `${entradaIdMap[e.id] || "E000"} - ${e.produto_nome || ""} (${Math.round(saldoPatio)} ${um})`;
+            ? `${entradaIdMap[e.id] || "E000"} - ${e.produto_nome || ""} (${fmtSaldo(saldo)} ${um} disp. · ${fmtSaldo(qtdBloqEmb)} ${um} bloq.)`
+            : `${entradaIdMap[e.id] || "E000"} - ${e.produto_nome || ""} (${fmtSaldo(saldoPatio)} ${um})`;
         return {
             ...e,
             embalado: true,
             unidade_medida: um,
             saldo_atual: saldo,
+            saldo_litros_gal: emGal ? saldoPatioGalEmLitros(locais, saldo) : 0,
             bloqueado: bloqTotal,
             display_label: bloqTotal ? `${baseLabel} — Bloqueado` : baseLabel,
             disabled: bloqTotal,
@@ -845,8 +849,12 @@ export default function TransbordoModal({ open, onClose, onSave, editingTransbor
             const saldo = opt.saldo_atual || 0;
             const embaladoOpt = isEstoqueEmbalado(opt);
             const unid = opt.unidade_medida || (embaladoOpt ? "kg" : "L");
+            const embaladoGal = embaladoOpt && normalizeUnidadeEntrada(unid) === "gal";
             // Embalado em massa: saldo do estoque (kg/lb) → L no formulário (exige densidade).
             const saldoOp = (() => {
+                if (embaladoGal) {
+                    return embaladoSaldoToLitros(saldo, unid, densidade, opt.saldo_litros_gal);
+                }
                 if (embaladoOpt && isUnidadeMassaEntrada(unid)) {
                     if (!(densidade > 0))
                         return 0;
@@ -858,9 +866,9 @@ export default function TransbordoModal({ open, onClose, onSave, editingTransbor
                 return roundVolume(saldo);
             })();
             const available = roundVolume(saldoOp - consumedL);
-            // Embalado em massa: preserva UOM do estoque (kg/lb) para o save.
+            // Embalado em massa ou gal: preserva UOM do estoque para o save.
             // Demais origens: unidade operacional do formulário é L.
-            const unidadeForm = embaladoOpt && isUnidadeMassaEntrada(unid) ? unid : "L";
+            const unidadeForm = embaladoGal || (embaladoOpt && isUnidadeMassaEntrada(unid)) ? unid : "L";
             if (!isSelf && available <= 0) {
                 if (!keepZeroSaldo)
                     return null;

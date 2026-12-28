@@ -2623,6 +2623,7 @@
         "addVasilhameItem": "Adicionar tanque",
         "addEmbaladoItem": "Adicionar lote",
         "loteVolumeHint": "Volume do lote: {{volume}} L",
+        "galEquivalentHint": "Equivale a {{quantidade}} gal",
         "tankaItemLabel": "Origem {{n}}",
         "tankaTotalVolume": "Volume total das origens",
         "granel": {

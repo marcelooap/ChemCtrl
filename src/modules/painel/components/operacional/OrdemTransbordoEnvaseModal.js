@@ -52,6 +52,8 @@ function embaladoLitrosToMassa(qtyL, unidade, dens, massaPreferida = 0) {
     if (!(vol > 0) || !(dens > 0))
         return 0;
     const um = normalizeUnidadeEntrada(unidade);
+    if (um === "gal")
+        return roundMass(vol * dens);
     const preferidaKg = um === "lb"
         ? roundMass((Number(massaPreferida) || 0) * 0.453592)
         : roundMass(massaPreferida);
@@ -743,7 +745,9 @@ submitLabel = null, }) {
                 // Massa do saldo (não L×dens): 1.000 kg @ 1,09 → 917 L → 1.000 kg.
                 const massaOrigem = dens > 0
                     ? embaladoLitrosToMassa(vol, um, dens, saldoAtual)
-                    : roundMass(saldoAtual);
+                    : normalizeUnidadeEntrada(um) === "gal"
+                        ? 0
+                        : roundMass(saldoAtual);
                 return {
                     _uid: uid,
                     tipo_origem: "embalado",

@@ -6,7 +6,19 @@ import {
 import { resolveTipoRecebimento } from "@transbordo/lib/tipoRecebimento";
 
 const LB_TO_KG = 0.453592;
-const GAL_TO_L = 3.78541;
+export const GAL_TO_L = 3.78541;
+
+/** Galões → litros (3 casas). */
+export function galToLitros(gal) {
+  const v = Number(gal) || 0;
+  return v > 0 ? roundQuantidade(v * GAL_TO_L) : 0;
+}
+
+/** Litros → galões (3 casas). */
+export function litrosToGal(litros) {
+  const v = Number(litros) || 0;
+  return v > 0 ? roundQuantidade(v / GAL_TO_L) : 0;
+}
 
 /**
  * Converte a quantidade do lote para a unidade operacional do estoque.
@@ -74,6 +86,9 @@ export const loteToLitros = (lote) => {
     case "gal":
     case "gallon":
     case "gallons":
+    case "galão":
+    case "galoes":
+    case "galões":
       return roundQuantidade(lQtd * GAL_TO_L);
     case "kg":
     case "kgs":

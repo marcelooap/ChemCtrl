@@ -6,7 +6,7 @@ import {
 import { resolveTipoRecebimentoEstoque } from "@transbordo/lib/tipoRecebimento";
 import {
   isEstoqueEmbalado,
-  computeEstoqueQuantidadesPorLocal,
+  computeEstoqueLocaisPersistidos,
 } from "@transbordo/lib/estoqueSaldo";
 import {
   computeTankaSaldo,
@@ -655,10 +655,9 @@ export function filterProdutosByOrigem({
         resolveTipoRecebimentoEstoque(e) === "embalado" ||
         isEstoqueEmbalado(e);
       if (!isEmb) return false;
-      const locais = computeEstoqueQuantidadesPorLocal(e, {
+      const locais = computeEstoqueLocaisPersistidos(e, {
         transbordos,
         vasilhames,
-        saldo: e.saldo_atual,
       });
       return (Number(locais?.patio) || 0) > 0;
     });

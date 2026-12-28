@@ -6,6 +6,7 @@ import { persistTransbordo } from "@transbordo/lib/persistTransbordo";
 import {
   getLoteQuantidadeDeclarada,
   kgToLoteUnidade,
+  litrosToGal,
 } from "@transbordo/lib/conversao";
 import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
 import {
@@ -681,11 +682,16 @@ export function buildEnvaseEditModelFromValidacao(validacao) {
     origemTipoOperacional === "embalado"
       ? origens.map((o) => {
           const qtyL = volumeOrigemParaLitros(o, dens);
+          const saldoDisponivel = Number(o.saldo_disponivel) || 0;
           return {
             entrada_id: o.entrada_id || null,
             lote: o.lote || "",
             unidade_medida: o.unidade_medida || "kg",
-            saldo_atual: Number(o.saldo_disponivel) || 0,
+            // saldo_disponivel de origem em gal é gravado em litros.
+            saldo_atual:
+              normalizeUnidadeEntrada(o.unidade_medida) === "gal"
+                ? litrosToGal(saldoDisponivel)
+                : saldoDisponivel,
             volume_l: qtyL,
             quantidade: qtyL > 0 ? qtyL : "",
           };

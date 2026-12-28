@@ -57,8 +57,8 @@ import {
   applyPesoLiquidoForaMargem,
   getLoteQuantidadeDeclarada,
   kgToLoteUnidade,
+  litrosToGal,
   loteToKg,
-  loteToLitros,
 } from "@transbordo/lib/conversao";
 import {
   formatMass,
@@ -102,10 +102,13 @@ import {
   matchesProdutoOperacionalTanka,
 } from "@transbordo/lib/produtoMatch";
 import {
-  computeEstoqueQuantidadesPorLocal,
+  computeEstoqueLocaisPersistidos,
+  embaladoSaldoToLitros,
   getEstoqueUnidadeEntrada,
   isEstoqueEmbalado,
   isUnidadeVolumeEntrada,
+  normalizeUnidadeEntrada,
+  saldoPatioGalEmLitros,
 } from "@transbordo/lib/estoqueSaldo";
 import {
   aggregateComposicaoByLote,
@@ -186,17 +189,6 @@ function emptyEmbaladoItem() {
     saldo_atual: 0,
     volume_l: 0,
   };
-}
-
-/** Converte saldo do lote embalado (UOM de entrada) → volume operacional em L. */
-function embaladoSaldoToLitros(saldo, unidade, dens) {
-  return roundVolume(
-    loteToLitros({
-      quantidade: saldo,
-      unidade_medida: unidade || "kg",
-      densidade: dens,
-    })
-  );
 }
 
 function formatLotesLabel(lotes = []) {
@@ -885,6 +877,7 @@ export default function OrdemTransbordo() {
         setEmbaladoItens((prev) => {
           const next = prev.map((it) => {
             if (!it.entradaId) return it;
+            if (isUnidadeVolumeEntrada(it.unidade_medida)) return it;
             const vol = embaladoSaldoToLitros(
               it.saldo_atual,
               it.unidade_medida,
@@ -1338,10 +1331,9 @@ export default function OrdemTransbordo() {
     return (entradas || [])
       .filter((e) => isEstoqueEmbalado(e) && matchesProdutoOperacional(e, produtoCtx))
       .map((e) => {
-        const locais = computeEstoqueQuantidadesPorLocal(e, {
+        const locais = computeEstoqueLocaisPersistidos(e, {
           transbordos,
           vasilhames,
-          saldo: e.saldo_atual,
         });
         const saldoPatio = Number(locais?.patio) || 0;
         if (!(saldoPatio > 0)) return null;
@@ -1361,6 +1353,10 @@ export default function OrdemTransbordo() {
           embalado: true,
           unidade_medida: um,
           saldo_atual: bloqTotal ? 0 : saldoLivre,
+          saldo_litros_gal:
+            !bloqTotal && normalizeUnidadeEntrada(um) === "gal"
+              ? saldoPatioGalEmLitros(locais, saldoLivre)
+              : 0,
           lote,
           densidade_entrada: densEntrada,
           bloqueado: bloqTotal,
@@ -1438,7 +1434,7 @@ export default function OrdemTransbordo() {
     const saldo = Number(row?.saldo_atual) || 0;
     const volumeL =
       dens > 0 || isUnidadeVolumeEntrada(um)
-        ? embaladoSaldoToLitros(saldo, um, dens)
+        ? embaladoSaldoToLitros(saldo, um, dens, row?.saldo_litros_gal)
         : 0;
     patchEmbaladoItem(
       idx,
@@ -2912,6 +2908,10 @@ export default function OrdemTransbordo() {
                         Boolean(item.entradaId) &&
                         !isUnidadeVolumeEntrada(umEntrada) &&
                         Number(item.volume_l) > 0;
+                      const equivalenteGal =
+                        item.entradaId && normalizeUnidadeEntrada(umEntrada) === "gal"
+                          ? litrosToGal(Number(item.quantidade) || 0)
+                          : 0;
                       return (
                         <div
                           key={item.key}
@@ -2994,6 +2994,17 @@ export default function OrdemTransbordo() {
                                 disabled={embaladoSemDensidade || !item.entradaId}
                                 className={INPUT_EDITABLE}
                               />
+                              {equivalenteGal > 0 ? (
+                                <p className="text-xs text-muted-foreground tabular-nums">
+                                  {t(
+                                    "painel.operacional.ordemTransbordo.galEquivalentHint",
+                                    {
+                                      defaultValue: "Equivale a {{quantidade}} gal",
+                                      quantidade: formatQuantidade(equivalenteGal),
+                                    }
+                                  )}
+                                </p>
+                              ) : null}
                             </div>
                             <div className="space-y-1.5">
                               <Label>

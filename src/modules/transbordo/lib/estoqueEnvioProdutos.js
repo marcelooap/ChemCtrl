@@ -11,6 +11,7 @@ import {
   roundQuantidade,
   roundVolume,
 } from "@transbordo/lib/format";
+import { GAL_TO_L, galToLitros, litrosToGal } from "@transbordo/lib/conversao";
 import { asLoteList } from "@transbordo/lib/lotesList";
 import {
   entradaByIdMap,
@@ -209,10 +210,18 @@ export function converterQuantidadeEntreUom(qty, unidadeOrigem, unidadeAlvo, den
   if (!(q > 0)) return 0;
   const fromVol = isUnidadeVolumeEntrada(unidadeOrigem);
   const toVol = isUnidadeVolumeEntrada(unidadeAlvo);
+  const fromGal = normalizeUnidadeEntrada(unidadeOrigem) === "gal";
+  const toGal = normalizeUnidadeEntrada(unidadeAlvo) === "gal";
+  if (fromVol && toVol) {
+    if (fromGal && !toGal) return galToLitros(q);
+    if (!fromGal && toGal) return litrosToGal(q);
+    return q;
+  }
   if (fromVol === toVol) return q;
   const dens = parseDensidade(densidade);
   if (!(dens > 0) || dens >= 20) return 0;
-  return toVol ? roundQuantidade(q / dens) : roundQuantidade(q * dens);
+  if (toVol) return roundQuantidade(q / dens / (toGal ? GAL_TO_L : 1));
+  return roundQuantidade(q * (fromGal ? GAL_TO_L : 1) * dens);
 }
 
 /**
@@ -255,7 +264,9 @@ export function converterFonteParaUnidade(fonte, unidadeAlvo) {
   const densidadeValida = dens > 0 && dens < 20;
   const isEmbalado =
     fonte.tipo_recebimento === "embalado" || fonte.embalado === true;
-  if (isEmbalado && !densidadeValida) {
+  const ambosVolume =
+    isUnidadeVolumeEntrada(origem) && isUnidadeVolumeEntrada(alvo);
+  if (isEmbalado && !densidadeValida && !ambosVolume) {
     return { ...fonte, unidade: alvo };
   }
 
@@ -328,6 +339,9 @@ export function normalizarGruposComMisturaUom(fontes) {
     if (!canon) return f;
     const sameAxis =
       isUnidadeVolumeEntrada(f.unidade) === isUnidadeVolumeEntrada(canon);
+    if (sameAxis && normalizeUnidadeEntrada(f.unidade) === "gal") {
+      return converterFonteParaUnidade(f, canon);
+    }
     if (sameAxis) {
       return {
         ...f,
