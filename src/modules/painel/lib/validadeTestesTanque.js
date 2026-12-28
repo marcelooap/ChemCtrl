@@ -132,28 +132,31 @@ export function normalizeTestesConfig(raw) {
 
 /**
  * Valida as linhas "destino + color cod + testes" da verificação.
- * Cada destino tem um ou mais testes, com nome, validade e prazo próprios.
- * Color Cod continua opcional e vale para o destino inteiro.
+ * Os testes são opcionais: destino sem testes fica cadastrado e a expedição
+ * não exige conferência de validade para ele. Quando houver teste, nome,
+ * validade e prazo são obrigatórios. Color Cod continua opcional e vale
+ * para o destino inteiro.
  *
  * @param {Array<{
  *   destino?: string,
  *   color_cod?: string|null,
  *   testes?: Array<{ nome?: string, dias?: string|number, validade?: string|number }>,
  * }>} rows
+ * @param {string[]} [knownList] destinos ativos do cadastro; sem a lista, usa o cache já carregado
  * @returns {{
  *   ok: boolean,
  *   errors: Array<{ index: number, testeIndex?: number, field: string, code: string }>,
  *   items: Array<{ destino: string, color_cod: string|null, testes: Array<{ nome: string, dias: number, validade: number }> }>,
  * }} `items` traz apenas as linhas válidas, já normalizadas.
  */
-export function validarPrazosPorDestino(rows = []) {
+export function validarPrazosPorDestino(rows = [], knownList) {
   const errors = [];
   const items = [];
   const seen = new Set();
 
   (rows || []).forEach((row, index) => {
     const destinoRaw = String(row?.destino ?? '').trim();
-    const destino = normalizeDestino(destinoRaw);
+    const destino = normalizeDestino(destinoRaw, knownList);
     const key = destinoKey(destino);
     const rowErrors = [];
 
@@ -176,63 +179,59 @@ export function validarPrazosPorDestino(rows = []) {
     const testes = Array.isArray(row?.testes) ? row.testes : [];
     const cleanTestes = [];
     const seenTestes = new Set();
-    if (testes.length === 0) {
-      rowErrors.push({ index, field: 'testes', code: PRAZO_DESTINO_ERROR.TESTES_REQUIRED });
-    } else {
-      testes.forEach((teste, testeIndex) => {
-        const nome = String(teste?.nome ?? '').trim();
-        const nomeKey = testeNomeKey(nome);
-        const checkKey = validadeTesteCheckKey(nome);
-        let nomeOk = false;
-        if (!nomeKey) {
-          rowErrors.push({
-            index,
-            testeIndex,
-            field: 'nome',
-            code: PRAZO_DESTINO_ERROR.TESTE_NOME_REQUIRED,
-          });
-        } else if (nome.length > TESTE_NOME_MAX) {
-          rowErrors.push({
-            index,
-            testeIndex,
-            field: 'nome',
-            code: PRAZO_DESTINO_ERROR.TESTE_NOME_LONG,
-          });
-        } else if (seenTestes.has(checkKey)) {
-          rowErrors.push({
-            index,
-            testeIndex,
-            field: 'nome',
-            code: PRAZO_DESTINO_ERROR.DUPLICATE_TESTE,
-          });
-        } else {
-          seenTestes.add(checkKey);
-          nomeOk = true;
-        }
+    testes.forEach((teste, testeIndex) => {
+      const nome = String(teste?.nome ?? '').trim();
+      const nomeKey = testeNomeKey(nome);
+      const checkKey = validadeTesteCheckKey(nome);
+      let nomeOk = false;
+      if (!nomeKey) {
+        rowErrors.push({
+          index,
+          testeIndex,
+          field: 'nome',
+          code: PRAZO_DESTINO_ERROR.TESTE_NOME_REQUIRED,
+        });
+      } else if (nome.length > TESTE_NOME_MAX) {
+        rowErrors.push({
+          index,
+          testeIndex,
+          field: 'nome',
+          code: PRAZO_DESTINO_ERROR.TESTE_NOME_LONG,
+        });
+      } else if (seenTestes.has(checkKey)) {
+        rowErrors.push({
+          index,
+          testeIndex,
+          field: 'nome',
+          code: PRAZO_DESTINO_ERROR.DUPLICATE_TESTE,
+        });
+      } else {
+        seenTestes.add(checkKey);
+        nomeOk = true;
+      }
 
-        const dias = parsePrazoDias(teste?.dias);
-        const validade = parsePrazoDias(teste?.validade);
-        if (dias == null) {
-          rowErrors.push({
-            index,
-            testeIndex,
-            field: 'dias',
-            code: PRAZO_DESTINO_ERROR.TESTE_PRAZO_INVALID,
-          });
-        }
-        if (validade == null) {
-          rowErrors.push({
-            index,
-            testeIndex,
-            field: 'validade',
-            code: PRAZO_DESTINO_ERROR.TESTE_VALIDADE_INVALID,
-          });
-        }
-        if (dias != null && validade != null && nomeOk) {
-          cleanTestes.push({ nome, dias, validade });
-        }
-      });
-    }
+      const dias = parsePrazoDias(teste?.dias);
+      const validade = parsePrazoDias(teste?.validade);
+      if (dias == null) {
+        rowErrors.push({
+          index,
+          testeIndex,
+          field: 'dias',
+          code: PRAZO_DESTINO_ERROR.TESTE_PRAZO_INVALID,
+        });
+      }
+      if (validade == null) {
+        rowErrors.push({
+          index,
+          testeIndex,
+          field: 'validade',
+          code: PRAZO_DESTINO_ERROR.TESTE_VALIDADE_INVALID,
+        });
+      }
+      if (dias != null && validade != null && nomeOk) {
+        cleanTestes.push({ nome, dias, validade });
+      }
+    });
 
     if (rowErrors.length > 0) errors.push(...rowErrors);
     else items.push({ destino, color_cod, testes: cleanTestes });

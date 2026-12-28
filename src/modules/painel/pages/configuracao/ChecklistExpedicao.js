@@ -16,6 +16,7 @@ import ConfigBackLink from '@painel/components/configuracao/ConfigBackLink';
 import { DEFAULT_VALIDADE_TESTES_CONFIG, createTempItemId, getDefaultChecklistDescricoes, isChecklistExpedicaoConfigAvailable, isChecklistExpedicaoDestinosAvailable, isChecklistExpedicaoTableAvailable, isChecklistExpedicaoTanqueVazioAvailable, isChecklistExpedicaoTestesAvailable, listChecklistExpedicaoClientes, loadChecklistExpedicaoConfigPage, saveChecklistExpedicao, saveChecklistExpedicaoConfig, } from '@painel/lib/checklistExpedicaoConfig';
 import { VALIDADE_TESTES_PRAZO_MAX_DIAS, VALIDADE_TESTES_PRAZO_MIN_DIAS, normalizePrazoDias, parsePrazoDias, validarPrazosPorDestino, } from '@painel/lib/validadeTestesTanque';
 import { persistClienteSelecionado } from '@painel/lib/saidaClientes';
+import { listDestinosAtivosNomes } from '@transbordo/lib/saidaDestinos';
 import checklistSql from '@transbordo/sql/039_t_checklist_expedicao_itens.sql?raw';
 import checklistConfigSql from '@transbordo/sql/040_t_checklist_expedicao_config.sql?raw';
 import checklistDestinosSql from '@transbordo/sql/042_t_checklist_expedicao_validade_destinos.sql?raw';
@@ -281,7 +282,8 @@ export default function ChecklistExpedicao() {
                 });
                 return;
             }
-            destinosValidation = validarPrazosPorDestino(config.destinos);
+            const destinosConhecidos = await listDestinosAtivosNomes().catch(() => undefined);
+            destinosValidation = validarPrazosPorDestino(config.destinos, destinosConhecidos);
             if (config.ativo && !destinosValidation.ok) {
                 setTipoCarga('cheio');
                 setShowDestinoErrors(true);

@@ -12,7 +12,6 @@ import { AlertTriangle, Check, ClipboardList, Download, Files, FileText, Loader2
 import { formatMass, formatVolume } from "@transbordo/lib/format";
 import { alignSaidaItemVolumeToVasilhame, healSaidaVolumesFromVasilhames, refreshSaidaItemMassaFromVasilhame, resolveVasilhameLoteDatas, } from "@transbordo/lib/vasilhameComposicao";
 import { isValidadeIndeterminada } from "@transbordo/lib/entradaForm";
-import { getSignedFileUrl } from "@industrializacao/api/storage";
 import { formatQtdEmbalagens, loadConvencionalLabelContext, printSaidaAgendamento, } from "@transbordo/lib/printSaidaAgendamento";
 import { applySaidaItemDevalidacao } from "@transbordo/lib/saidaFiscal";
 import { TIPO_EMBALADO, TIPO_CONVENCIONAL, TIPO_IND_VASILHAME, TIPO_IND_RETORNO_MP, tipoItemLabel, isSaidaItemEmbalagemUnitaria, formatSaidaItemLote, formatSaidaItemEmbalagem, resolveItemOrigem, isSaidaValidadaNoModulo, isSaidaCancelada, isItemValidadoParaExibicao, itemFoiBaixado, itemTemFlagValidadoOrfao, saidaTemItemPendenteNoModulo, isTanqueVazioItem, descricaoCarregamentoGenerico, isItemSaidaVazio, calcSaidaQuantidadeTotal, aggregateUnitarioSaidaItens, isSaidaModuloPainel, } from "@transbordo/lib/saidaOrigem";
@@ -152,18 +151,8 @@ function checklistItemsProntos(checklistItems, saida, itens) {
     });
     return ready;
 }
-async function signedChecklistFotos(item) {
-    const urls = [];
-    for (const path of item?.fotos || []) {
-        try {
-            const signed = await getSignedFileUrl(path);
-            urls.push(signed || path);
-        }
-        catch {
-            urls.push(path);
-        }
-    }
-    return urls;
+function checklistFotoPaths(item) {
+    return (item?.fotos || []).filter(Boolean);
 }
 function formatCarregamentoQuando(agendamento) {
     const hora = String(agendamento?.hora_carregamento || "").trim();
@@ -236,6 +225,9 @@ canEditCarregamento = false, onEditCarregamento, }) {
         setDevalidando(false);
         setLoadedChecklistItems(null);
         setChecklistStatusLoading(false);
+        if (open) {
+            import("@painel/lib/pdfChecklistItem");
+        }
     }, [open, saida?.id]);
     // A listagem de agendamentos omite checklist_respostas (JSONB pesado).
     // Sem hidratar ao abrir, a coluna Checklist fica "Aguardando" mesmo após a conferência.
@@ -642,7 +634,7 @@ canEditCarregamento = false, onEditCarregamento, }) {
             await generateChecklistItemPDF({
                 item,
                 saida,
-                fotoUrls: await signedChecklistFotos(item),
+                fotoUrls: checklistFotoPaths(item),
                 t,
                 language: i18n.language,
             });
@@ -670,7 +662,7 @@ canEditCarregamento = false, onEditCarregamento, }) {
                 saida,
                 t,
                 language: i18n.language,
-                resolveFotoUrls: signedChecklistFotos,
+                resolveFotoUrls: checklistFotoPaths,
             });
         }
         catch (err) {

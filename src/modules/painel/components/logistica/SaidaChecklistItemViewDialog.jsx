@@ -11,7 +11,6 @@ import {
 import { Button } from '@shared/components/ui/button';
 import { cn } from '@shared/lib/utils';
 import SignedImage from '@industrializacao/components/SignedImage';
-import { getSignedFileUrl } from '@industrializacao/api/storage';
 import ChecklistPhotoPreview from '@painel/components/comercial/ChecklistPhotoPreview';
 import {
   CHECK_ANSWER,
@@ -141,20 +140,11 @@ export default function SaidaChecklistItemViewDialog({
   const handlePrint = async () => {
     setPrinting(true);
     try {
-      const fotoUrls = [];
-      for (const path of item.fotos || []) {
-        try {
-          const signed = await getSignedFileUrl(path);
-          fotoUrls.push(signed || path);
-        } catch {
-          fotoUrls.push(path);
-        }
-      }
       const { generateChecklistItemPDF } = await import('@painel/lib/pdfChecklistItem');
       await generateChecklistItemPDF({
         item,
         saida,
-        fotoUrls,
+        fotoUrls: (item.fotos || []).filter(Boolean),
         t,
         language: i18n.language,
       });

@@ -42,7 +42,6 @@ import {
   resolveVasilhameLoteDatas,
 } from "@transbordo/lib/vasilhameComposicao";
 import { isValidadeIndeterminada } from "@transbordo/lib/entradaForm";
-import { getSignedFileUrl } from "@industrializacao/api/storage";
 import {
   formatQtdEmbalagens,
   loadConvencionalLabelContext,
@@ -238,17 +237,8 @@ function checklistItemsProntos(checklistItems, saida, itens) {
   return ready;
 }
 
-async function signedChecklistFotos(item) {
-  const urls = [];
-  for (const path of item?.fotos || []) {
-    try {
-      const signed = await getSignedFileUrl(path);
-      urls.push(signed || path);
-    } catch {
-      urls.push(path);
-    }
-  }
-  return urls;
+function checklistFotoPaths(item) {
+  return (item?.fotos || []).filter(Boolean);
 }
 
 function formatCarregamentoQuando(agendamento) {
@@ -407,6 +397,9 @@ export default function SaidaViewDialog({
     setDevalidando(false);
     setLoadedChecklistItems(null);
     setChecklistStatusLoading(false);
+    if (open) {
+      import("@painel/lib/pdfChecklistItem");
+    }
   }, [open, saida?.id]);
 
   // A listagem de agendamentos omite checklist_respostas (JSONB pesado).
@@ -889,7 +882,7 @@ export default function SaidaViewDialog({
       await generateChecklistItemPDF({
         item,
         saida,
-        fotoUrls: await signedChecklistFotos(item),
+        fotoUrls: checklistFotoPaths(item),
         t,
         language: i18n.language,
       });
@@ -916,7 +909,7 @@ export default function SaidaViewDialog({
         saida,
         t,
         language: i18n.language,
-        resolveFotoUrls: signedChecklistFotos,
+        resolveFotoUrls: checklistFotoPaths,
       });
     } catch (err) {
       toast({

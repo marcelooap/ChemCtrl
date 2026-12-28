@@ -6,7 +6,6 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, } from 
 import { Button } from '@shared/components/ui/button';
 import { cn } from '@shared/lib/utils';
 import SignedImage from '@industrializacao/components/SignedImage';
-import { getSignedFileUrl } from '@industrializacao/api/storage';
 import ChecklistPhotoPreview from '@painel/components/comercial/ChecklistPhotoPreview';
 import { CHECK_ANSWER, CHECKLIST_KIND, CHECKLIST_STATUS, ESLINGA_COLOR_SECTION, VALIDADE_TESTES_SECTION, checkDefLabel, checkDefsForItem, itemHasNoConfiguredChecklist, normalizeCheckValue, } from '@painel/lib/carregamentoChecklistConfig';
 import { COLOR_COD_TEXT_CLASS, formatDataLimiteTestes, } from '@painel/lib/validadeTestesTanque';
@@ -69,21 +68,11 @@ export default function SaidaChecklistItemViewDialog({ open, onClose, item, said
     const handlePrint = async () => {
         setPrinting(true);
         try {
-            const fotoUrls = [];
-            for (const path of item.fotos || []) {
-                try {
-                    const signed = await getSignedFileUrl(path);
-                    fotoUrls.push(signed || path);
-                }
-                catch {
-                    fotoUrls.push(path);
-                }
-            }
             const { generateChecklistItemPDF } = await import('@painel/lib/pdfChecklistItem');
             await generateChecklistItemPDF({
                 item,
                 saida,
-                fotoUrls,
+                fotoUrls: (item.fotos || []).filter(Boolean),
                 t,
                 language: i18n.language,
             });

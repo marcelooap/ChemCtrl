@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf';
+import { downloadStorageFileBlob } from '@industrializacao/api/storage';
 import {
   CHECK_ANSWER,
   CHECKLIST_KIND,
@@ -733,11 +734,12 @@ function addPhotosSection(doc, _y, loaded, title, emptyMessage, ctx, basePage = 
 
         const imgX = x + (cellW - size.imgW) / 2;
         const imgY = rowY + (maxRowH - size.imgH) / 2;
+        const payload = img.bytes || img.dataUrl;
         try {
-          doc.addImage(img.dataUrl, size.format, imgX, imgY, size.imgW, size.imgH, undefined, 'FAST');
+          doc.addImage(payload, size.format, imgX, imgY, size.imgW, size.imgH, undefined, 'FAST');
         } catch {
           try {
-            doc.addImage(img.dataUrl, 'JPEG', imgX, imgY, size.imgW, size.imgH, undefined, 'FAST');
+            doc.addImage(payload, 'JPEG', imgX, imgY, size.imgW, size.imgH, undefined, 'FAST');
           } catch {
             doc.setFontSize(8);
             setColor(doc, MUTED);
@@ -755,9 +757,13 @@ function addPhotosSection(doc, _y, loaded, title, emptyMessage, ctx, basePage = 
   return lastY;
 }
 
-/** Maior lado da foto no PDF (px): mantém boa nitidez sem inflar o arquivo. */
-const FOTO_MAX_PX = 1800;
-const FOTO_JPEG_QUALITY = 0.85;
+/**
+ * Maior lado da foto no PDF (px). No A4 as evidências ocupam ~90×110 mm;
+ * 1100 px cobre impressão nítida sem o custo de reencodar 1800 px.
+ */
+const FOTO_MAX_PX = 1100;
+const FOTO_JPEG_QUALITY = 0.8;
+const FOTO_LOAD_CONCURRENCY = 8;
 
 function blobToDataUrl(blob) {
   return new Promise((resolve, reject) => {
@@ -766,6 +772,33 @@ function blobToDataUrl(blob) {
     reader.onerror = reject;
     reader.readAsDataURL(blob);
   });
+}
+
+function canvasToJpegBlob(canvas, quality) {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error('blob_failed'))),
+      'image/jpeg',
+      quality
+    );
+  });
+}
+
+async function mapPool(items, concurrency, mapper) {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length === 0) return [];
+  const results = new Array(list.length);
+  let next = 0;
+  const workerCount = Math.max(1, Math.min(concurrency, list.length));
+  const worker = async () => {
+    while (next < list.length) {
+      const index = next;
+      next += 1;
+      results[index] = await mapper(list[index], index);
+    }
+  };
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  return results;
 }
 
 /**
@@ -798,10 +831,8 @@ async function decodeUprightImage(blob) {
  * as dimensões reais para preservar a proporção no PDF.
  * Se não for possível decodificar, usa o arquivo original sem dimensões.
  */
-async function urlToDataUrl(url) {
-  const resp = await fetch(url);
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  const blob = await resp.blob();
+async function urlToPdfImage(url) {
+  const blob = await downloadStorageFileBlob(url);
 
   try {
     const source = await decodeUprightImage(blob);
@@ -816,14 +847,20 @@ async function urlToDataUrl(url) {
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d');
+    if (!ctx) throw new Error('canvas');
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, width, height);
     ctx.drawImage(source, 0, 0, width, height);
     source.close?.();
 
+    const jpegBlob = await canvasToJpegBlob(canvas, FOTO_JPEG_QUALITY);
+    const bytes = new Uint8Array(await jpegBlob.arrayBuffer());
+    canvas.width = 0;
+    canvas.height = 0;
+
     return {
-      dataUrl: canvas.toDataURL('image/jpeg', FOTO_JPEG_QUALITY),
+      bytes,
       mime: 'image/jpeg',
       width,
       height,
@@ -833,9 +870,31 @@ async function urlToDataUrl(url) {
   }
 }
 
+async function loadChecklistPhotos(urls) {
+  const unique = [...new Set((urls || []).filter(Boolean))];
+  const entries = await mapPool(unique, FOTO_LOAD_CONCURRENCY, async (url) => {
+    try {
+      return [url, await urlToPdfImage(url)];
+    } catch {
+      return [url, null];
+    }
+  });
+  return new Map(entries);
+}
+
+function photosFromCache(urls, cache) {
+  const loaded = [];
+  for (const url of urls || []) {
+    const img = cache?.get(url);
+    if (img) loaded.push(img);
+  }
+  return loaded;
+}
+
 function imageFormatFromMime(mime, dataUrl) {
   const m = String(mime || '').toLowerCase();
-  if (m.includes('png') || String(dataUrl).startsWith('data:image/png')) return 'PNG';
+  if (m.includes('jpeg') || m.includes('jpg')) return 'JPEG';
+  if (m.includes('png') || String(dataUrl || '').startsWith('data:image/png')) return 'PNG';
   if (m.includes('webp')) return 'WEBP';
   return 'JPEG';
 }
@@ -848,6 +907,7 @@ async function renderChecklistItem(doc, {
   item,
   saida,
   fotoUrls = [],
+  loadedPhotos = null,
   t,
   language = 'pt-BR',
   basePage = 1,
@@ -966,15 +1026,9 @@ async function renderChecklistItem(doc, {
     'Nenhuma foto registrada para este item.'
   );
 
-  const loaded = [];
-  for (const url of urls) {
-    try {
-      const img = await urlToDataUrl(url);
-      loaded.push(img);
-    } catch {
-      // ignora foto que falhou ao carregar
-    }
-  }
+  const loaded = loadedPhotos
+    ? photosFromCache(urls, loadedPhotos)
+    : photosFromCache(urls, await loadChecklistPhotos(urls));
 
   addPhotosSection(doc, y, loaded, photosTitle, emptyPhotos, ctx, basePage);
   return ctx;
@@ -1055,11 +1109,18 @@ export async function generateChecklistItemPDF({
 } = {}) {
   if (!item) return;
 
-  const doc = new jsPDF({ format: 'a4', orientation: 'portrait', unit: 'mm' });
+  const doc = new jsPDF({
+    format: 'a4',
+    orientation: 'portrait',
+    unit: 'mm',
+    compress: true,
+  });
+  const loadedPhotos = await loadChecklistPhotos(fotoUrls);
   const ctx = await renderChecklistItem(doc, {
     item,
     saida,
     fotoUrls,
+    loadedPhotos,
     t,
     language,
     basePage: 1,
@@ -1083,22 +1144,32 @@ export async function generateChecklistCargaPDF({
   const list = (items || []).filter(Boolean);
   if (list.length === 0) return;
 
-  const doc = new jsPDF({ format: 'a4', orientation: 'portrait', unit: 'mm' });
+  const doc = new jsPDF({
+    format: 'a4',
+    orientation: 'portrait',
+    unit: 'mm',
+    compress: true,
+  });
   const segments = [];
+
+  const fotoUrlsList = await Promise.all(
+    list.map(async (item) => {
+      if (typeof resolveFotoUrls !== 'function') return [];
+      const resolved = await resolveFotoUrls(item);
+      return Array.isArray(resolved) ? resolved.filter(Boolean) : [];
+    })
+  );
+  const loadedPhotos = await loadChecklistPhotos(fotoUrlsList.flat());
 
   for (let i = 0; i < list.length; i++) {
     if (i > 0) doc.addPage();
     const fromPage = doc.internal.getNumberOfPages();
     const item = list[i];
-    let fotoUrls = [];
-    if (typeof resolveFotoUrls === 'function') {
-      const resolved = await resolveFotoUrls(item);
-      fotoUrls = Array.isArray(resolved) ? resolved.filter(Boolean) : [];
-    }
     const ctx = await renderChecklistItem(doc, {
       item,
       saida: saida || { codigo: item.saida_codigo },
-      fotoUrls,
+      fotoUrls: fotoUrlsList[i],
+      loadedPhotos,
       t,
       language,
       basePage: fromPage,

@@ -14,6 +14,7 @@ import {
   checkDefsNomeKey,
 } from '@painel/lib/carregamentoChecklistConfig';
 import { clienteNomeKey, isClienteNomeAlias } from '@transbordo/lib/saidaOrigem';
+import { listDestinosAtivosNomes } from '@transbordo/lib/saidaDestinos';
 import { isMissingRpcError } from '@painel/lib/saidaReservas';
 import { listNomesClientesIndustrializacao } from '@painel/lib/saidaClientes';
 import { buildSaidaClienteOptions } from '@painel/lib/recebimentoCatalog';
@@ -424,7 +425,8 @@ export async function saveChecklistExpedicaoConfig({
 
   let destinoItems = null;
   if (Array.isArray(prazosPorDestino)) {
-    const validation = validarPrazosPorDestino(prazosPorDestino);
+    const destinosConhecidos = await listDestinosAtivosNomes().catch(() => undefined);
+    const validation = validarPrazosPorDestino(prazosPorDestino, destinosConhecidos);
     if (!validation.ok) {
       const err = new Error('Revise os prazos por destino.');
       err.code = validation.errors[0].code;

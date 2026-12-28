@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@shared/components/ui/button';
@@ -13,7 +13,11 @@ import {
 } from '@shared/components/ui/select';
 import { cn } from '@shared/lib/utils';
 import SaidaDestinoSelect from '@transbordo/components/saida/SaidaDestinoSelect';
-import { destinoKey } from '@transbordo/lib/saidaDestinos';
+import {
+  destinoKey,
+  getDestinosCache,
+  listDestinosAtivosNomes,
+} from '@transbordo/lib/saidaDestinos';
 import { createTempItemId } from '@painel/lib/checklistExpedicaoConfig';
 import {
   COLOR_COD_TEXT_CLASS,
@@ -65,17 +69,35 @@ export default function ChecklistExpedicaoValidadeDestinosEditor({
   const { t, i18n } = useTranslation();
   const baseId = useId();
   const prefix = 'painel.configuracao.checklistExpedicao.validadeTestes.destinos';
+  const [destinosConhecidos, setDestinosConhecidos] = useState(getDestinosCache);
+  const [destinosReady, setDestinosReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    listDestinosAtivosNomes()
+      .then((nomes) => {
+        if (cancelled) return;
+        setDestinosConhecidos(nomes);
+        setDestinosReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) setDestinosReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const errorsByRow = useMemo(() => {
     const map = new Map();
-    for (const err of validarPrazosPorDestino(rows).errors) {
+    for (const err of validarPrazosPorDestino(rows, destinosConhecidos).errors) {
       const teste = err.testeIndex == null ? null : rows[err.index]?.testes?.[err.testeIndex];
       const typedNome = String(teste?.nome ?? '').trim() !== '';
       const typedPrazo = String(teste?.dias ?? '').trim() !== '';
       const typedValidade = String(teste?.validade ?? '').trim() !== '';
       const visible =
         err.code === PRAZO_DESTINO_ERROR.DUPLICATE_DESTINO ||
-        err.code === PRAZO_DESTINO_ERROR.DESTINO_INVALID ||
+        (err.code === PRAZO_DESTINO_ERROR.DESTINO_INVALID && destinosReady) ||
         err.code === PRAZO_DESTINO_ERROR.DUPLICATE_TESTE ||
         showErrors ||
         (err.code === PRAZO_DESTINO_ERROR.TESTE_PRAZO_INVALID && typedPrazo) ||
@@ -89,7 +111,7 @@ export default function ChecklistExpedicaoValidadeDestinosEditor({
       map.set(mapKey, err.code);
     }
     return map;
-  }, [rows, showErrors]);
+  }, [rows, showErrors, destinosConhecidos, destinosReady]);
 
   const updateRow = (key, patch) =>
     onChange(rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
@@ -113,7 +135,7 @@ export default function ChecklistExpedicaoValidadeDestinosEditor({
   const addRow = () =>
     onChange([
       ...rows,
-      { key: createTempItemId(), destino: '', color_cod: '', testes: [emptyTeste()] },
+      { key: createTempItemId(), destino: '', color_cod: '', testes: [] },
     ]);
 
   const addTeste = (rowKey) =>
@@ -176,7 +198,6 @@ export default function ChecklistExpedicaoValidadeDestinosEditor({
         <ul className="mt-3 space-y-3">
           {rows.map((row, index) => {
             const destinoError = errorsByRow.get(`${index}:destino`);
-            const testesError = errorsByRow.get(`${index}:testes`);
             const colorId = `${baseId}-color-${row.key}`;
             const colorValue = row.color_cod || '';
             const colorClass = COLOR_COD_TEXT_CLASS[colorValue] || '';
@@ -256,16 +277,8 @@ export default function ChecklistExpedicaoValidadeDestinosEditor({
                 <div className="mt-3 space-y-2 border-t border-border pt-3">
                   <p className="text-xs font-semibold text-foreground">{t(`${prefix}.testesTitle`)}</p>
                   {testes.length === 0 ? (
-                    <p
-                      role={testesError ? 'alert' : undefined}
-                      className={cn(
-                        'rounded-md border border-dashed px-3 py-2 text-xs',
-                        testesError
-                          ? 'border-destructive/40 text-destructive'
-                          : 'border-border text-muted-foreground'
-                      )}
-                    >
-                      {t(`${prefix}.testesRequired`)}
+                    <p className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+                      {t(`${prefix}.testesEmpty`)}
                     </p>
                   ) : (
                     <ul className="space-y-2">
