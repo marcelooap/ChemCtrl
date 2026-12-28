@@ -3,19 +3,15 @@ import { useTranslation } from 'react-i18next';
 import {
   AlertCircle,
   AlertTriangle,
-  Camera,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
   Container,
-  ImagePlus,
   Loader2,
   MinusCircle,
   Package,
   Save,
-  Trash2,
-  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -32,8 +28,8 @@ import { isAdminUser } from '@industrializacao/lib/permissions';
 import { cn } from '@shared/lib/utils';
 import { useInternalAuth } from '@/lib/InternalAuthContext';
 import { uploadFileToSupabase } from '@industrializacao/api/storage';
-import SignedImage from '@industrializacao/components/SignedImage';
-import { useSignedUrl } from '@industrializacao/hooks/useSignedUrl';
+import ChecklistFotos from './ChecklistFotos';
+import ChecklistPhotoPreview from './ChecklistPhotoPreview';
 import {
   ENCAIXE_HORARIO,
   formatDateBR,
@@ -50,6 +46,7 @@ import {
   ESLINGA_COLOR_CHECK_KEY,
   ESLINGA_COLOR_SECTION,
   VALIDADE_TESTES_SECTION,
+  VASILHAME_PHOTO_TYPES,
   areAllItemsApproved,
   areAllItemsReleasable,
   buildChecklistItemsFromSaidas,
@@ -74,6 +71,8 @@ import {
   loadContainerIdentityMap,
   loadContainerLoteDatasMap,
 } from '@industrializacao/lib/containerLoteDatas';
+
+const EMPTY_LIST = [];
 
 const STATUS_STYLE = {
   [CHECKLIST_STATUS.PENDENTE]: 'bg-muted text-muted-foreground',
@@ -100,99 +99,6 @@ function StatusBadge({ status, label, className }) {
       {Icon ? <Icon className="h-3 w-3" /> : null}
       {label}
     </span>
-  );
-}
-
-/** Overlay de visualização ampliada das fotos do checklist (sem Dialog aninhado). */
-function ChecklistPhotoPreview({ urls = [], index, onClose, onChangeIndex, t }) {
-  const total = urls.length;
-  const safeIndex = total > 0 ? Math.min(Math.max(index, 0), total - 1) : -1;
-  const currentUrl = safeIndex >= 0 ? urls[safeIndex] : null;
-  const { signedUrl, loading } = useSignedUrl(currentUrl);
-
-  useEffect(() => {
-    if (safeIndex < 0) return undefined;
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose?.();
-        return;
-      }
-      if (event.key === 'ArrowLeft' && total > 1) {
-        event.preventDefault();
-        onChangeIndex?.((safeIndex - 1 + total) % total);
-      }
-      if (event.key === 'ArrowRight' && total > 1) {
-        event.preventDefault();
-        onChangeIndex?.((safeIndex + 1) % total);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [safeIndex, total, onClose, onChangeIndex]);
-
-  if (safeIndex < 0 || !currentUrl) return null;
-
-  return (
-    <div
-      className="fixed inset-0 z-[80] flex flex-col bg-black/85 backdrop-blur-[2px]"
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('painel.comercial.agendamentos.checklist.photoPreviewTitle')}
-      onClick={onClose}
-    >
-      <div className="flex items-center justify-between gap-3 px-4 py-3 text-white">
-        <p className="text-sm font-medium tabular-nums">
-          {safeIndex + 1} / {total}
-        </p>
-        <button
-          type="button"
-          onClick={onClose}
-          className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
-          aria-label={t('painel.comercial.agendamentos.checklist.photoPreviewClose')}
-          title={t('painel.comercial.agendamentos.checklist.photoPreviewClose')}
-        >
-          <X className="h-5 w-5" />
-        </button>
-      </div>
-
-      <div
-        className="relative flex min-h-0 flex-1 items-center justify-center px-4 pb-6"
-        onClick={(event) => event.stopPropagation()}
-      >
-        {total > 1 ? (
-          <button
-            type="button"
-            onClick={() => onChangeIndex?.((safeIndex - 1 + total) % total)}
-            className="absolute left-3 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 sm:left-6"
-            aria-label={t('painel.comercial.agendamentos.checklist.photoPreviewPrev')}
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </button>
-        ) : null}
-
-        {loading || !signedUrl ? (
-          <div className="h-48 w-48 animate-pulse rounded-xl bg-white/10" />
-        ) : (
-          <img
-            src={signedUrl}
-            alt={t('painel.comercial.agendamentos.checklist.photoAlt')}
-            className="max-h-full max-w-full rounded-xl object-contain shadow-2xl"
-          />
-        )}
-
-        {total > 1 ? (
-          <button
-            type="button"
-            onClick={() => onChangeIndex?.((safeIndex + 1) % total)}
-            className="absolute right-3 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25 sm:right-6"
-            aria-label={t('painel.comercial.agendamentos.checklist.photoPreviewNext')}
-          >
-            <ChevronRight className="h-5 w-5" />
-          </button>
-        ) : null}
-      </div>
-    </div>
   );
 }
 
@@ -462,9 +368,9 @@ export default function AgendamentoCarregamentoChecklistModal({
   open,
   onClose,
   bookings,
-  saidas = [],
-  vasilhames = [],
-  entradas = [],
+  saidas = EMPTY_LIST,
+  vasilhames = EMPTY_LIST,
+  entradas = EMPTY_LIST,
   permissionPrefix = 'painel_logistica_agendamentos',
   onSaveProgress,
   onLiberar,
@@ -472,11 +378,9 @@ export default function AgendamentoCarregamentoChecklistModal({
   const { t, i18n } = useTranslation();
   const { user } = useInternalAuth();
   const { toast } = useToast();
-  const galleryInputRef = useRef(null);
-  const cameraInputRef = useRef(null);
   const bodyRef = useRef(null);
 
-  const list = normalizeBookings(bookings);
+  const list = useMemo(() => normalizeBookings(bookings), [bookings]);
   const summary = summarizeSlotBookings(list);
   const booking = summary.first;
   const alreadyLiberated = Boolean(booking?.checklist_validado_em);
@@ -649,7 +553,8 @@ export default function AgendamentoCarregamentoChecklistModal({
   const [items, setItems] = useState([]);
   const [activeKey, setActiveKey] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  const [uploadAction, setUploadAction] = useState('');
+  const uploading = Boolean(uploadAction);
   const [error, setError] = useState('');
   const [previewPhotoIndex, setPreviewPhotoIndex] = useState(null);
   const dirtyRef = useRef(false);
@@ -676,7 +581,7 @@ export default function AgendamentoCarregamentoChecklistModal({
     setItems(mergeChecklistItems(builtItems, stored.items));
     setActiveKey(null);
     setSaving(false);
-    setUploading(false);
+    setUploadAction('');
     setError('');
     setPreviewPhotoIndex(null);
     dirtyRef.current = false;
@@ -808,7 +713,7 @@ export default function AgendamentoCarregamentoChecklistModal({
   };
 
   const handleClose = async () => {
-    if (saving) return;
+    if (saving || uploading) return;
     onClose();
     await saveIfDirty(items);
   };
@@ -849,35 +754,34 @@ export default function AgendamentoCarregamentoChecklistModal({
     }
   };
 
-  const handlePhotoUpload = async (e) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = '';
-    if (!files.length || !active || readOnly) return;
-    setUploading(true);
+  const handlePhotoUpload = async (files, action) => {
+    if (!files.length || !active || readOnly || saving || uploading) return;
+    setUploadAction(action);
     setError('');
+    const guided = VASILHAME_PHOTO_TYPES.includes(action);
     try {
-      const urls = [];
       for (const file of files) {
         const url = await uploadFileToSupabase(file, 'fotos-cq');
-        urls.push(url);
+        updateItem(active.item_key, (it) => ({
+          ...it,
+          fotos: [...(it.fotos || []), url],
+          ...(guided && { foto_modelos: { ...it.foto_modelos, [url]: action } }),
+        }));
       }
-      updateItem(active.item_key, (it) => ({
-        ...it,
-        fotos: [...(it.fotos || []), ...urls],
-      }));
     } catch (err) {
       setError(err?.message || t('painel.comercial.agendamentos.checklist.photoError'));
     } finally {
-      setUploading(false);
+      setUploadAction('');
     }
   };
 
   const removePhoto = (url) => {
-    if (!active || readOnly) return;
-    updateItem(active.item_key, (it) => ({
-      ...it,
-      fotos: (it.fotos || []).filter((f) => f !== url),
-    }));
+    if (!active || readOnly || saving || uploading) return;
+    updateItem(active.item_key, (it) => {
+      const models = { ...it.foto_modelos };
+      delete models[url];
+      return { ...it, fotos: it.fotos.filter((f) => f !== url), foto_modelos: models };
+    });
   };
 
   useEffect(() => {
@@ -1073,6 +977,7 @@ export default function AgendamentoCarregamentoChecklistModal({
                 <button
                   type="button"
                   onClick={handleBackToList}
+                  disabled={uploading}
                   className="inline-flex items-center gap-1 text-sm font-medium text-[#2575D1] hover:underline"
                 >
                   <ChevronLeft className="h-4 w-4" />
@@ -1294,84 +1199,16 @@ export default function AgendamentoCarregamentoChecklistModal({
                     {t('painel.comercial.agendamentos.checklist.photoRequiredHint')}
                   </p>
                 ) : null}
-                <input
-                  ref={galleryInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="hidden"
-                  onChange={handlePhotoUpload}
+                <ChecklistFotos
+                  key={active.item_key}
+                  item={active}
+                  readOnly={readOnly}
+                  saving={saving}
+                  uploadAction={uploadAction}
+                  onUpload={handlePhotoUpload}
+                  onPreview={setPreviewPhotoIndex}
+                  onRemove={removePhoto}
                 />
-                <input
-                  ref={cameraInputRef}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  onChange={handlePhotoUpload}
-                />
-                <div className="flex flex-wrap gap-2">
-                  {(active.fotos || []).map((url, photoIndex) => (
-                    <div key={url} className="group relative">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewPhotoIndex(photoIndex)}
-                        className="block overflow-hidden rounded-lg border border-border transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2575D1]"
-                        title={t('painel.comercial.agendamentos.checklist.photoPreviewTitle')}
-                        aria-label={t('painel.comercial.agendamentos.checklist.photoPreviewTitle')}
-                      >
-                        <SignedImage
-                          url={url}
-                          alt={t('painel.comercial.agendamentos.checklist.photoAlt')}
-                          className="h-16 w-16 object-cover"
-                        />
-                      </button>
-                      {!readOnly ? (
-                        <button
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            removePhoto(url);
-                          }}
-                          className="absolute -right-1 -top-1 rounded-full border bg-card p-0.5 text-red-500 opacity-0 group-hover:opacity-100"
-                          title={t('buttons.delete')}
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
-                      ) : null}
-                    </div>
-                  ))}
-                  {!readOnly ? (
-                    <>
-                      <button
-                        type="button"
-                        disabled={uploading || saving}
-                        onClick={() => cameraInputRef.current?.click()}
-                        className="flex h-16 min-w-[7rem] flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-gray-300 px-3 text-xs font-medium text-gray-500 hover:border-[#2575D1] hover:text-[#2575D1] disabled:opacity-50"
-                      >
-                        {uploading ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <Camera className="h-4 w-4" />
-                        )}
-                        {t('painel.comercial.agendamentos.checklist.takePhoto')}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={uploading || saving}
-                        onClick={() => galleryInputRef.current?.click()}
-                        className="flex h-16 min-w-[7rem] flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-gray-300 px-3 text-xs font-medium text-gray-500 hover:border-[#2575D1] hover:text-[#2575D1] disabled:opacity-50"
-                      >
-                        {uploading ? (
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                        ) : (
-                          <ImagePlus className="h-4 w-4" />
-                        )}
-                        {t('painel.comercial.agendamentos.checklist.attachPhotos')}
-                      </button>
-                    </>
-                  ) : null}
-                </div>
               </div>
 
               {active.conferido_em ? (
@@ -1470,15 +1307,15 @@ export default function AgendamentoCarregamentoChecklistModal({
         {previewPhotoIndex != null && active ? (
           <ChecklistPhotoPreview
             urls={active.fotos || []}
+            models={active.foto_modelos}
             index={previewPhotoIndex}
             onClose={() => setPreviewPhotoIndex(null)}
             onChangeIndex={setPreviewPhotoIndex}
-            t={t}
           />
         ) : null}
 
         <DialogFooter className="gap-2 border-t border-border bg-muted/30 px-6 py-3">
-          <Button type="button" variant="outline" onClick={handleClose} disabled={saving}>
+          <Button type="button" variant="outline" onClick={handleClose} disabled={saving || uploading}>
             {t('buttons.close')}
           </Button>
           {!readOnly ? (

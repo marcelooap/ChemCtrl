@@ -1821,6 +1821,16 @@
           "progressSaved": "Progresso salvo. Você pode retomar a conferência depois.",
           "attachPhotos": "Anexar fotos",
           "takePhoto": "Tirar foto",
+          "photoCaptured": "Foto registrada",
+          "photoModels": {
+            "frontal": { "label": "Frontal", "hint": "Enquadre toda a frente do vasilhame." },
+            "etiquetas_frontal": { "label": "Etiquetas frontal", "hint": "Mostre as etiquetas da frente com o texto legível." },
+            "placa": { "label": "Placa", "hint": "Mostre a placa com a numeração legível." },
+            "testes": { "label": "Testes", "hint": "Mostre as marcações e datas dos testes." },
+            "lateral": { "label": "Lateral", "hint": "Enquadre toda a lateral do vasilhame." },
+            "eslinga": { "label": "Eslinga", "hint": "Mostre a eslinga e sua identificação." },
+            "outros": { "label": "Outros", "hint": "Registre detalhes que não se encaixam nos demais modelos." }
+          },
           "answers": {
             "aprovado": "Aprovado",
             "reprovado": "Reprovado",

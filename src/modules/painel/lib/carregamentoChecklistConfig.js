@@ -44,6 +44,16 @@ export const CHECKLIST_KIND = {
   TANQUE_VAZIO: 'tanque_vazio',
 };
 
+export const VASILHAME_PHOTO_TYPES = [
+  'frontal',
+  'etiquetas_frontal',
+  'placa',
+  'testes',
+  'lateral',
+  'eslinga',
+  'outros',
+];
+
 /** Resposta de cada verificação individual. */
 export const CHECK_ANSWER = {
   APROVADO: 'aprovado',
@@ -852,6 +862,18 @@ export function areAllItemsApproved(items = []) {
   return items.every((it) => isItemApproved(it));
 }
 
+// Mantém `fotos` como lista de caminhos para os leitores existentes (incluindo o PDF).
+// A associação opcional pelo caminho não muda ao remover outra foto do item.
+function checklistPhotoFields(item) {
+  const fotos = Array.isArray(item.fotos) ? [...item.fotos] : [];
+  const modelos = item.foto_modelos;
+  if (!modelos) return { fotos };
+  const tagged = fotos.filter((url) => VASILHAME_PHOTO_TYPES.includes(modelos[url]));
+  return tagged.length
+    ? { fotos, foto_modelos: Object.fromEntries(tagged.map((url) => [url, modelos[url]])) }
+    : { fotos };
+}
+
 /** Item com ao menos uma foto anexada na conferência. */
 export function itemHasPhotos(item) {
   return Array.isArray(item?.fotos) && item.fotos.length > 0;
@@ -1097,7 +1119,7 @@ export function buildChecklistPayloadV2({ items, user }) {
           }
         : null,
       checks: { ...it.checks },
-      fotos: Array.isArray(it.fotos) ? [...it.fotos] : [],
+      ...checklistPhotoFields(it),
       status: it.status || CHECKLIST_STATUS.PENDENTE,
       conferido_em: it.conferido_em || null,
       conferido_por_id: it.conferido_por_id || null,
@@ -1225,7 +1247,7 @@ export function mergeChecklistItems(builtItems, storedItems) {
     return {
       ...mergedBase,
       checks,
-      fotos: Array.isArray(saved.fotos) ? [...saved.fotos] : [],
+      ...checklistPhotoFields(saved),
       status,
       conferido_em: keepConferencia ? saved.conferido_em || null : null,
       conferido_por_id: keepConferencia ? saved.conferido_por_id || null : null,

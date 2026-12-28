@@ -1816,6 +1816,16 @@
           "progressSaved": "Progress saved. You can resume the inspection later.",
           "attachPhotos": "Attach photos",
           "takePhoto": "Take photo",
+          "photoCaptured": "Photo captured",
+          "photoModels": {
+            "frontal": { "label": "Front", "hint": "Frame the entire front of the container." },
+            "etiquetas_frontal": { "label": "Front labels", "hint": "Make sure the front labels are readable." },
+            "placa": { "label": "ID plate", "hint": "Show the plate with the number clearly visible." },
+            "testes": { "label": "Tests", "hint": "Show the test markings and dates." },
+            "lateral": { "label": "Side", "hint": "Frame the entire side of the container." },
+            "eslinga": { "label": "Sling", "hint": "Show the sling and its identification." },
+            "outros": { "label": "Other", "hint": "Capture details that do not fit the other categories." }
+          },
           "answers": {
             "aprovado": "Approved",
             "reprovado": "Rejected",

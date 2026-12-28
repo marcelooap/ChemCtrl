@@ -12,6 +12,7 @@ import { Button } from '@shared/components/ui/button';
 import { cn } from '@shared/lib/utils';
 import SignedImage from '@industrializacao/components/SignedImage';
 import { getSignedFileUrl } from '@industrializacao/api/storage';
+import ChecklistPhotoPreview from '@painel/components/comercial/ChecklistPhotoPreview';
 import {
   CHECK_ANSWER,
   CHECKLIST_KIND,
@@ -102,9 +103,13 @@ export default function SaidaChecklistItemViewDialog({
 }) {
   const { t, i18n } = useTranslation();
   const [printing, setPrinting] = useState(false);
+  const [previewPhotoIndex, setPreviewPhotoIndex] = useState(null);
 
   useEffect(() => {
-    if (!open) setPrinting(false);
+    if (!open) {
+      setPrinting(false);
+      setPreviewPhotoIndex(null);
+    }
   }, [open]);
 
   const checkDefs = useMemo(
@@ -163,7 +168,17 @@ export default function SaidaChecklistItemViewDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+    <Dialog
+      open={open}
+      onOpenChange={(v) => {
+        if (v) return;
+        if (previewPhotoIndex != null) {
+          setPreviewPhotoIndex(null);
+          return;
+        }
+        onClose();
+      }}
+    >
       <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
         <DialogHeader className="space-y-2 border-b border-border px-6 py-4">
           <DialogTitle className="flex items-center gap-2">
@@ -353,13 +368,20 @@ export default function SaidaChecklistItemViewDialog({
             </p>
             {(item.fotos || []).length > 0 ? (
               <div className="flex flex-wrap gap-2">
-                {item.fotos.map((url) => (
-                  <SignedImage
+                {item.fotos.map((url, photoIndex) => (
+                  <button
                     key={url}
-                    url={url}
-                    alt={t('painel.comercial.agendamentos.checklist.photoAlt')}
-                    className="h-20 w-20 rounded-lg border object-cover"
-                  />
+                    type="button"
+                    onClick={() => setPreviewPhotoIndex(photoIndex)}
+                    className="rounded-lg hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2575D1]"
+                    aria-label={`${t('painel.comercial.agendamentos.checklist.photoPreviewTitle')}: ${t('painel.comercial.agendamentos.checklist.photoAlt')} (${photoIndex + 1})`}
+                  >
+                    <SignedImage
+                      url={url}
+                      alt={t('painel.comercial.agendamentos.checklist.photoAlt')}
+                      className="h-20 w-20 rounded-lg border object-cover"
+                    />
+                  </button>
                 ))}
               </div>
             ) : (
@@ -384,6 +406,16 @@ export default function SaidaChecklistItemViewDialog({
             </p>
           ) : null}
         </div>
+
+        {previewPhotoIndex != null ? (
+          <ChecklistPhotoPreview
+            urls={item.fotos || []}
+            models={item.foto_modelos}
+            index={previewPhotoIndex}
+            onClose={() => setPreviewPhotoIndex(null)}
+            onChangeIndex={setPreviewPhotoIndex}
+          />
+        ) : null}
 
         <DialogFooter className="border-t border-border bg-muted/30 px-6 py-3 gap-2">
           <Button type="button" variant="outline" onClick={onClose}>
