@@ -30,6 +30,7 @@ import {
   listProdutos,
 } from "@transbordo/lib/cadastroProdutosCentral";
 import { listRecipesGrouped } from "@industrializacao/hooks/useRecipes";
+import { isEstoqueProdutoAcabadoIndustrializacao } from "@transbordo/lib/produtoAcabadoIndustrializacao";
 import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
 import EntradaModal from "@transbordo/components/entrada/EntradaModal";
 import ValidacaoViewDialog from "@transbordo/components/validacao/ValidacaoViewDialog";
@@ -210,6 +211,7 @@ export default function Validacao() {
   const [validacoes, setValidacoes] = useState([]);
   const [clientes, setClientes] = useState([]);
   const [produtos, setProdutos] = useState([]);
+  const [produtosEditaveis, setProdutosEditaveis] = useState([]);
   const [entradas, setEntradas] = useState([]);
   const [isotanques, setIsotanques] = useState([]);
   const [vasilhames, setVasilhames] = useState([]);
@@ -256,6 +258,12 @@ export default function Validacao() {
       );
       setClientes(cliens || []);
       setProdutos(prods || []);
+      // Produtos acabados da Industrialização sumiriam desta lista.
+      setProdutosEditaveis(
+        (prods || []).filter(
+          (p) => !isEstoqueProdutoAcabadoIndustrializacao(p, recipes || [])
+        )
+      );
       setEntradas(workspace.estoque || []);
       setIsotanques(isos || []);
       setVasilhames(workspace.vasilhames || []);
@@ -835,6 +843,7 @@ export default function Validacao() {
         }}
         validacao={viewValidacao}
         produtos={produtos}
+        produtosEditaveis={produtosEditaveis}
         entradas={entradas}
         canEdit
         saving={viewSaving}

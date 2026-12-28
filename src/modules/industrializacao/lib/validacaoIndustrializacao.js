@@ -6,6 +6,7 @@ import {
   persistOperacaoFromValidacao,
   resumoQuantidadeValidacao,
 } from "@transbordo/lib/validacaoTransbordo";
+import { resolveProdutoHeaderPatch } from "@transbordo/lib/validacaoProduto";
 import { allocateMpEntryIds } from "@industrializacao/lib/allocateMpEntryId";
 import {
   createEntradaFromMpRows,
@@ -19,6 +20,7 @@ import {
 } from "@industrializacao/lib/syncIndTankagemFromValidacao";
 import {
   buildVasilhamesTankagemPa,
+  isProdutoAcabadoDaOrdem,
   isValidacaoPaGranel,
   saveVasilhamesTankagemPa,
 } from "@industrializacao/lib/paValidacaoOrdem";
@@ -89,16 +91,25 @@ export function parseEntradaPayload(payload) {
   return asObject(payload) || payload || null;
 }
 
-/**
- * Validação da Industrialização: só matéria-prima / produtos do módulo Ind.
- * Produtos cadastrados apenas em Armazenagem (Transbordo) ficam de fora —
- * devem aparecer só em /chemflow/validacao.
- */
-export function belongsToValidacaoIndustrializacao(
-  validacao,
-  { produtosInd = [], produtosArmazenagemOnly = [] } = {}
-) {
-  if (!validacao) return false;
+function buildIndProdutoIndex({ produtosInd = [], produtosArmazenagemOnly = [] } = {}) {
+  const toKeys = (list) =>
+    new Set(
+      list
+        .map((p) => produtoIdentityKey(p.codigo, p.produto))
+        .filter((k) => k !== "|")
+    );
+  return {
+    armOnly: toKeys(produtosArmazenagemOnly || []),
+    // Cadastro puro de Industrialização (matéria-prima / PA Ind).
+    indKeys: toKeys(
+      (produtosInd || []).filter(
+        (p) => String(p?.origem || "").toUpperCase() === ORIGEM_INDUSTRIALIZACAO
+      )
+    ),
+  };
+}
+
+function isVisivelNaValidacaoInd(validacao, codigo, nome, { armOnly, indKeys }) {
   // Expedição da Ordem sempre fila na Validação da Industrialização.
   if (isExpedicaoValidacao(validacao) || validacao.tipo === "expedicao") {
     return true;
@@ -106,27 +117,8 @@ export function belongsToValidacaoIndustrializacao(
   if (isValidacaoPaGranel(validacao.tipo, asObject(validacao.transbordo_payload))) {
     return true;
   }
-  const key = produtoIdentityKey(
-    validacao.produto_codigo,
-    validacao.produto_nome
-  );
-
-  const armOnly = new Set(
-    (produtosArmazenagemOnly || [])
-      .map((p) => produtoIdentityKey(p.codigo, p.produto))
-      .filter((k) => k !== "|")
-  );
+  const key = produtoIdentityKey(codigo, nome);
   if (key !== "|" && armOnly.has(key)) return false;
-
-  // Cadastro puro de Industrialização (matéria-prima / PA Ind).
-  const indKeys = new Set(
-    (produtosInd || [])
-      .filter(
-        (p) => String(p?.origem || "").toUpperCase() === ORIGEM_INDUSTRIALIZACAO
-      )
-      .map((p) => produtoIdentityKey(p.codigo, p.produto))
-      .filter((k) => k !== "|")
-  );
   if (key !== "|" && indKeys.has(key)) return true;
 
   // AMBOS / legado: só entra se o payload marcar destino Industrialização/MP.
@@ -134,6 +126,21 @@ export function belongsToValidacaoIndustrializacao(
   const payloadOrigem = String(payload?.origem || "").toLowerCase();
   return (
     payloadOrigem === "industrializacao" || payloadOrigem === "materia_prima"
+  );
+}
+
+/**
+ * Validação da Industrialização: só matéria-prima / produtos do módulo Ind.
+ * Produtos cadastrados apenas em Armazenagem (Transbordo) ficam de fora —
+ * devem aparecer só em /chemflow/validacao.
+ */
+export function belongsToValidacaoIndustrializacao(validacao, options = {}) {
+  if (!validacao) return false;
+  return isVisivelNaValidacaoInd(
+    validacao,
+    validacao.produto_codigo,
+    validacao.produto_nome,
+    buildIndProdutoIndex(options)
   );
 }
 
@@ -146,6 +153,50 @@ export function filterValidacoesIndustrializacao(
       produtosInd,
       produtosArmazenagemOnly,
     })
+  );
+}
+
+/**
+ * Produtos que podem substituir o da validação sem tirá-la da fila da
+ * Industrialização nem misturar matéria-prima com produto acabado.
+ */
+export function produtosEditaveisValidacaoInd(
+  validacao,
+  { produtosInd = [], produtosArmazenagemOnly = [], produtosMp = [], produtosPa = [], recipes = [] } = {}
+) {
+  if (!validacao) return [];
+  const transbordo = asObject(validacao.transbordo_payload);
+  const paKeys = new Set(produtosPa.map((p) => produtoIdentityKey(p.codigo, p.produto)));
+  const atualKey = produtoIdentityKey(validacao.produto_codigo, validacao.produto_nome);
+  const atualSemCodigoPa =
+    !validacao.produto_codigo &&
+    produtosPa.some(
+      (p) => produtoIdentityKey("", p.produto) === atualKey && atualKey !== "|"
+    );
+  const usaPa =
+    isExpedicaoValidacao(validacao) ||
+    validacao.tipo === "producao" ||
+    isValidacaoPaGranel(validacao.tipo, transbordo) ||
+    paKeys.has(atualKey) ||
+    atualSemCodigoPa ||
+    isProdutoAcabadoDaOrdem(
+      {
+        codigo: validacao.produto_codigo,
+        nome: validacao.produto_nome,
+        cliente: validacao.cliente_nome,
+      },
+      recipes
+    );
+  const index = buildIndProdutoIndex({ produtosInd, produtosArmazenagemOnly });
+  let candidates = produtosPa;
+  if (!usaPa) {
+    const cadastroMp = produtosInd.filter(
+      (p) => !paKeys.has(produtoIdentityKey(p.codigo, p.produto))
+    );
+    candidates = [...produtosMp, ...cadastroMp];
+  }
+  return candidates.filter((p) =>
+    isVisivelNaValidacaoInd(validacao, p.codigo, p.produto, index)
   );
 }
 
@@ -745,6 +796,17 @@ export async function atualizarValidacaoIndustrializacao({
         atual.lote);
 
   const nowIso = new Date().toISOString();
+  const produtoPatch = resolveProdutoHeaderPatch(header);
+  const produtoColumns = produtoPatch || {
+    produto_nome:
+      nextTransbordo?.produto_nome ||
+      nextEntrada?.produto_nome ||
+      atual.produto_nome,
+    produto_codigo:
+      nextTransbordo?.produto_codigo ||
+      nextEntrada?.produto_codigo ||
+      atual.produto_codigo,
+  };
   const nextMeta = {
     ...(atual.validacao_meta || {}),
     entrada_payload: nextEntrada,
@@ -762,15 +824,16 @@ export async function atualizarValidacaoIndustrializacao({
     const { data, error } = await chemflowSupabase
       .from(VALIDACAO_TABELA.EXPEDICAO)
       .update({
-        date: header?.data || nextTransbordo?.date || nextTransbordo?.data || atual.data,
-        client: header?.cliente_nome || nextTransbordo?.client || atual.cliente_nome,
-        product: nextTransbordo?.product || atual.produto_nome,
-        observations: nextTransbordo?.observations || atual.observacao,
-        origins: parseArr(nextTransbordo?.origins),
-        destinations: parseArr(nextTransbordo?.destinations),
-        volume:
+        data: header?.data || nextTransbordo?.date || nextTransbordo?.data || atual.data,
+        cliente_nome: header?.cliente_nome || nextTransbordo?.client || atual.cliente_nome,
+        produto_nome: nextTransbordo?.product || atual.produto_nome,
+        ...(produtoPatch || {}),
+        observacoes: nextTransbordo?.observations || atual.observacao,
+        origens: parseArr(nextTransbordo?.origins),
+        destinos: parseArr(nextTransbordo?.destinations),
+        volume_total:
           header?.quantidade != null ? Number(header.quantidade) || 0 : resumo.quantidade || 0,
-        updated_date: nowIso,
+        updated_at: nowIso,
       })
       .eq("id", atual._recordId)
       .eq("validacao", VALIDACAO_STATUS.PENDENTE)
@@ -792,14 +855,7 @@ export async function atualizarValidacaoIndustrializacao({
           nextTransbordo?.cliente_nome ||
           nextEntrada?.cliente_nome ||
           atual.cliente_nome,
-        produto_nome:
-          nextTransbordo?.produto_nome ||
-          nextEntrada?.produto_nome ||
-          atual.produto_nome,
-        produto_codigo:
-          nextTransbordo?.produto_codigo ||
-          nextEntrada?.produto_codigo ||
-          atual.produto_codigo,
+        ...produtoColumns,
         lote: lote || atual.lote || null,
         volume:
           header?.quantidade != null
@@ -835,14 +891,7 @@ export async function atualizarValidacaoIndustrializacao({
         nextTransbordo?.cliente_nome ||
         nextEntrada?.cliente_nome ||
         atual.cliente_nome,
-      produto_nome:
-        nextTransbordo?.produto_nome ||
-        nextEntrada?.produto_nome ||
-        atual.produto_nome,
-      produto_codigo:
-        nextTransbordo?.produto_codigo ||
-        nextEntrada?.produto_codigo ||
-        atual.produto_codigo,
+      ...produtoColumns,
       lote: lote || atual.lote || null,
       saldo_inicial: nextQty,
       qtd_nota: nextQty,

@@ -409,6 +409,11 @@
         "transbordo": "Transbordo",
         "origem": "Origem"
       },
+      "produtoSelect": {
+        "search": "Buscar produto por código ou nome",
+        "empty": "Nenhum produto encontrado.",
+        "origemHint": "As origens continuam vinculadas ao estoque original. Revise-as após salvar."
+      },
       "fields": {
         "data": "Data",
         "cliente": "Cliente",

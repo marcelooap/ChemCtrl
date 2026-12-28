@@ -41,6 +41,7 @@ import {
 } from "@shared/services/validacaoUnificadaRules";
 import { isOrigemEmbaladoMassa } from "@transbordo/lib/vasilhameComposicao";
 import { isEstoqueProdutoAcabadoIndustrializacao } from "@transbordo/lib/produtoAcabadoIndustrializacao";
+import { resolveProdutoHeaderPatch } from "@transbordo/lib/validacaoProduto";
 
 /**
  * Validação de operações vindas da Ordem de Transbordo.
@@ -1067,6 +1068,20 @@ export async function atualizarValidacaoTransbordoPayload({
 
   const targetTable = atual._sourceTable;
   const nowIso = new Date().toISOString();
+  const produtoColumns = resolveProdutoHeaderPatch(header) || {
+    produto_id:
+      nullIfInvalidUuid(nextTransbordo?.produto_id) ??
+      nullIfInvalidUuid(nextGranel?.produto_id) ??
+      atual.produto_id,
+    produto_nome:
+      nextTransbordo?.produto_nome ||
+      nextGranel?.produto_nome ||
+      atual.produto_nome,
+    produto_codigo:
+      nextTransbordo?.produto_codigo ||
+      nextGranel?.produto_codigo ||
+      atual.produto_codigo,
+  };
 
   if (targetTable === VALIDACAO_TABELA.VASILHAME) {
     const firstDest = Array.isArray(nextTransbordo?.destinos)
@@ -1085,18 +1100,7 @@ export async function atualizarValidacaoTransbordoPayload({
           nextTransbordo?.cliente_nome ||
           nextGranel?.cliente_nome ||
           atual.cliente_nome,
-        produto_id:
-          nullIfInvalidUuid(nextTransbordo?.produto_id) ??
-          nullIfInvalidUuid(nextGranel?.produto_id) ??
-          atual.produto_id,
-        produto_nome:
-          nextTransbordo?.produto_nome ||
-          nextGranel?.produto_nome ||
-          atual.produto_nome,
-        produto_codigo:
-          nextTransbordo?.produto_codigo ||
-          nextGranel?.produto_codigo ||
-          atual.produto_codigo,
+        ...produtoColumns,
         lote: header?.lote ?? resumo.lote ?? atual.lote ?? null,
         volume:
           header?.quantidade != null
@@ -1140,18 +1144,7 @@ export async function atualizarValidacaoTransbordoPayload({
         nextTransbordo?.cliente_nome ||
         nextGranel?.cliente_nome ||
         atual.cliente_nome,
-      produto_id:
-        nullIfInvalidUuid(nextTransbordo?.produto_id) ??
-        nullIfInvalidUuid(nextGranel?.produto_id) ??
-        atual.produto_id,
-      produto_nome:
-        nextTransbordo?.produto_nome ||
-        nextGranel?.produto_nome ||
-        atual.produto_nome,
-      produto_codigo:
-        nextTransbordo?.produto_codigo ||
-        nextGranel?.produto_codigo ||
-        atual.produto_codigo,
+      ...produtoColumns,
       lote: header?.lote ?? resumo.lote ?? atual.lote ?? null,
       saldo_inicial: nextQty,
       qtd_nota: nextQty,

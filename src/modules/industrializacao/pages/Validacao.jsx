@@ -28,6 +28,7 @@ import ValidacaoViewDialog, {
   normalizeValidacaoView,
 } from "@transbordo/components/validacao/ValidacaoViewDialog";
 import { groupRecipeRows } from "@industrializacao/lib/recipeComposition";
+import { buildMpProdutos, buildPaProdutos } from "@painel/lib/recebimentoCatalog";
 import ValidacaoOrdemEnvaseEditor from "@painel/components/operacional/ValidacaoOrdemEnvaseEditor";
 import ValidacaoExpedicaoEditor from "@painel/components/operacional/ValidacaoExpedicaoEditor";
 import {
@@ -37,6 +38,7 @@ import {
   filterValidacoesIndustrializacao,
   isValidacaoIndEntrada,
   parseEntradaPayload,
+  produtosEditaveisValidacaoInd,
   resumoQuantidadeValidacaoInd,
   toValidacaoViewModel,
 } from "@industrializacao/lib/validacaoIndustrializacao";
@@ -133,6 +135,7 @@ export default function ValidacaoIndustrializacao() {
   const [validacoes, setValidacoes] = useState([]);
   const [clientes, setClientes] = useState([]);
   const [produtos, setProdutos] = useState([]);
+  const [produtosArmazenagemOnly, setProdutosArmazenagemOnly] = useState([]);
   const [entradas, setEntradas] = useState([]);
   const [isotanques, setIsotanques] = useState([]);
   const [vasilhames, setVasilhames] = useState([]);
@@ -205,6 +208,7 @@ export default function ValidacaoIndustrializacao() {
       );
       setClientes(cliens || []);
       setProdutos(prods || []);
+      setProdutosArmazenagemOnly(armOnly);
       setEntradas(ents || []);
       setIsotanques(isos || []);
       setVasilhames(vascs || []);
@@ -306,6 +310,31 @@ export default function ValidacaoIndustrializacao() {
   const validados = useMemo(
     () => validacoes.filter((v) => v.status === "validado").length,
     [validacoes]
+  );
+
+  const catalogoEditavel = useMemo(() => {
+    const byId = new Map(produtos.map((p) => [String(p.id), p]));
+    const withCadastroDensidade = (p) => {
+      const cadastro = byId.get(String(p.id));
+      return cadastro
+        ? { ...p, densidade_tabelada: Boolean(cadastro.densidade_tabelada) }
+        : p;
+    };
+    return {
+      produtosMp: buildMpProdutos(recipes, indStock, produtos).map(withCadastroDensidade),
+      produtosPa: buildPaProdutos(recipes, produtos).map(withCadastroDensidade),
+    };
+  }, [produtos, recipes, indStock]);
+
+  const produtosEditaveis = useMemo(
+    () =>
+      produtosEditaveisValidacaoInd(viewValidacao, {
+        produtosInd: produtos,
+        produtosArmazenagemOnly,
+        recipes,
+        ...catalogoEditavel,
+      }),
+    [viewValidacao, produtos, produtosArmazenagemOnly, recipes, catalogoEditavel]
   );
 
   const syncViewAfterUpdate = (updated, id) => {
@@ -754,6 +783,7 @@ export default function ValidacaoIndustrializacao() {
         }}
         validacao={toValidacaoViewModel(viewValidacao)}
         produtos={produtos}
+        produtosEditaveis={produtosEditaveis}
         entradas={entradas}
         canEdit
         allowEditValidated

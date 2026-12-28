@@ -65,6 +65,18 @@ import {
 } from "@industrializacao/lib/packagingTypes";
 import { isValidacaoMpGranel } from "@shared/services/envaseSolvente";
 import EnvaseSolventeSection from "@transbordo/components/validacao/EnvaseSolventeSection";
+import ValidacaoProdutoSelect from "@transbordo/components/validacao/ValidacaoProdutoSelect";
+import {
+  applyProdutoToGranel,
+  applyProdutoToTransbordo,
+  buildValidacaoProdutoOptions,
+  hasOrigemDeEstoque,
+  isSameProduto,
+  produtoAtualValidacao,
+  produtoOptionKey,
+  produtoOptionLabel,
+  toProdutoColumns,
+} from "@transbordo/lib/validacaoProduto";
 
 const INPUT_EDITABLE = "bg-card";
 
@@ -562,6 +574,7 @@ function buildResumoDraft(view, granel, transbordo) {
     view?.tipo === "entrada" ||
     view?.origem_tipo === "granel";
   return {
+    produto: null,
     data: view?.data || "",
     cliente_nome: view?.cliente_nome || "",
     lote: view?.lote || granel?.lote || granel?.lotes?.[0]?.lote || "",
@@ -764,12 +777,14 @@ function mergeRecebimentoIntoGranel(granel, draft) {
  * — deferPersist: não grava ainda; abre envase com draft. Só confirma ao salvar o envase.
  * onEditTransbordo(validacao)
  * allowEditValidated: permite editar Resumo/Recebimento/Transbordo mesmo validado.
+ * produtosEditaveis: catálogo do módulo; quando informado, libera a troca de produto no Resumo.
  */
 export default function ValidacaoViewDialog({
   open,
   onClose,
   validacao,
   produtos = [],
+  produtosEditaveis = null,
   entradas = [],
   canEdit = false,
   allowEditValidated = false,
@@ -839,8 +854,35 @@ export default function ValidacaoViewDialog({
     );
   }, [view, granel, transbordo, produtos]);
 
+  const canEditProduto = isPendente && Array.isArray(produtosEditaveis);
+  const produtoAtual = useMemo(() => produtoAtualValidacao(view), [view]);
+  const produtoNovo = canEditProduto ? resumoDraft?.produto || null : null;
+
+  const draftClienteNome = resumoDraft?.cliente_nome || "";
+  const produtoOptions = useMemo(() => {
+    if (!canEditProduto || editingCard !== "resumo") {
+      return { options: [], filtradoPorCliente: false };
+    }
+    const clienteAlterado =
+      draftClienteNome.trim() && draftClienteNome.trim() !== String(view?.cliente_nome || "").trim();
+    return buildValidacaoProdutoOptions(produtosEditaveis, {
+      clienteId: clienteAlterado
+        ? ""
+        : view?.cliente_id || granel?.cliente_id || transbordo?.cliente_id || "",
+      clienteNome: clienteAlterado ? draftClienteNome : view?.cliente_nome || "",
+    });
+  }, [canEditProduto, editingCard, produtosEditaveis, draftClienteNome, view, granel, transbordo]);
+
+  const produtoSelecionadoKey = useMemo(() => {
+    if (produtoNovo) return produtoOptionKey(produtoNovo);
+    const atual = produtoOptions.options.find((p) => isSameProduto(p, produtoAtual));
+    return atual ? produtoOptionKey(atual) : "";
+  }, [produtoNovo, produtoOptions, produtoAtual]);
+
   /** Densidade do cadastro (tabelada) → bloqueia edição no Resumo. */
-  const densidadeFromCadastro = Boolean(produtoCadastro?.densidade_tabelada);
+  const densidadeFromCadastro = produtoNovo
+    ? Boolean(produtoNovo.densidade_tabelada) && parseDensidade(produtoNovo.densidade) > 0
+    : Boolean(produtoCadastro?.densidade_tabelada);
 
   const recebimentoMargemLive = useMemo(() => {
     if (!recebDraft) {
@@ -1037,6 +1079,26 @@ export default function ValidacaoViewDialog({
     setSaveError("");
   };
 
+  const handleSelectProduto = (produto) => {
+    const densidadeOriginal =
+      granel?.densidade || granel?.lotes?.[0]?.densidade || transbordo?.densidade || "";
+    const densidadeBase =
+      produtoNovo && densidadeFromCadastro ? densidadeOriginal : resumoDraft.densidade;
+    if (isSameProduto(produto, produtoAtual)) {
+      setResumoDraft((p) => ({ ...p, produto: null, densidade: densidadeBase }));
+      return;
+    }
+    const densidadeCatalogo = parseDensidade(produto.densidade);
+    const usarCatalogo =
+      densidadeCatalogo > 0 &&
+      (produto.densidade_tabelada || !(parseDensidade(densidadeBase) > 0));
+    setResumoDraft((p) => ({
+      ...p,
+      produto,
+      densidade: usarCatalogo ? densidadeCatalogo : densidadeBase,
+    }));
+  };
+
   const handleSaveResumo = async () => {
     if (!resumoDraft || !onSaveCampos) return;
     setSaveError("");
@@ -1046,12 +1108,15 @@ export default function ValidacaoViewDialog({
       const foraMargem = granel?.granel_margem === "fora";
       // Densidade tabelada no cadastro não pode ser alterada pela tela.
       const dens = densidadeFromCadastro
-        ? granel?.densidade ||
-          transbordo?.densidade ||
-          produtoCadastro?.densidade ||
-          resumoDraft.densidade ||
-          ""
+        ? produtoNovo
+          ? parseDensidade(produtoNovo.densidade)
+          : granel?.densidade ||
+            transbordo?.densidade ||
+            produtoCadastro?.densidade ||
+            resumoDraft.densidade ||
+            ""
         : resumoDraft.densidade || "";
+      const produtoPatch = produtoNovo ? toProdutoColumns(produtoNovo) : null;
       let nextGranel = granel
         ? {
             ...granel,
@@ -1113,6 +1178,7 @@ export default function ValidacaoViewDialog({
         : null;
       await onSaveCampos({
         header: {
+          ...(produtoPatch || {}),
           data: resumoDraft.data || null,
           cliente_nome: resumoDraft.cliente_nome || null,
           lote: resumoDraft.lote || null,
@@ -1124,8 +1190,14 @@ export default function ValidacaoViewDialog({
             : qtyNota,
           unidade_medida: resumoDraft.unidade_medida || null,
         },
-        granelPayload: nextGranel,
-        transbordoPayload: nextTransbordo,
+        granelPayload: produtoPatch
+          ? applyProdutoToGranel(nextGranel, produtoPatch, produtoAtual, {
+              densidadeTabelada: densidadeFromCadastro,
+            })
+          : nextGranel,
+        transbordoPayload: produtoPatch
+          ? applyProdutoToTransbordo(nextTransbordo, produtoPatch, produtoAtual)
+          : nextTransbordo,
       });
       setEditingCard(null);
       setResumoDraft(null);
@@ -1325,6 +1397,33 @@ export default function ValidacaoViewDialog({
             >
               {editingCard === "resumo" && resumoDraft ? (
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
+                  {canEditProduto ? (
+                    <div className="col-span-2 sm:col-span-3 lg:col-span-4">
+                      <ValidacaoProdutoSelect
+                        label={t("transbordo.validacao.fields.produto")}
+                        value={
+                          produtoNovo
+                            ? produtoOptionLabel(produtoNovo)
+                            : [produtoAtual.produto_codigo, produtoAtual.produto_nome]
+                                .filter(Boolean)
+                                .join(" — ")
+                        }
+                        selectedKey={produtoSelecionadoKey}
+                        options={produtoOptions.options}
+                        showCliente={!produtoOptions.filtradoPorCliente}
+                        disabled={saving}
+                        hint={
+                          produtoNovo && hasOrigemDeEstoque(view)
+                            ? t("transbordo.validacao.produtoSelect.origemHint", {
+                                defaultValue:
+                                  "As origens continuam vinculadas ao estoque original. Revise-as após salvar.",
+                              })
+                            : ""
+                        }
+                        onSelect={handleSelectProduto}
+                      />
+                    </div>
+                  ) : null}
                   <EditDateField
                     label={t("transbordo.validacao.fields.data")}
                     value={resumoDraft.data}
@@ -1372,7 +1471,11 @@ export default function ValidacaoViewDialog({
                   {densidadeFromCadastro ? (
                     <InfoField
                       label={t("transbordo.validacao.fields.densidade")}
-                      value={resolveGranelDensidade(granel, transbordo)}
+                      value={
+                        produtoNovo
+                          ? formatNum(parseDensidade(produtoNovo.densidade), 4)
+                          : resolveGranelDensidade(granel, transbordo)
+                      }
                       mono
                     />
                   ) : (

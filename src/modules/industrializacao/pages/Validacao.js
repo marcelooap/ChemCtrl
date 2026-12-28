@@ -15,9 +15,10 @@ import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
 import EntradaModal from "@transbordo/components/entrada/EntradaModal";
 import ValidacaoViewDialog, { normalizeValidacaoView, } from "@transbordo/components/validacao/ValidacaoViewDialog";
 import { groupRecipeRows } from "@industrializacao/lib/recipeComposition";
+import { buildMpProdutos, buildPaProdutos } from "@painel/lib/recebimentoCatalog";
 import ValidacaoOrdemEnvaseEditor from "@painel/components/operacional/ValidacaoOrdemEnvaseEditor";
 import ValidacaoExpedicaoEditor from "@painel/components/operacional/ValidacaoExpedicaoEditor";
-import { atualizarValidacaoIndustrializacao, efetivarValidacaoIndustrializacao, excluirValidacaoIndustrializacao, filterValidacoesIndustrializacao, isValidacaoIndEntrada, parseEntradaPayload, resumoQuantidadeValidacaoInd, toValidacaoViewModel, } from "@industrializacao/lib/validacaoIndustrializacao";
+import { atualizarValidacaoIndustrializacao, efetivarValidacaoIndustrializacao, excluirValidacaoIndustrializacao, filterValidacoesIndustrializacao, isValidacaoIndEntrada, parseEntradaPayload, produtosEditaveisValidacaoInd, resumoQuantidadeValidacaoInd, toValidacaoViewModel, } from "@industrializacao/lib/validacaoIndustrializacao";
 import { VALIDACAO_MODULO, listValidacoesUnificadas, } from "@shared/services/validacaoUnificada";
 import { isExpedicaoValidacao, syncIndValidacaoExpedicaoFromTransfer, } from "@industrializacao/lib/persistIndExpedicaoFromValidacao";
 import { formatNum } from "@transbordo/lib/format";
@@ -78,6 +79,7 @@ export default function ValidacaoIndustrializacao() {
     const [validacoes, setValidacoes] = useState([]);
     const [clientes, setClientes] = useState([]);
     const [produtos, setProdutos] = useState([]);
+    const [produtosArmazenagemOnly, setProdutosArmazenagemOnly] = useState([]);
     const [entradas, setEntradas] = useState([]);
     const [isotanques, setIsotanques] = useState([]);
     const [vasilhames, setVasilhames] = useState([]);
@@ -127,6 +129,7 @@ export default function ValidacaoIndustrializacao() {
             }));
             setClientes(cliens || []);
             setProdutos(prods || []);
+            setProdutosArmazenagemOnly(armOnly);
             setEntradas(ents || []);
             setIsotanques(isos || []);
             setVasilhames(vascs || []);
@@ -221,6 +224,25 @@ export default function ValidacaoIndustrializacao() {
     }, [validacoes, search]);
     const pendentes = useMemo(() => validacoes.filter((v) => v.status === "pendente").length, [validacoes]);
     const validados = useMemo(() => validacoes.filter((v) => v.status === "validado").length, [validacoes]);
+    const catalogoEditavel = useMemo(() => {
+        const byId = new Map(produtos.map((p) => [String(p.id), p]));
+        const withCadastroDensidade = (p) => {
+            const cadastro = byId.get(String(p.id));
+            return cadastro
+                ? { ...p, densidade_tabelada: Boolean(cadastro.densidade_tabelada) }
+                : p;
+        };
+        return {
+            produtosMp: buildMpProdutos(recipes, indStock, produtos).map(withCadastroDensidade),
+            produtosPa: buildPaProdutos(recipes, produtos).map(withCadastroDensidade),
+        };
+    }, [produtos, recipes, indStock]);
+    const produtosEditaveis = useMemo(() => produtosEditaveisValidacaoInd(viewValidacao, {
+        produtosInd: produtos,
+        produtosArmazenagemOnly,
+        recipes,
+        ...catalogoEditavel,
+    }), [viewValidacao, produtos, produtosArmazenagemOnly, recipes, catalogoEditavel]);
     const syncViewAfterUpdate = (updated, id) => {
         if (!viewOpen)
             return;
@@ -450,7 +472,7 @@ export default function ValidacaoIndustrializacao() {
                                     })) })] }) }), _jsxs("div", { className: "flex items-center justify-between gap-6 px-5 py-3 border-t border-border text-sm flex-wrap shrink-0", children: [_jsxs("span", { className: "text-muted-foreground", children: [t("industrializacao.validacao.summary.total"), ":", " ", _jsx("span", { className: "font-medium text-foreground", children: validacoes.length })] }), _jsxs("span", { className: "text-muted-foreground", children: [t("industrializacao.validacao.status.pendente"), ":", " ", _jsx("span", { className: "font-medium text-amber-700", children: pendentes })] }), _jsxs("span", { className: "text-muted-foreground", children: [t("industrializacao.validacao.status.validado"), ":", " ", _jsx("span", { className: "font-medium text-emerald-700", children: validados })] })] })] }), _jsx(ValidacaoViewDialog, { open: viewOpen, onClose: () => {
                     setViewOpen(false);
                     setViewValidacao(null);
-                }, validacao: toValidacaoViewModel(viewValidacao), produtos: produtos, entradas: entradas, canEdit: true, allowEditValidated: true, saving: viewSaving, onSaveCampos: handleSaveCamposView, onEditTransbordo: viewValidacao?.tipo !== "expedicao"
+                }, validacao: toValidacaoViewModel(viewValidacao), produtos: produtos, produtosEditaveis: produtosEditaveis, entradas: entradas, canEdit: true, allowEditValidated: true, saving: viewSaving, onSaveCampos: handleSaveCamposView, onEditTransbordo: viewValidacao?.tipo !== "expedicao"
                     ? handleEditTransbordoFromView
                     : viewValidacao.status === "pendente"
                         ? handleEditExpedicaoFromView

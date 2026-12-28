@@ -409,6 +409,11 @@
         "transbordo": "Transshipment",
         "origem": "Source"
       },
+      "produtoSelect": {
+        "search": "Search product by code or name",
+        "empty": "No products found.",
+        "origemHint": "Sources remain linked to the original stock. Review them after saving."
+      },
       "fields": {
         "data": "Date",
         "cliente": "Client",

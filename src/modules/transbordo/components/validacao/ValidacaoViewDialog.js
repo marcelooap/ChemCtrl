@@ -25,6 +25,8 @@ import { resolveProdutoPublicToken } from "@transbordo/lib/ensureProdutoPublicTo
 import { labelRequiresManualVolume, suggestLabelVolumePlaceholder, stripAggregatedQtyPrefix, } from "@industrializacao/lib/packagingTypes";
 import { isValidacaoMpGranel } from "@shared/services/envaseSolvente";
 import EnvaseSolventeSection from "@transbordo/components/validacao/EnvaseSolventeSection";
+import ValidacaoProdutoSelect from "@transbordo/components/validacao/ValidacaoProdutoSelect";
+import { applyProdutoToGranel, applyProdutoToTransbordo, buildValidacaoProdutoOptions, hasOrigemDeEstoque, isSameProduto, produtoAtualValidacao, produtoOptionKey, produtoOptionLabel, toProdutoColumns, } from "@transbordo/lib/validacaoProduto";
 const INPUT_EDITABLE = "bg-card";
 function asObject(v) {
     if (v == null)
@@ -337,6 +339,7 @@ function buildResumoDraft(view, granel, transbordo) {
         view?.tipo === "entrada" ||
         view?.origem_tipo === "granel";
     return {
+        produto: null,
         data: view?.data || "",
         cliente_nome: view?.cliente_nome || "",
         lote: view?.lote || granel?.lote || granel?.lotes?.[0]?.lote || "",
@@ -507,8 +510,9 @@ function mergeRecebimentoIntoGranel(granel, draft) {
  * — deferPersist: não grava ainda; abre envase com draft. Só confirma ao salvar o envase.
  * onEditTransbordo(validacao)
  * allowEditValidated: permite editar Resumo/Recebimento/Transbordo mesmo validado.
+ * produtosEditaveis: catálogo do módulo; quando informado, libera a troca de produto no Resumo.
  */
-export default function ValidacaoViewDialog({ open, onClose, validacao, produtos = [], entradas = [], canEdit = false, allowEditValidated = false, onSaveCampos, onEditTransbordo, saving = false, }) {
+export default function ValidacaoViewDialog({ open, onClose, validacao, produtos = [], produtosEditaveis = null, entradas = [], canEdit = false, allowEditValidated = false, onSaveCampos, onEditTransbordo, saving = false, }) {
     const { t } = useTranslation();
     const { toast } = useToast();
     const [labelDestino, setLabelDestino] = useState(null);
@@ -558,8 +562,32 @@ export default function ValidacaoViewDialog({ open, onClose, validacao, produtos
             list.find((p) => codigo && String(p.codigo) === String(codigo)) ||
             null);
     }, [view, granel, transbordo, produtos]);
+    const canEditProduto = isPendente && Array.isArray(produtosEditaveis);
+    const produtoAtual = useMemo(() => produtoAtualValidacao(view), [view]);
+    const produtoNovo = canEditProduto ? resumoDraft?.produto || null : null;
+    const draftClienteNome = resumoDraft?.cliente_nome || "";
+    const produtoOptions = useMemo(() => {
+        if (!canEditProduto || editingCard !== "resumo") {
+            return { options: [], filtradoPorCliente: false };
+        }
+        const clienteAlterado = draftClienteNome.trim() && draftClienteNome.trim() !== String(view?.cliente_nome || "").trim();
+        return buildValidacaoProdutoOptions(produtosEditaveis, {
+            clienteId: clienteAlterado
+                ? ""
+                : view?.cliente_id || granel?.cliente_id || transbordo?.cliente_id || "",
+            clienteNome: clienteAlterado ? draftClienteNome : view?.cliente_nome || "",
+        });
+    }, [canEditProduto, editingCard, produtosEditaveis, draftClienteNome, view, granel, transbordo]);
+    const produtoSelecionadoKey = useMemo(() => {
+        if (produtoNovo)
+            return produtoOptionKey(produtoNovo);
+        const atual = produtoOptions.options.find((p) => isSameProduto(p, produtoAtual));
+        return atual ? produtoOptionKey(atual) : "";
+    }, [produtoNovo, produtoOptions, produtoAtual]);
     /** Densidade do cadastro (tabelada) → bloqueia edição no Resumo. */
-    const densidadeFromCadastro = Boolean(produtoCadastro?.densidade_tabelada);
+    const densidadeFromCadastro = produtoNovo
+        ? Boolean(produtoNovo.densidade_tabelada) && parseDensidade(produtoNovo.densidade) > 0
+        : Boolean(produtoCadastro?.densidade_tabelada);
     const recebimentoMargemLive = useMemo(() => {
         if (!recebDraft) {
             return granel?.granel_margem || null;
@@ -656,6 +684,7 @@ export default function ValidacaoViewDialog({ open, onClose, validacao, produtos
                 entradaCodigo = resolved?.entradaCodigo || "";
             }
             catch (resolveErr) {
+                // Recebimento ainda pendente: a etiqueta sai do payload granel da validação.
                 if (!granel)
                     throw resolveErr;
                 entrada = {
@@ -738,6 +767,22 @@ export default function ValidacaoViewDialog({ open, onClose, validacao, produtos
         setRecebDraft(null);
         setSaveError("");
     };
+    const handleSelectProduto = (produto) => {
+        const densidadeOriginal = granel?.densidade || granel?.lotes?.[0]?.densidade || transbordo?.densidade || "";
+        const densidadeBase = produtoNovo && densidadeFromCadastro ? densidadeOriginal : resumoDraft.densidade;
+        if (isSameProduto(produto, produtoAtual)) {
+            setResumoDraft((p) => ({ ...p, produto: null, densidade: densidadeBase }));
+            return;
+        }
+        const densidadeCatalogo = parseDensidade(produto.densidade);
+        const usarCatalogo = densidadeCatalogo > 0 &&
+            (produto.densidade_tabelada || !(parseDensidade(densidadeBase) > 0));
+        setResumoDraft((p) => ({
+            ...p,
+            produto,
+            densidade: usarCatalogo ? densidadeCatalogo : densidadeBase,
+        }));
+    };
     const handleSaveResumo = async () => {
         if (!resumoDraft || !onSaveCampos)
             return;
@@ -747,12 +792,15 @@ export default function ValidacaoViewDialog({ open, onClose, validacao, produtos
             const foraMargem = granel?.granel_margem === "fora";
             // Densidade tabelada no cadastro não pode ser alterada pela tela.
             const dens = densidadeFromCadastro
-                ? granel?.densidade ||
-                    transbordo?.densidade ||
-                    produtoCadastro?.densidade ||
-                    resumoDraft.densidade ||
-                    ""
+                ? produtoNovo
+                    ? parseDensidade(produtoNovo.densidade)
+                    : granel?.densidade ||
+                        transbordo?.densidade ||
+                        produtoCadastro?.densidade ||
+                        resumoDraft.densidade ||
+                        ""
                 : resumoDraft.densidade || "";
+            const produtoPatch = produtoNovo ? toProdutoColumns(produtoNovo) : null;
             let nextGranel = granel
                 ? {
                     ...granel,
@@ -810,6 +858,7 @@ export default function ValidacaoViewDialog({ open, onClose, validacao, produtos
                 : null;
             await onSaveCampos({
                 header: {
+                    ...(produtoPatch || {}),
                     data: resumoDraft.data || null,
                     cliente_nome: resumoDraft.cliente_nome || null,
                     lote: resumoDraft.lote || null,
@@ -821,8 +870,14 @@ export default function ValidacaoViewDialog({ open, onClose, validacao, produtos
                         : qtyNota,
                     unidade_medida: resumoDraft.unidade_medida || null,
                 },
-                granelPayload: nextGranel,
-                transbordoPayload: nextTransbordo,
+                granelPayload: produtoPatch
+                    ? applyProdutoToGranel(nextGranel, produtoPatch, produtoAtual, {
+                        densidadeTabelada: densidadeFromCadastro,
+                    })
+                    : nextGranel,
+                transbordoPayload: produtoPatch
+                    ? applyProdutoToTransbordo(nextTransbordo, produtoPatch, produtoAtual)
+                    : nextTransbordo,
             });
             setEditingCard(null);
             setResumoDraft(null);
@@ -922,11 +977,21 @@ export default function ValidacaoViewDialog({ open, onClose, validacao, produtos
                                             }) })) : null] }), _jsxs("p", { className: "text-sm text-muted-foreground", children: [[view.produto_codigo, view.produto_nome].filter(Boolean).join(" — ") ||
                                             "—", view.cliente_nome ? ` · ${view.cliente_nome}` : ""] })] }), _jsxs("div", { className: "min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-4", children: [saveError ? (_jsx("div", { className: "rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700", children: saveError })) : null, _jsx(SectionCard, { icon: Package, title: t("transbordo.validacao.sections.geral", {
                                         defaultValue: "Resumo",
-                                    }), action: cardEditActions("resumo", handleSaveResumo), children: editingCard === "resumo" && resumoDraft ? (_jsxs("div", { className: "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4", children: [_jsx(EditDateField, { label: t("transbordo.validacao.fields.data"), value: resumoDraft.data, onChange: (v) => setResumoDraft((p) => ({ ...p, data: v })) }), _jsx(EditTextField, { label: t("transbordo.validacao.fields.cliente"), value: resumoDraft.cliente_nome, onChange: (v) => setResumoDraft((p) => ({ ...p, cliente_nome: v })) }), _jsx(InfoField, { label: t("transbordo.validacao.fields.origemTipo"), value: origemTipoLabel }), _jsx(EditTextField, { label: t("transbordo.validacao.fields.lote"), value: resumoDraft.lote, onChange: (v) => setResumoDraft((p) => ({ ...p, lote: v })) }), _jsx(EditNumberField, { label: t("transbordo.validacao.fields.quantidadeNota", {
+                                    }), action: cardEditActions("resumo", handleSaveResumo), children: editingCard === "resumo" && resumoDraft ? (_jsxs("div", { className: "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4", children: [canEditProduto ? (_jsx("div", { className: "col-span-2 sm:col-span-3 lg:col-span-4", children: _jsx(ValidacaoProdutoSelect, { label: t("transbordo.validacao.fields.produto"), value: produtoNovo
+                                                        ? produtoOptionLabel(produtoNovo)
+                                                        : [produtoAtual.produto_codigo, produtoAtual.produto_nome]
+                                                            .filter(Boolean)
+                                                            .join(" — "), selectedKey: produtoSelecionadoKey, options: produtoOptions.options, showCliente: !produtoOptions.filtradoPorCliente, disabled: saving, hint: produtoNovo && hasOrigemDeEstoque(view)
+                                                        ? t("transbordo.validacao.produtoSelect.origemHint", {
+                                                            defaultValue: "As origens continuam vinculadas ao estoque original. Revise-as após salvar.",
+                                                        })
+                                                        : "", onSelect: handleSelectProduto }) })) : null, _jsx(EditDateField, { label: t("transbordo.validacao.fields.data"), value: resumoDraft.data, onChange: (v) => setResumoDraft((p) => ({ ...p, data: v })) }), _jsx(EditTextField, { label: t("transbordo.validacao.fields.cliente"), value: resumoDraft.cliente_nome, onChange: (v) => setResumoDraft((p) => ({ ...p, cliente_nome: v })) }), _jsx(InfoField, { label: t("transbordo.validacao.fields.origemTipo"), value: origemTipoLabel }), _jsx(EditTextField, { label: t("transbordo.validacao.fields.lote"), value: resumoDraft.lote, onChange: (v) => setResumoDraft((p) => ({ ...p, lote: v })) }), _jsx(EditNumberField, { label: t("transbordo.validacao.fields.quantidadeNota", {
                                                     defaultValue: "Quantidade Nota",
                                                 }), value: resumoDraft.quantidade, onChange: (v) => setResumoDraft((p) => ({ ...p, quantidade: v })), decimals: 3 }), _jsx(EditTextField, { label: t("transbordo.validacao.fields.unidade", {
                                                     defaultValue: "Unidade",
-                                                }), value: resumoDraft.unidade_medida, onChange: (v) => setResumoDraft((p) => ({ ...p, unidade_medida: v })) }), densidadeFromCadastro ? (_jsx(InfoField, { label: t("transbordo.validacao.fields.densidade"), value: resolveGranelDensidade(granel, transbordo), mono: true })) : (_jsx(EditNumberField, { label: t("transbordo.validacao.fields.densidade"), value: resumoDraft.densidade, onChange: (v) => setResumoDraft((p) => ({ ...p, densidade: v })), decimals: 4 })), _jsx(InfoField, { label: t("transbordo.validacao.fields.operadores"), value: (transbordo?.operadores || []).filter(Boolean).join(", ") ||
+                                                }), value: resumoDraft.unidade_medida, onChange: (v) => setResumoDraft((p) => ({ ...p, unidade_medida: v })) }), densidadeFromCadastro ? (_jsx(InfoField, { label: t("transbordo.validacao.fields.densidade"), value: produtoNovo
+                                                    ? formatNum(parseDensidade(produtoNovo.densidade), 4)
+                                                    : resolveGranelDensidade(granel, transbordo), mono: true })) : (_jsx(EditNumberField, { label: t("transbordo.validacao.fields.densidade"), value: resumoDraft.densidade, onChange: (v) => setResumoDraft((p) => ({ ...p, densidade: v })), decimals: 4 })), _jsx(InfoField, { label: t("transbordo.validacao.fields.operadores"), value: (transbordo?.operadores || []).filter(Boolean).join(", ") ||
                                                     view.criado_por_nome ||
                                                     "—" }), transbordo ? (_jsxs(_Fragment, { children: [_jsx(EditTextField, { label: t("painel.operacional.ordemTransbordo.envaseModal.startTime", { defaultValue: "Horário inicial" }), value: resumoDraft.hr_inicia, onChange: (v) => setResumoDraft((p) => ({
                                                             ...p,
@@ -956,24 +1021,29 @@ export default function ValidacaoViewDialog({ open, onClose, validacao, produtos
                                         ? t("painel.operacional.ordemTransbordo.expedicao.toggle", {
                                             defaultValue: "Expedição",
                                         })
-                                        : t("transbordo.validacao.sections.transbordo"), action: _jsxs(_Fragment, { children: [destinos.length > 0 ? (_jsx("span", { className: "rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold tabular-nums text-foreground/70", children: destinos.length })) : null, editTransbordoButton] }), children: _jsxs("div", { className: "space-y-4", children: [origemRows.length > 0 ? (_jsxs("div", { className: "space-y-1.5", children: [_jsx("p", { className: "text-[10px] font-semibold uppercase tracking-wide text-muted-foreground", children: t("transbordo.validacao.sections.origem", { defaultValue: "Origem" }) }), _jsx("ul", { className: "space-y-1.5", children: origemRows.map((row, i) => {
-                                                    const showPrint = row.isGranel && (row.groupSize <= 1 || row.groupIndex === 0);
-                                                    const loadingKey = `${row.origemIndex}-${row.groupIndex}`;
-                                                    const printingThis = origemLabelLoadingKey === loadingKey;
-                                                    return (_jsx(ListRow, { primary: row.origem || "Origem", secondary: [row.produto, row.lote].filter(Boolean).join(" · "), trailing: row.volume || "—", action: showPrint ? (_jsx("button", { type: "button", className: "inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-primary/5 hover:text-primary hover:border-primary/30 transition-colors disabled:opacity-50", title: printLabelTitle, "aria-label": printLabelTitle, disabled: origemLabelLoadingKey != null, onClick: () => handlePrintOrigemEtiqueta(row), children: printingThis ? (_jsx(Loader2, { className: "h-3.5 w-3.5 animate-spin" })) : (_jsx(Printer, { className: "h-3.5 w-3.5" })) })) : null }, `${row.origemIndex}-${row.groupIndex}-${i}`));
-                                                }) })] })) : null, _jsx("div", { children: destinos.length > 0 ? (_jsx("ul", { className: "space-y-1.5", children: destinos.map((d, i) => {
-                                                    const { primary, secondary } = describeDestino(d);
-                                                    const canPrint = destinoPodeImprimirEtiqueta(d);
-                                                    const volL = destinoVolumeOperacionalL(d, transbordo);
-                                                    const qty = volL > 0
-                                                        ? `${formatVolume(volL)} L`
-                                                        : Number(d.peso_liquido) > 0
-                                                            ? `${formatMass(d.peso_liquido)} kg`
-                                                            : "—";
-                                                    return (_jsx(ListRow, { primary: primary, secondary: secondary, trailing: qty, action: canPrint ? (_jsx("button", { type: "button", className: "inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-primary/5 hover:text-primary hover:border-primary/30 transition-colors", title: printLabelTitle, "aria-label": printLabelTitle, onClick: () => setLabelDestino(d), children: _jsx(Printer, { className: "h-3.5 w-3.5" }) })) : null }, d._uid || i));
-                                                }) })) : (_jsx("p", { className: "text-xs text-muted-foreground", children: t("transbordo.validacao.emptyDestinos", {
-                                                    defaultValue: "Nenhum destino registrado neste envase.",
-                                                }) })) }) ] }) })) : null, _jsx(SectionCard, { icon: User, title: t("transbordo.validacao.sections.auditoria", {
+                                        : t("transbordo.validacao.sections.transbordo"), action: _jsxs(_Fragment, { children: [destinos.length > 0 ? (_jsx("span", { className: "rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold tabular-nums text-foreground/70", children: destinos.length })) : null, editTransbordoButton] }), children: _jsxs("div", { className: "space-y-4", children: [origemRows.length > 0 ? (_jsxs("div", { className: "space-y-1.5", children: [_jsx("p", { className: "text-[10px] font-semibold uppercase tracking-wide text-muted-foreground", children: t("transbordo.validacao.sections.origem", {
+                                                            defaultValue: "Origem",
+                                                        }) }), _jsx("ul", { className: "space-y-1.5", children: origemRows.map((row, i) => {
+                                                            const showPrint = row.isGranel &&
+                                                                (row.groupSize <= 1 || row.groupIndex === 0);
+                                                            const loadingKey = `${row.origemIndex}-${row.groupIndex}`;
+                                                            const printingThis = origemLabelLoadingKey === loadingKey;
+                                                            return (_jsx(ListRow, { primary: row.origem || "Origem", secondary: [row.produto, row.lote]
+                                                                    .filter(Boolean)
+                                                                    .join(" · "), trailing: row.volume || "—", action: showPrint ? (_jsx("button", { type: "button", className: "inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-primary/5 hover:text-primary hover:border-primary/30 transition-colors disabled:opacity-50", title: printLabelTitle, "aria-label": printLabelTitle, disabled: origemLabelLoadingKey != null, onClick: () => handlePrintOrigemEtiqueta(row), children: printingThis ? (_jsx(Loader2, { className: "h-3.5 w-3.5 animate-spin" })) : (_jsx(Printer, { className: "h-3.5 w-3.5" })) })) : null }, `${row.origemIndex}-${row.groupIndex}-${i}`));
+                                                        }) })] })) : null, _jsx("div", { children: destinos.length > 0 ? (_jsx("ul", { className: "space-y-1.5", children: destinos.map((d, i) => {
+                                                        const { primary, secondary } = describeDestino(d);
+                                                        const canPrint = destinoPodeImprimirEtiqueta(d);
+                                                        const volL = destinoVolumeOperacionalL(d, transbordo);
+                                                        const qty = volL > 0
+                                                            ? `${formatVolume(volL)} L`
+                                                            : Number(d.peso_liquido) > 0
+                                                                ? `${formatMass(d.peso_liquido)} kg`
+                                                                : "—";
+                                                        return (_jsx(ListRow, { primary: primary, secondary: secondary, trailing: qty, action: canPrint ? (_jsx("button", { type: "button", className: "inline-flex h-8 w-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground hover:bg-primary/5 hover:text-primary hover:border-primary/30 transition-colors", title: printLabelTitle, "aria-label": printLabelTitle, onClick: () => setLabelDestino(d), children: _jsx(Printer, { className: "h-3.5 w-3.5" }) })) : null }, d._uid || i));
+                                                    }) })) : (_jsx("p", { className: "text-xs text-muted-foreground", children: t("transbordo.validacao.emptyDestinos", {
+                                                        defaultValue: "Nenhum destino registrado neste envase.",
+                                                    }) })) })] }) })) : null, _jsx(SectionCard, { icon: User, title: t("transbordo.validacao.sections.auditoria", {
                                         defaultValue: "Auditoria",
                                     }), children: _jsxs("div", { className: "grid grid-cols-1 sm:grid-cols-2 gap-4", children: [_jsx(InfoField, { label: t("transbordo.validacao.fields.criadoPor"), value: view.criado_por_nome
                                                     ? `${view.criado_por_nome} — ${fmtDateTime(view.created_at || view.created_date)}`
