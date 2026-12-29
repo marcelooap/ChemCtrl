@@ -7,6 +7,7 @@ import {
   resumoQuantidadeValidacao,
 } from "@transbordo/lib/validacaoTransbordo";
 import { resolveProdutoHeaderPatch } from "@transbordo/lib/validacaoProduto";
+import { sincronizarLoteGranelEditado } from "@shared/lib/loteGranelValidacao";
 import { allocateMpEntryIds } from "@industrializacao/lib/allocateMpEntryId";
 import {
   createEntradaFromMpRows,
@@ -773,12 +774,19 @@ export async function atualizarValidacaoIndustrializacao({
   }
 
   const anterior = parseEntradaPayload(atual.transbordo_payload);
-  const nextEntrada =
+  const entradaEditada =
     entradaPayload !== undefined
       ? entradaPayload
       : parseEntradaPayload(atual.entrada_payload);
-  const nextTransbordo =
+  const transbordoEditado =
     transbordoPayload !== undefined ? transbordoPayload : anterior;
+  const loteSync = sincronizarLoteGranelEditado(atual, {
+    lote: header?.lote,
+    granel: entradaEditada,
+    transbordo: transbordoEditado,
+  });
+  const nextEntrada = loteSync ? loteSync.granel : entradaEditada;
+  const nextTransbordo = loteSync ? loteSync.transbordo : transbordoEditado;
 
   const view = toValidacaoViewModel({
     ...atual,
@@ -787,6 +795,7 @@ export async function atualizarValidacaoIndustrializacao({
   });
   const resumo = resumoQuantidadeValidacaoInd(view);
   const lote =
+    loteSync?.lote ||
     header?.lote ||
     ((atual.tipo === "entrada" || atual.tipo === "granel_transbordo") && nextEntrada
       ? nextEntrada.lote || nextEntrada.lotes?.[0]?.lote || resumo.lote

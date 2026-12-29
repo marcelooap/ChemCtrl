@@ -9,6 +9,8 @@
  *   - Predicados de elegibilidade de estoque/vasilhame disponível
  */
 
+import { alinharLoteGranel } from '../lib/loteGranelValidacao.js';
+
 export const VALIDACAO_STATUS = Object.freeze({
   PENDENTE: 'PENDENTE',
   VALIDADO: 'VALIDADO',
@@ -226,6 +228,20 @@ export function omitEstoqueMaterializadoPorTransbordo(items) {
   });
 }
 
+/** Aplica o lote efetivo às cópias expostas no ViewModel (sem tocar em `validacao_meta`). */
+function comLoteGranelAlinhado(view) {
+  const { lote, granel, transbordo } = alinharLoteGranel({
+    tipo: view.tipo,
+    lote: view.lote,
+    granel: view.granel_payload,
+    transbordo: view.transbordo_payload,
+  });
+  if (lote === view.lote && granel === view.granel_payload && transbordo === view.transbordo_payload) {
+    return view;
+  }
+  return { ...view, lote, granel_payload: granel, entrada_payload: granel, transbordo_payload: transbordo };
+}
+
 function uiStatusFromValidacao(validacao) {
   return normalizeValidacaoStatus(validacao) === VALIDACAO_STATUS.PENDENTE
     ? 'pendente'
@@ -254,7 +270,7 @@ export function presentEstoqueAsValidacao(row) {
   const quantidade =
     Number(row.saldo_inicial ?? row.qtd_nota ?? row.saldo_final) || 0;
 
-  return {
+  return comLoteGranelAlinhado({
     id: String(row.id),
     _recordId: String(row.id),
     _sourceTable: VALIDACAO_TABELA.ESTOQUE,
@@ -296,7 +312,7 @@ export function presentEstoqueAsValidacao(row) {
     created_at: row.created_at || null,
     created_date: row.created_at || null,
     updated_at: row.updated_at || null,
-  };
+  });
 }
 
 /**
@@ -319,7 +335,7 @@ export function presentVasilhameAsValidacao(row) {
           : 'transbordo'
         : 'entrada');
 
-  return {
+  return comLoteGranelAlinhado({
     id: String(row.id),
     _recordId: String(row.id),
     _sourceTable: VALIDACAO_TABELA.VASILHAME,
@@ -369,7 +385,7 @@ export function presentVasilhameAsValidacao(row) {
     created_at: row.created_at || null,
     created_date: row.created_at || null,
     updated_at: row.updated_at || null,
-  };
+  });
 }
 
 /**

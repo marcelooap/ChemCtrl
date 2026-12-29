@@ -42,6 +42,7 @@ import {
 import { isOrigemEmbaladoMassa } from "@transbordo/lib/vasilhameComposicao";
 import { isEstoqueProdutoAcabadoIndustrializacao } from "@transbordo/lib/produtoAcabadoIndustrializacao";
 import { resolveProdutoHeaderPatch } from "@transbordo/lib/validacaoProduto";
+import { sincronizarLoteGranelEditado } from "@shared/lib/loteGranelValidacao";
 
 /**
  * Validação de operações vindas da Ordem de Transbordo.
@@ -742,7 +743,12 @@ export function buildEnvaseEditModelFromValidacao(validacao) {
       granel?.lotes?.[0]?.unidade_medida ||
       "kg"
     : "L";
+  const loteGranelUnico =
+    isGranel && origens.length === 1 && !origens[0]?.lotes_retirados?.length
+      ? String(origens[0]?.lote || "").trim()
+      : "";
   const lote =
+    loteGranelUnico ||
     lotesLabelFromOrigens(origens) ||
     (isGranel
       ? granel?.lote || granel?.lotes?.[0]?.lote || ""
@@ -1047,13 +1053,21 @@ export async function atualizarValidacaoTransbordoPayload({
     throw new Error("Não é possível editar uma validação já processada");
   }
 
-  const nextGranel =
+  const granelEditado =
     granelPayload ?? asPayloadObject(atual.granel_payload) ?? atual.granel_payload;
-  const nextTransbordo =
+  const transbordoEditado =
     transbordoPayload ??
     asPayloadObject(atual.transbordo_payload) ??
     atual.transbordo_payload;
+  const loteSync = sincronizarLoteGranelEditado(atual, {
+    lote: header?.lote,
+    granel: granelEditado,
+    transbordo: transbordoEditado,
+  });
+  const nextGranel = loteSync ? loteSync.granel : granelEditado;
+  const nextTransbordo = loteSync ? loteSync.transbordo : transbordoEditado;
   const resumo = extractResumo(atual.tipo, nextGranel, nextTransbordo);
+  const nextLote = loteSync?.lote ?? header?.lote ?? resumo.lote ?? atual.lote ?? null;
   const nextMeta = {
     ...(atual.validacao_meta || {}),
     granel_payload: nextGranel,
@@ -1101,7 +1115,7 @@ export async function atualizarValidacaoTransbordoPayload({
           nextGranel?.cliente_nome ||
           atual.cliente_nome,
         ...produtoColumns,
-        lote: header?.lote ?? resumo.lote ?? atual.lote ?? null,
+        lote: nextLote,
         volume:
           header?.quantidade != null
             ? Number(header.quantidade) || 0
@@ -1145,7 +1159,7 @@ export async function atualizarValidacaoTransbordoPayload({
         nextGranel?.cliente_nome ||
         atual.cliente_nome,
       ...produtoColumns,
-      lote: header?.lote ?? resumo.lote ?? atual.lote ?? null,
+      lote: nextLote,
       saldo_inicial: nextQty,
       qtd_nota: nextQty,
       saldo_embalado: nextQty,
@@ -1352,6 +1366,12 @@ async function materializarOperacaoAposAprovacao(atual) {
 
   const nextMeta = {
     ...(atual.validacao_meta || {}),
+    ...(atual.tipo === "granel_transbordo" && atual.granel_payload
+      ? {
+          granel_payload: atual.granel_payload,
+          transbordo_payload: atual.transbordo_payload,
+        }
+      : {}),
     entrada_id: opResult.entradaId || null,
     transbordo_id: opResult.transbordoId || null,
   };
