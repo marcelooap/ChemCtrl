@@ -34,6 +34,8 @@ import {
 } from "@transbordo/lib/tankaVolume";
 import { entities } from "@transbordo/services/entities";
 import { chemflowSupabase, isChemFlowConfigured } from "@/services/supabase/chemflow";
+import { fetchPagedRanges } from "@shared/lib/fetchPagedRanges";
+import { toast } from "@shared/components/ui/use-toast";
 
 export const AJUSTE_MANUAL_CODIGO = "AJUSTE-MANUAL";
 
@@ -633,21 +635,58 @@ export async function listAjustesManuais({
   return data || [];
 }
 
+/** Tabela ainda não criada neste ambiente: de fato não existem ajustes. */
+function isTabelaAjusteAusente(error) {
+  const code = String(error?.code || "");
+  return code === "42P01" || code === "PGRST205";
+}
+
 /**
- * Carrega todos os ajustes (workspace / tanka saldo). Cache leve por chamada.
+ * Carrega todos os ajustes (workspace / tanka saldo), em páginas.
+ *
+ * Lança erro se a leitura falhar: devolver lista vazia faria o saldo ser
+ * calculado (e gravado) como se nenhum ajuste existisse.
  */
-export async function listAllAjustesManuais(limit = 2000) {
+export async function listAllAjustesManuais() {
   if (!isChemFlowConfigured || !chemflowSupabase) return [];
-  const { data, error } = await chemflowSupabase
-    .from("01_estoque_ajuste")
-    .select("*")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (error) {
-    console.warn("[ajuste-manual] Falha ao listar ajustes:", error.message || error);
+  try {
+    return await fetchPagedRanges(
+      async (from, size) => {
+        const { data, error } = await chemflowSupabase
+          .from("01_estoque_ajuste")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(from, from + size - 1);
+        if (error) throw error;
+        return data || [];
+      },
+      { batchSize: 1000, hardCap: Number.POSITIVE_INFINITY }
+    );
+  } catch (error) {
+    if (isTabelaAjusteAusente(error)) return [];
+    const err = new Error(
+      `Não foi possível carregar os ajustes manuais de estoque: ${error?.message || error}`
+    );
+    err.cause = error;
+    throw err;
+  }
+}
+
+/** Para telas de consulta: segue sem os ajustes, mas avisa que o saldo pode divergir. */
+export async function listAllAjustesManuaisComAviso() {
+  try {
+    return await listAllAjustesManuais();
+  } catch (err) {
+    console.error("[ajuste-manual]", err);
+    toast({
+      title: "Ajustes manuais não carregados",
+      description:
+        "Os saldos exibidos podem estar incorretos. Atualize a página antes de movimentar o estoque.",
+      variant: "destructive",
+    });
     return [];
   }
-  return data || [];
 }
 
 export function labelTipoLocal(tipo) {

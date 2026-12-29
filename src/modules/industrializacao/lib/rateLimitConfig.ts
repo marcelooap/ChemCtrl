@@ -112,8 +112,8 @@ export const RATE_LIMIT_MESSAGES = {
 
 // ---------------------------------------------------------------------------
 // Classificação de RPCs conhecidas (src/api/rpcClient.js).
-// O que não estiver listado é tratado como leitura — evita falso bloqueio
-// em RPCs novas que ainda não foram classificadas aqui.
+// O que não estiver listado só é leitura se o nome indicar (RPC_READ_PREFIX);
+// o resto é gravação e nunca é repetido automaticamente.
 // ---------------------------------------------------------------------------
 
 /** RPCs que nunca podem ser bloqueadas pelo cliente (logout precisa sempre funcionar). */
@@ -169,14 +169,27 @@ export const RPC_WRITE = new Set<string>([
   'receitas_salvar_revisao',
   'resultados_cq_salvar',
   'inventario_salvar',
+  'ep_bloquear_saldo_lote',
+  'ep_desbloquear_saldo_lote',
+  'cadastro_analises_salvar',
+  'replace_profile_modules',
+  'heal_cq_rejected_canceled_productions',
 ]);
+
+/**
+ * Só estes prefixos são tratados como leitura (e, portanto, repetidos em erro
+ * 5xx/429). RPC nova que não se encaixe aqui é considerada gravação: repetir
+ * uma gravação sozinho pode duplicar o movimento.
+ */
+const RPC_READ_PREFIX =
+  /^(get_|list_|validate_|dashboard_|ep_listar_|ep_assert_)/;
 
 export function classifyRpc(functionName: string): RateLimitKind {
   if (RPC_BYPASS.has(functionName)) return 'bypass';
   if (RPC_LOGIN.has(functionName)) return 'login';
   if (RPC_PUBLIC.has(functionName)) return 'public';
   if (RPC_WRITE.has(functionName)) return 'write';
-  return 'read';
+  return RPC_READ_PREFIX.test(functionName) ? 'read' : 'write';
 }
 
 /**

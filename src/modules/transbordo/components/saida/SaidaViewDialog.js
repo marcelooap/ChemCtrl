@@ -280,7 +280,7 @@ canEditCarregamento = false, onEditCarregamento, }) {
         agendamento?.checklist_respostas,
         Array.isArray(checklistItems) ? checklistItems.length : 0,
     ]);
-    // Persiste volume do tanque nas saídas abertas (ex.: 4.648 → 5.000 L),
+    // Mostra o volume do tanque nas saídas abertas, sem gravar (ex.: 4.648 → 5.000 L),
     // incluindo containers da Industrialização já carregados no diálogo.
     useEffect(() => {
         if (!open || !saida?.id)
@@ -294,7 +294,6 @@ canEditCarregamento = false, onEditCarregamento, }) {
                     vasilhames,
                     containers,
                     transbordos,
-                    entitiesApi: entities,
                 });
                 if (cancelled)
                     return;

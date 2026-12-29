@@ -1,3 +1,4 @@
+import "../../../shared/test/navegadorFalso.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {

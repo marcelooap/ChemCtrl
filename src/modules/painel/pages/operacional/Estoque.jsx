@@ -16,7 +16,7 @@ import {
   getEstoqueUnidade,
   hydrateEstoqueFiscal,
 } from '@transbordo/lib/estoqueSaldo';
-import { listAllAjustesManuais } from '@transbordo/lib/estoqueAjusteManual';
+import { listAllAjustesManuaisComAviso } from '@transbordo/lib/estoqueAjusteManual';
 import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
 import { isEstoqueEmbalagemUnitaria } from '@transbordo/lib/transbordoEmbalado';
 import { resolveTipoRecebimentoEstoque } from '@transbordo/lib/tipoRecebimento';
@@ -130,7 +130,7 @@ export default function Estoque() {
         loadIndustrializacaoVasilhames(),
         base44.entities.RawMaterialStock.list('-created_date', 500),
         entities.materialReservas.filter({ status: 'ativa' }),
-        listAllAjustesManuais().catch(() => []),
+        listAllAjustesManuaisComAviso(),
       ]);
 
       const valueOf = (index, fallback) =>

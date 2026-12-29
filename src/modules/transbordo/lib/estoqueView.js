@@ -2,12 +2,14 @@ import {
   applyDeclaredVolumeDecimals,
 } from "@transbordo/lib/declaredVolume";
 import {
-  computeEstoqueSaldo,
+  compareOrdemReivindicacao,
+  computeEstoqueSaldoDetalhe,
   computeEstoqueQuantidadesPorLocal,
   createEstoqueSaldoContext,
   getEstoqueQuantidade,
   getEstoqueUnidade,
   hydrateEstoqueFiscal,
+  listSaidasSemVasilhame,
 } from "@transbordo/lib/estoqueSaldo";
 import { isEstoqueEmbalagemUnitaria } from "@transbordo/lib/transbordoEmbalado";
 import {
@@ -75,12 +77,7 @@ export async function buildEstoqueView(
     .filter((e) => !isEstoqueProdutoAcabadoIndustrializacao(e, recipes))
     // Ordem estável: entradas antigas reivindicam o tanque primeiro no
     // claimedLitersByVasilhameId (evita Saldo Tanque fantasma no agregado).
-    .sort((a, b) => {
-      const ca = Number(a?.codigo_estoque) || 0;
-      const cb = Number(b?.codigo_estoque) || 0;
-      if (ca !== cb) return ca - cb;
-      return String(a?.id || "").localeCompare(String(b?.id || ""));
-    });
+    .sort(compareOrdemReivindicacao);
 
   saldoCtx.claimedLitersByVasilhameId.clear();
   saldoCtx.claimedLitersByVasilhameLote?.clear();
@@ -98,7 +95,7 @@ export async function buildEstoqueView(
     const quantidade = getEstoqueQuantidade(hydrated);
     const unidade_medida = getEstoqueUnidade(hydrated);
     const itemOp = { ...hydrated, quantidade, unidade_medida };
-    const saldo_final = computeEstoqueSaldo(
+    const { saldo: saldo_final, excedente } = computeEstoqueSaldoDetalhe(
       itemOp,
       volumes.transbordos,
       saidas,
@@ -118,6 +115,7 @@ export async function buildEstoqueView(
       saldo_final,
       saldo_atual: saldo_final,
       expedido: Math.max(0, quantidade - saldo_final),
+      saldo_excedente: excedente,
       locaisSaldo,
     });
   }
@@ -128,5 +126,6 @@ export async function buildEstoqueView(
     saidas,
     vasilhames: volumes.vasilhames,
     volumes,
+    saidasSemVasilhame: listSaidasSemVasilhame(saidas, volumes.vasilhames),
   };
 }

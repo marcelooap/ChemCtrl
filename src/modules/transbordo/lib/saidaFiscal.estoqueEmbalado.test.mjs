@@ -15,6 +15,10 @@ globalThis.window = globalThis.window || {
   removeEventListener() {},
 };
 
+const { chemflowSupabase } = await import("@/services/supabase/chemflow");
+// Tabela de ajustes manuais vazia.
+const consulta = { select: () => consulta, order: () => consulta, range: async () => ({ data: [], error: null }) };
+chemflowSupabase.from = () => consulta;
 const { entities } = await import("@transbordo/services/entities");
 const { applySaidaItemDevalidacao } = await import("./saidaFiscal.js");
 const { computeEstoqueQuantidadesPorLocal } = await import("./estoqueSaldo.js");
@@ -79,12 +83,21 @@ entities.saidas.update = async (id, patch) => {
   saidaPersistida = { ...saidaPersistida, ...patch };
   return saidaPersistida;
 };
+entities.saidas.get = async () => saidaPersistida;
 entities.saidas.list = async () => [saidaPersistida];
 entities.estoque.list = async () => [estoquePersistido];
 entities.transbordos.list = async () => [];
 entities.vasilhames.list = async () => [tanque];
 entities.estoque.bulkUpdate = async (patches) => {
-  assert.deepEqual(patches, [{ id: item.id, saldo_final: 13320 }]);
+  assert.deepEqual(patches, [
+    {
+      id: item.id,
+      saldo_final: 13320,
+      saldo_embalado: 11655,
+      saldo_tanque: 1665,
+      saldo_tanka: 0,
+    },
+  ]);
   chamadas.push("recalcular saldo");
   estoquePersistido = { ...estoquePersistido, ...patches[0] };
 };

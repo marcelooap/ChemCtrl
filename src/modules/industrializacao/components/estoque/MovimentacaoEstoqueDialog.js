@@ -12,8 +12,9 @@ import { useInternalAuth } from '@/lib/InternalAuthContext';
 import { AlertTriangle } from 'lucide-react';
 import { fmtDate, fmtNumber } from '@/i18n/formatters';
 import { STOCK_DESTINATION_KEYS, translateStockDestination } from '@/i18n/domainMaps';
-import { deductStock } from '@industrializacao/lib/stockRpc';
+import { deductStock, restoreStock } from '@industrializacao/lib/stockRpc';
 import { useSubmitGuard } from '@industrializacao/hooks/useSubmitGuard';
+import { comCompensacao } from '@shared/lib/compensacao';
 const DESTINATION_VALUES = Object.keys(STOCK_DESTINATION_KEYS);
 export default function MovimentacaoEstoqueDialog({ open, onOpenChange, stocks, onSuccess }) {
     const { t, i18n } = useTranslation();
@@ -141,27 +142,30 @@ export default function MovimentacaoEstoqueDialog({ open, onOpenChange, stocks, 
         }
         setSaving(true);
         try {
-            const adjusted = await deductStock(stock.id, qty);
-            const newBalance = Number(adjusted?.balance_after ?? available - qty);
-            const balanceBefore = Number(adjusted?.balance_before ?? available);
-            await base44.entities.StockMovement.create({
-                stock_id: stock.id,
-                entry_id: stock.entry_id || '',
-                mp_code: stock.mp_code || '',
-                mp_name: stock.mp_name,
-                client: stock.client || '',
-                lot: stock.lot || '',
-                quantity: qty,
-                unit: stock.unit,
-                destination,
-                observations: observations || '',
-                operator: user?.nome_completo || user?.usuario || '',
-                movement_date: new Date().toISOString(),
-                // Data de saída só é preenchida ao aplicar o retorno em solicitação de saída.
-                // Perda em Processo permanece nula (UI exibe "—").
-                data_saida: null,
-                balance_before: balanceBefore,
-                balance_after: newBalance,
+            await comCompensacao(async (compensacao) => {
+                const adjusted = await deductStock(stock.id, qty);
+                compensacao.registrar('baixa do saldo', () => restoreStock(stock.id, qty));
+                const newBalance = Number(adjusted?.balance_after ?? available - qty);
+                const balanceBefore = Number(adjusted?.balance_before ?? available);
+                await base44.entities.StockMovement.create({
+                    stock_id: stock.id,
+                    entry_id: stock.entry_id || '',
+                    mp_code: stock.mp_code || '',
+                    mp_name: stock.mp_name,
+                    client: stock.client || '',
+                    lot: stock.lot || '',
+                    quantity: qty,
+                    unit: stock.unit,
+                    destination,
+                    observations: observations || '',
+                    operator: user?.nome_completo || user?.usuario || '',
+                    movement_date: new Date().toISOString(),
+                    // Data de saída só é preenchida ao aplicar o retorno em solicitação de saída.
+                    // Perda em Processo permanece nula (UI exibe "—").
+                    data_saida: null,
+                    balance_before: balanceBefore,
+                    balance_after: newBalance,
+                });
             });
             toast({ title: t('rawMaterialStock.movementDialog.success') });
             reset();

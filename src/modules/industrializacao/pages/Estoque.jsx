@@ -28,6 +28,8 @@ import moment from 'moment';
 import { fmtNumber, fmtCurrency, fmtDate, fmtDateTime } from '@/i18n/formatters';
 import { translateStockDestination } from '@/i18n/domainMaps';
 import { calcPackagingQty } from '@industrializacao/lib/stockUtils';
+import { deductStock, restoreStock } from '@industrializacao/lib/stockRpc';
+import { comCompensacao } from '@shared/lib/compensacao';
 import {
   createEmptyMpItem,
   parseJsonArray,
@@ -135,6 +137,7 @@ export default function Estoque() {
   const [exporting, setExporting] = useState(false);
   const [highlightId, setHighlightId] = useState(null);
   const highlightRef = useRef(null);
+  const deletingMovementRef = useRef(false);
   const [blockTarget, setBlockTarget] = useState(null);
   const [unblockTarget, setUnblockTarget] = useState(null);
   const { toast } = useToast();
@@ -582,21 +585,48 @@ export default function Estoque() {
   const removeMovement = (movement) => setDeleteMovementTarget(movement);
 
   const confirmDeleteMovement = async () => {
-    if (!deleteMovementTarget) return;
-    const movement = deleteMovementTarget;
+    if (!deleteMovementTarget || deletingMovementRef.current) return;
+    deletingMovementRef.current = true;
+    try {
+      await deleteMovementAndRestore(deleteMovementTarget);
+    } catch (err) {
+      toast({ title: t('errors.saveFailed'), description: err?.message, variant: 'destructive' });
+      reloadAfterMovement();
+    } finally {
+      deletingMovementRef.current = false;
+    }
+  };
+
+  const deleteMovementAndRestore = async (movement) => {
     const qty = parseFloat(movement.quantity) || 0;
     const stock = items.find((s) => s.id === movement.stock_id);
 
-    if (stock && qty > 0) {
-      const restoredBalance = (parseFloat(stock.current_stock) || 0) + qty;
-      const patch = { current_stock: restoredBalance };
-      if (stock.packaging_capacity) {
-        patch.packaging_quantity = calcPackagingQty(restoredBalance, stock.packaging_capacity);
-      }
-      await base44.entities.RawMaterialStock.update(stock.id, patch);
+    // Já excluída em outra aba ou por outro usuário: devolver de novo duplicaria o saldo.
+    const atual = await base44.entities.StockMovement.get(movement.id).catch(() => null);
+    if (!atual?.id) {
+      setDeleteMovementTarget(null);
+      throw new Error('Esta movimentação não foi encontrada. O saldo não foi alterado.');
     }
 
-    await base44.entities.StockMovement.delete(movement.id);
+    await comCompensacao(async (compensacao) => {
+      let restored = null;
+      if (stock && qty > 0) {
+        // Soma no banco: o saldo da tela pode estar desatualizado.
+        restored = await restoreStock(stock.id, qty);
+        compensacao.registrar('devolução do saldo', () => deductStock(stock.id, qty));
+      }
+      await base44.entities.StockMovement.delete(movement.id);
+      if (restored && stock.packaging_capacity) {
+        await base44.entities.RawMaterialStock.update(stock.id, {
+          packaging_quantity: calcPackagingQty(
+            Number(restored.balance_after),
+            stock.packaging_capacity
+          ),
+        }).catch((err) => {
+          console.error('[Estoque] Quantidade de embalagens não atualizada:', err);
+        });
+      }
+    });
     setDeleteMovementTarget(null);
     reloadAfterMovement();
     toast({

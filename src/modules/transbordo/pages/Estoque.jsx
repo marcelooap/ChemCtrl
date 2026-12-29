@@ -33,11 +33,10 @@ import { useInternalAuth as useAuth } from "@/lib/InternalAuthContext";
 import { useDebouncedValue } from "@shared/hooks/useDebouncedValue";
 import { isAdminUser } from "@industrializacao/lib/permissions";
 import { useToast } from "@shared/components/ui/use-toast";
-import { listAllAjustesManuais } from "@transbordo/lib/estoqueAjusteManual";
+import { listAllAjustesManuaisComAviso } from "@transbordo/lib/estoqueAjusteManual";
 import { buildEntradaCodigoById } from "@transbordo/lib/entradaCodigo";
 import { formatEstoqueCodigo } from "@transbordo/lib/estoqueCodigo";
 import { formatVolume, formatCurrency, formatQuantidade } from "@transbordo/lib/format";
-import { persistDeclaredVolumeDecimals } from "@transbordo/lib/declaredVolume";
 import {
   computeEstoqueSaldo,
   computeEstoqueQuantidadesPorLocal,
@@ -61,11 +60,11 @@ import {
 } from "@transbordo/lib/materiaPrimaIndustrializacao";
 import { isEstoqueProdutoAcabadoIndustrializacao } from "@transbordo/lib/produtoAcabadoIndustrializacao";
 import { listRecipesGrouped } from "@industrializacao/hooks/useRecipes";
-import { reconcileVasilhamesFromEntradas } from "@transbordo/lib/syncVasilhamesFromEntrada";
 import { uniqueClientesByNome } from "@painel/lib/recebimentoCatalog";
 import { ESTOQUE_STATUS_WMS_EVENT } from "@transbordo/lib/saidaStatusWms";
 import { buildEstoqueView } from "@transbordo/lib/estoqueView";
 import { useSubmitGuard } from "@/shared/hooks/useSubmitGuard";
+import EstoqueDivergenciasAviso from "@transbordo/components/estoque/EstoqueDivergenciasAviso";
 import { peekScrollAnchor, scheduleScrollRestore } from "@shared/lib/preserveScroll";
 
 const STATUS_OPTIONS = [
@@ -155,6 +154,7 @@ export default function Estoque() {
   const [saidas, setSaidas] = useState([]);
   const [vasilhames, setVasilhames] = useState([]);
   const [ajustesManuais, setAjustesManuais] = useState([]);
+  const [saidasSemVasilhame, setSaidasSemVasilhame] = useState([]);
   const [bloqueiosAtivos, setBloqueiosAtivos] = useState(() => peekBloqueiosAtivos() || []);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState(() =>
@@ -186,19 +186,16 @@ export default function Estoque() {
     setTransbordos(view.transbordos);
     setSaidas(view.saidas);
     setVasilhames(view.vasilhames);
+    setSaidasSemVasilhame(view.saidasSemVasilhame || []);
   };
 
   /**
-   * Fora do caminho crítico: códigos E00N / filtro MP (entradas) e auto-reparo
-   * de vasilhames de entrada. A tela já está visível quando isto roda.
+   * Fora do caminho crítico: códigos E00N / filtro MP (entradas). A tela já está visível quando isto roda.
    */
-  async function syncEntradasInBackground(workspace, seq) {
+  async function syncEntradasInBackground(seq) {
     const isCurrent = () => seq === loadSeqRef.current;
     try {
-      const [ents, prods] = await Promise.all([
-        entities.entradas.list(),
-        entities.produtos.list(),
-      ]);
+      const ents = await entities.entradas.list();
       if (!isCurrent()) return;
       setEntradas(ents);
 
@@ -214,16 +211,6 @@ export default function Estoque() {
         );
         return next.length === prev.length ? prev : next;
       });
-
-      const healed = await reconcileVasilhamesFromEntradas({
-        entradas: ents,
-        estoque: workspace.estoque,
-        vasilhames: workspace.vasilhames,
-        produtos: prods,
-      });
-      if (healed.changed && isCurrent()) {
-        await loadData({ silent: true, reconcile: false });
-      }
     } catch (err) {
       console.error("[Transbordo] Falha ao sincronizar entradas/vasilhames:", err);
     }
@@ -231,7 +218,6 @@ export default function Estoque() {
 
   const loadData = async ({
     silent = false,
-    reconcile = true,
     ajustes: ajustesOverride,
   } = {}) => {
     const seq = ++loadSeqRef.current;
@@ -251,7 +237,7 @@ export default function Estoque() {
       entities.clientes.list(),
       ajustesOverride
         ? Promise.resolve(ajustesOverride)
-        : listAllAjustesManuais().catch(() => []),
+        : listAllAjustesManuaisComAviso(),
       listBloqueiosAtivos({ force: silent }).catch(() => []),
       recipesRequest,
     ]);
@@ -295,7 +281,6 @@ export default function Estoque() {
           recipes: recipesRef.current,
         });
         if (!isCurrent() || !view) return;
-        void persistDeclaredVolumeDecimals(view.volumes);
         applyView(view);
       } else if (cached && (ajustesRows || []).length > 0) {
         // Peek pintou sem ledger: recalcula com ajustes frescos.
@@ -310,8 +295,8 @@ export default function Estoque() {
       setClientes(uniqueClientesByNome(cliens));
       setLoading(false);
 
-      // Entradas + auto-reparo sem bloquear a tela.
-      if (reconcile) void syncEntradasInBackground(workspace, seq);
+      // Entradas sem bloquear a tela.
+      void syncEntradasInBackground(seq);
     } catch {
       if (!silent && isCurrent() && !cached) setEstoque([]);
     } finally {
@@ -498,7 +483,7 @@ export default function Estoque() {
     });
     // Não chamar syncEstoqueSaldos aqui: ele recalcula sem o ledger e
     // sobrescreve saldo_final, anulando o ajuste embalado na UI.
-    const ajustes = await listAllAjustesManuais().catch(() => []);
+    const ajustes = await listAllAjustesManuaisComAviso();
     setAjustesManuais(ajustes);
     await loadData({ silent: true, ajustes });
   };
@@ -734,6 +719,11 @@ export default function Estoque() {
           </div>
         </div>
       </div>
+
+      <EstoqueDivergenciasAviso
+        estoque={estoque}
+        saidasSemVasilhame={saidasSemVasilhame}
+      />
 
       {/* Table */}
       <div className="bg-card rounded-xl border border-border shadow-sm flex flex-col flex-1 min-h-0 overflow-hidden">

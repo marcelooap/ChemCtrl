@@ -17,10 +17,8 @@ export async function fetchTransbordoStocksForConciliacao() {
       console.warn("[Conciliação] Entradas Transbordo:", err);
       return [];
     }),
-    listAllAjustesManuais().catch((err) => {
-      console.warn("[Conciliação] Ajustes manuais Transbordo:", err);
-      return [];
-    }),
+    // Sem os ajustes o saldo sai errado: a falha segue para a tela avisar.
+    listAllAjustesManuais(),
     listRecipesGrouped().catch((err) => {
       console.warn("[Conciliação] Receitas Industrialização:", err);
       return [];

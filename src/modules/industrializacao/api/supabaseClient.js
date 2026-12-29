@@ -8,6 +8,8 @@ import { rateLimitedFetch } from '@industrializacao/lib/rateLimitedFetch';
 import { HttpError, parseRetryAfterHeader } from '@industrializacao/lib/HttpError';
 import { withCache, invalidate } from '@industrializacao/lib/queryCache';
 import { getCacheTtlForEntity } from '@industrializacao/lib/rateLimitConfig';
+import { toast } from '@shared/components/ui/use-toast';
+import { assertBulkFilter } from '@shared/lib/bulkFilter';
 import { createMateriaPrimaEntity } from '@transbordo/services/estoqueProdutos';
 import {
   createIndContainerEntity,
@@ -234,6 +236,44 @@ const filterKnownColumns = (data, columns) => {
   return filtered;
 };
 
+const REGISTRO_NAO_GRAVADO =
+  'Registro não encontrado ou sem permissão para alterar. Nada foi gravado. Atualize a página e tente novamente.';
+
+/** Linha confirmada pelo banco; zero linhas significa que nada foi gravado. */
+const requireUpdatedRow = (data) => {
+  if (!Array.isArray(data) || data.length === 0) throw new Error(REGISTRO_NAO_GRAVADO);
+  return data[0];
+};
+
+/**
+ * Bancos com migração pendente recusam colunas novas. Remove só a coluna que o
+ * banco apontou como inexistente; qualquer outro erro volta para quem chamou.
+ * @returns {object|null} corpo sem a coluna, ou null quando não é esse o caso
+ */
+const bodyWithoutMissingColumns = (body, errText, tableName) => {
+  const isMissingColumn =
+    errText.includes('PGRST204') || /column .* does not exist/i.test(errText);
+  if (!isMissingColumn) return null;
+  const removed = Object.keys(body).filter(
+    (k) => errText.includes(`'${k}'`) || errText.includes(`"${k}"`) || errText.includes(`\\"${k}\\"`)
+  );
+  if (removed.length === 0) return null;
+  const safeBody = Object.fromEntries(
+    Object.entries(body).filter(([k]) => !removed.includes(k))
+  );
+  if (Object.keys(safeBody).length === 0) return null;
+  console.error(`[${tableName}] Colunas inexistentes no banco, não gravadas:`, removed);
+  return { safeBody, removed };
+};
+
+const notifyDroppedColumns = (removed) => {
+  toast({
+    title: 'Parte dos dados não foi gravada',
+    description: `O banco não possui o(s) campo(s): ${removed.join(', ')}. Avise o administrador.`,
+    variant: 'destructive',
+  });
+};
+
 const cleanData = (data) => {
   const cleaned = {};
   for (const [key, value] of Object.entries(data)) {
@@ -401,18 +441,17 @@ const createEntity = (entityName, preferredTableName) => {
     }, { kind: 'write' });
     if (!resp.ok) {
       const errText = await resp.text();
-      if (errText.includes('PGRST204') || errText.includes('column')) {
+      const reduced = bodyWithoutMissingColumns(body, errText, tableName);
+      if (reduced) {
+        const { safeBody, removed } = reduced;
         invalidateTableColumns(tableName);
-        const safeBody = {};
-        for (const [k, v] of Object.entries(body)) {
-          if (!errText.includes(`'${k}'`)) safeBody[k] = v;
-        }
         const retry = await rateLimitedFetch(createUrl, {
           method: 'POST',
           headers: getHeaders({ 'Prefer': 'return=representation' }),
           body: JSON.stringify(safeBody),
         }, { kind: 'write' });
         const data = await handleResponse(retry);
+        notifyDroppedColumns(removed);
         invalidate(entityName);
         if (data[0]) emitEntityChange(entityName, { eventType: 'INSERT', new: data[0], old: null });
         return data[0];
@@ -446,27 +485,24 @@ const createEntity = (entityName, preferredTableName) => {
     }, { kind: 'write' });
     if (!resp.ok) {
       const errText = await resp.text();
-      if (errText.includes('PGRST204') || errText.includes('column')) {
+      const reduced = bodyWithoutMissingColumns(body, errText, tableName);
+      if (reduced) {
+        const { safeBody, removed } = reduced;
         invalidateTableColumns(tableName);
-        const safeBody = {};
-        for (const [k, v] of Object.entries(body)) {
-          if (!errText.includes(`'${k}'`)) safeBody[k] = v;
-        }
         const retry = await rateLimitedFetch(`${restUrl}/${tableName}?${params.toString()}`, {
           method: 'PATCH',
           headers: getHeaders({ 'Prefer': 'return=representation' }),
           body: JSON.stringify(safeBody),
         }, { kind: 'write' });
-        const data = await handleResponse(retry);
-        const updated = (data && data.length > 0) ? data[0] : { id, ...itemData };
+        const updated = requireUpdatedRow(await handleResponse(retry));
+        notifyDroppedColumns(removed);
         invalidate(entityName);
         emitEntityChange(entityName, { eventType: 'UPDATE', new: updated, old: null });
         return updated;
       }
       throw new HttpError(resp.status, errText, { retryAfterSec: parseRetryAfterHeader(resp) });
     }
-    const data = await handleResponse(resp);
-    const updated = (data && data.length > 0) ? data[0] : { id, ...itemData };
+    const updated = requireUpdatedRow(await handleResponse(resp));
     invalidate(entityName);
     emitEntityChange(entityName, { eventType: 'UPDATE', new: updated, old: null });
     return updated;
@@ -480,6 +516,18 @@ const createEntity = (entityName, preferredTableName) => {
       headers: getHeaders({ 'Prefer': 'return=representation' }),
     }, { kind: 'write' });
     const data = await handleResponse(resp);
+    if (!data || data.length === 0) {
+      // Já excluído por outro usuário: resultado igual ao pedido. Ainda existe: foi recusado.
+      const check = await rateLimitedFetch(
+        `${restUrl}/${tableName}?select=id&id=eq.${encodeURIComponent(id)}`,
+        { headers: getHeaders(), ...noCacheFetch },
+        { kind: 'read' }
+      );
+      const remaining = await handleResponse(check);
+      if (remaining?.length > 0) {
+        throw new Error('O registro não foi excluído: sem permissão ou bloqueado pelo banco.');
+      }
+    }
     const old = (data && data[0]) || { id };
     invalidate(entityName);
     emitEntityChange(entityName, { eventType: 'DELETE', new: null, old });
@@ -516,7 +564,7 @@ const createEntity = (entityName, preferredTableName) => {
             body: JSON.stringify(cleanData(filterKnownColumns(updates, cols))),
           }, { kind: 'write' });
           const data = await handleResponse(resp);
-          return data && data.length > 0 ? data[0] : null;
+          return requireUpdatedRow(data);
         })
       );
       for (const row of batch) {
@@ -530,18 +578,14 @@ const createEntity = (entityName, preferredTableName) => {
     return results;
   },
   updateMany: async (queryObj, update) => {
+    assertBulkFilter(queryObj, `${entityName}.updateMany`);
     const tableName = await tableOf();
     const cols = await getTableColumns(tableName);
-    const selectParams = new URLSearchParams();
-    selectParams.set('select', 'id');
-    applyFilters(selectParams, queryObj);
-    const selectResp = await rateLimitedFetch(`${restUrl}/${tableName}?${selectParams.toString()}`, { headers: getHeaders(), ...noCacheFetch }, { kind: 'read' });
-    const matches = await handleResponse(selectResp);
-    if (!matches || matches.length === 0) return { modified: 0, has_more: false };
     const updates = update.$set || update;
-    const ids = matches.map((m) => m.id);
+    // Filtro direto no PATCH: uma única gravação, sem o corte de linhas da pré-leitura.
     const params = new URLSearchParams();
-    params.set('id', `in.(${ids.join(',')})`);
+    params.set('select', 'id');
+    applyFilters(params, queryObj);
     const resp = await rateLimitedFetch(`${restUrl}/${tableName}?${params.toString()}`, {
       method: 'PATCH',
       headers: getHeaders({ 'Prefer': 'return=representation' }),
@@ -553,6 +597,7 @@ const createEntity = (entityName, preferredTableName) => {
     return { modified: data?.length || 0, has_more: false };
   },
   deleteMany: async (queryObj) => {
+    assertBulkFilter(queryObj, `${entityName}.deleteMany`);
     const tableName = await tableOf();
     const params = new URLSearchParams();
     applyFilters(params, queryObj);

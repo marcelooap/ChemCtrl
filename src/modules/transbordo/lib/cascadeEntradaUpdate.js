@@ -86,38 +86,137 @@ function isEstoqueReferenced(estoqueId, { transbordos, saidas }) {
   );
 }
 
+function mpIdDoLote(row) {
+  return normId(row?.lotes?.[0]?.ind_mp_id);
+}
+
 /**
- * Associa lotes novos aos registros de estoque existentes (por índice estável).
- * Lotes extras → create. Estoque sobrando → delete só se não houver vínculo.
+ * Pareamento para quem não informa o id do estoque (sincronização de MP):
+ * id da matéria-prima, depois lote + NF + produto. O que sobrar é pareado por
+ * ordem apenas se nenhum registro existente for ficar de fora — do contrário
+ * não há como saber qual lote foi removido.
+ */
+function parearSemId(existing, newRecords) {
+  const livres = new Set(existing);
+  const pares = new Map();
+  const tentar = (combina) => {
+    newRecords.forEach((record, index) => {
+      if (pares.has(index)) return;
+      const hits = [...livres].filter((row) => combina(row, record));
+      if (hits.length !== 1) return;
+      pares.set(index, hits[0]);
+      livres.delete(hits[0]);
+    });
+  };
+  tentar((row, record) => mpIdDoLote(record) && mpIdDoLote(row) === mpIdDoLote(record));
+  tentar(
+    (row, record) =>
+      sameText(row.lote, record.lote) &&
+      sameText(row.nota_fiscal, record.nota_fiscal) &&
+      sameText(row.produto_codigo, record.produto_codigo)
+  );
+  const semPar = newRecords.map((_, i) => i).filter((i) => !pares.has(i));
+  if (semPar.length > 0 && livres.size > semPar.length) {
+    throw new Error(
+      "Não foi possível identificar qual lote desta entrada foi alterado. Nada foi gravado."
+    );
+  }
+  const restantes = [...livres];
+  semPar.forEach((index, pos) => {
+    if (restantes[pos]) pares.set(index, restantes[pos]);
+  });
+  return pares;
+}
+
+/**
+ * Associa os lotes informados aos registros de estoque existentes pelo id
+ * (`_estoqueId`). Posição na lista não identifica um lote: ao remover o
+ * primeiro, os seguintes mudariam de registro e levariam consigo as
+ * movimentações do vizinho.
+ * Lote sem id → create. Estoque não informado → delete, só se não houver vínculo.
  */
 export function planEstoqueSync(existingEstoque = [], newRecords = []) {
   const existing = sortByCreated(existingEstoque);
   const updates = [];
   const creates = [];
-  const deletes = [];
   const pairs = [];
 
-  const n = Math.min(existing.length, newRecords.length);
-  for (let i = 0; i < n; i++) {
-    const before = existing[i];
-    const afterPayload = newRecords[i];
-    updates.push({ id: before.id, ...afterPayload });
+  let pares;
+  if (newRecords.some((r) => normId(r?._estoqueId))) {
+    const porId = new Map(existing.map((row) => [normId(row.id), row]));
+    pares = new Map();
+    newRecords.forEach((record, index) => {
+      const id = normId(record?._estoqueId);
+      if (!id) return;
+      const row = porId.get(id);
+      if (!row) {
+        throw new Error(
+          `O lote "${record.lote || id}" foi alterado ou removido por outro usuário. Reabra a entrada e tente novamente.`
+        );
+      }
+      porId.delete(id);
+      pares.set(index, row);
+    });
+  } else {
+    pares = parearSemId(existing, newRecords);
+  }
+
+  newRecords.forEach((record, index) => {
+    const { _estoqueId, ...payload } = record;
+    const before = pares.get(index);
+    if (!before) {
+      creates.push(payload);
+      return;
+    }
+    updates.push({ id: before.id, ...payload });
     pairs.push({
       estoqueId: before.id,
       before: identitySnapshot(before),
-      after: identitySnapshot(afterPayload),
+      after: identitySnapshot(payload),
     });
-  }
+  });
 
-  for (let i = n; i < newRecords.length; i++) {
-    creates.push(newRecords[i]);
-  }
-
-  for (let i = n; i < existing.length; i++) {
-    deletes.push(existing[i]);
-  }
+  const mantidos = new Set([...pares.values()].map((row) => row.id));
+  const deletes = existing.filter((row) => !mantidos.has(row.id));
 
   return { updates, creates, deletes, pairs };
+}
+
+/**
+ * Confere, sem gravar nada, se os lotes informados podem substituir os atuais.
+ * Deve rodar antes de qualquer gravação da entrada.
+ */
+export async function validarLotesDaEntrada({ entradaId, estoqueRecords = [] }) {
+  await prepararSyncEntrada(entradaId, estoqueRecords);
+}
+
+async function prepararSyncEntrada(entradaId, estoqueRecords) {
+  const [existingEstoqueRaw, allTransbordos, allSaidas] = await Promise.all([
+    entities.estoque.filter({ entrada_id: entradaId }),
+    entities.transbordos.list(),
+    entities.saidas.list(),
+  ]);
+
+  // Estoque gerado por transbordo (IBC/Tambor/Bombona) não participa do sync da entrada
+  const existingEstoque = (existingEstoqueRaw || []).filter(
+    (e) => !String(e?.grupo_entrada || "").startsWith("TB")
+  );
+
+  const plan = planEstoqueSync(existingEstoque, estoqueRecords);
+
+  for (const row of plan.deletes) {
+    if (
+      isEstoqueReferenced(row.id, {
+        transbordos: allTransbordos,
+        saidas: allSaidas,
+      })
+    ) {
+      throw new Error(
+        `Não é possível remover o lote "${row.lote || row.id}" desta entrada porque já existem transbordos ou saídas vinculados. Remova esses movimentos antes.`
+      );
+    }
+  }
+  return plan;
 }
 
 function patchOrigem(origem, pair) {
@@ -1373,14 +1472,15 @@ export async function healLinkedLotes({
   saidas,
   filtracoes,
   forceEstoqueIds = [],
+  entitiesApi = entities,
 } = {}) {
   const [estoque, transbordoRows, vasilhameRows, saidaRows, filtracaoRows] =
     await Promise.all([
-      estoqueRows ? Promise.resolve(estoqueRows) : entities.estoque.list(),
-      transbordos ? Promise.resolve(transbordos) : entities.transbordos.list(),
-      vasilhames ? Promise.resolve(vasilhames) : entities.vasilhames.list(),
-      saidas ? Promise.resolve(saidas) : entities.saidas.list(),
-      filtracoes ? Promise.resolve(filtracoes) : entities.filtracoes.list(),
+      estoqueRows ? Promise.resolve(estoqueRows) : entitiesApi.estoque.list(),
+      transbordos ? Promise.resolve(transbordos) : entitiesApi.transbordos.list(),
+      vasilhames ? Promise.resolve(vasilhames) : entitiesApi.vasilhames.list(),
+      saidas ? Promise.resolve(saidas) : entitiesApi.saidas.list(),
+      filtracoes ? Promise.resolve(filtracoes) : entitiesApi.filtracoes.list(),
     ]);
 
   const plan = planLinkedLoteSync({
@@ -1393,12 +1493,12 @@ export async function healLinkedLotes({
   });
 
   await Promise.all([
-    entities.transbordos.bulkUpdate(plan.transbordoUpdates),
-    entities.vasilhames.bulkUpdate(plan.vasilhameUpdates),
-    entities.saidas.bulkUpdate(plan.saidaUpdates),
+    entitiesApi.transbordos.bulkUpdate(plan.transbordoUpdates),
+    entitiesApi.vasilhames.bulkUpdate(plan.vasilhameUpdates),
+    entitiesApi.saidas.bulkUpdate(plan.saidaUpdates),
   ]);
   try {
-    await entities.filtracoes.bulkUpdate(plan.filtracaoUpdates);
+    await entitiesApi.filtracoes.bulkUpdate(plan.filtracaoUpdates);
   } catch (err) {
     console.error("[Transbordo] Falha ao alinhar lote das filtrações:", err);
   }
@@ -1643,31 +1743,7 @@ export async function syncEntradaEstoqueCascade({
   entradaId,
   estoqueRecords = [],
 }) {
-  const [existingEstoqueRaw, allTransbordos, allSaidas] = await Promise.all([
-    entities.estoque.filter({ entrada_id: entradaId }),
-    entities.transbordos.list(),
-    entities.saidas.list(),
-  ]);
-
-  // Estoque gerado por transbordo (IBC/Tambor/Bombona) não participa do sync da entrada
-  const existingEstoque = (existingEstoqueRaw || []).filter(
-    (e) => !String(e?.grupo_entrada || "").startsWith("TB")
-  );
-
-  const plan = planEstoqueSync(existingEstoque, estoqueRecords);
-
-  for (const row of plan.deletes) {
-    if (
-      isEstoqueReferenced(row.id, {
-        transbordos: allTransbordos,
-        saidas: allSaidas,
-      })
-    ) {
-      throw new Error(
-        `Não é possível remover o lote "${row.lote || row.id}" desta entrada porque já existem transbordos ou saídas vinculados. Remova esses movimentos antes.`
-      );
-    }
-  }
+  const plan = await prepararSyncEntrada(entradaId, estoqueRecords);
 
   const updated =
     plan.updates.length > 0

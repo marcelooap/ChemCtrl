@@ -226,6 +226,8 @@ export default function ConciliacaoEstoqueSection({
         return;
       }
 
+      // Estoque que não carregou vira divergência falsa: o resultado precisa avisar.
+      const naoCarregados = [];
       let industrializacaoStocks = [];
       if (skipIndustrializacaoFetch) {
         industrializacaoStocks = Array.isArray(industrializacaoStocksProp)
@@ -238,6 +240,7 @@ export default function ConciliacaoEstoqueSection({
         } catch (indErr) {
           console.warn("[Conciliação] Industrialização:", indErr);
           industrializacaoStocks = [];
+          naoCarregados.push("Industrialização");
         }
       }
 
@@ -250,6 +253,7 @@ export default function ConciliacaoEstoqueSection({
         } catch (tbErr) {
           console.warn("[Conciliação] Transbordo:", tbErr);
           estoqueTransbordo = [];
+          naoCarregados.push("Transbordo");
         }
       }
 
@@ -263,6 +267,11 @@ export default function ConciliacaoEstoqueSection({
       setSummary(nextSummary);
 
       const extras = [];
+      if (naoCarregados.length > 0) {
+        extras.push(
+          `Estoque não carregado: ${naoCarregados.join(" e ")}. Não use este resultado; tente novamente`
+        );
+      }
       if (invalidBalance > 0) {
         extras.push(`${invalidBalance} linha(s) com saldo inválido ignorada(s)`);
       }
@@ -271,7 +280,10 @@ export default function ConciliacaoEstoqueSection({
       }
 
       toast({
-        title: "Conciliação concluída",
+        title: naoCarregados.length
+          ? "Conciliação incompleta"
+          : "Conciliação concluída",
+        variant: naoCarregados.length ? "destructive" : undefined,
         description:
           extras.length > 0
             ? `${nextSummary.total} registro(s) processado(s). ${extras.join(". ")}.`

@@ -15,6 +15,7 @@ import {
 } from '@/services/supabase/chemflow';
 import { clampPageSize, pageRange } from '@shared/lib/pagination';
 import { fetchPagedRanges } from '@shared/lib/fetchPagedRanges';
+import { assertBulkFilter } from '@shared/lib/bulkFilter';
 import {
   VASILHAMES_TABLE,
   VASILHAME_ORIGEM,
@@ -463,6 +464,7 @@ export function createTransbordoVasilhamesEntity() {
 
     async deleteMany(query = {}) {
       assertConfigured('transbordo.deleteMany');
+      assertBulkFilter(query, 'vasilhames.deleteMany');
       let builder = chemflowSupabase.from(VASILHAMES_TABLE).delete().eq('origem', ORIGEM);
       builder = applyQueryFilters(builder, query, mapTransbordoFilterKey);
       const { error } = await builder;
@@ -666,7 +668,8 @@ export function createIndContainerEntity() {
                 .maybeSingle());
             }
             throwIfError(error, 'ind.Container.bulkUpdate');
-            return data ? presentIndContainer(data) : null;
+            if (!data) throw new Error(`Vasilhame não encontrado (${id}). Nada foi gravado nele.`);
+            return presentIndContainer(data);
           })
         );
         results.push(...batch.filter(Boolean));
@@ -676,7 +679,8 @@ export function createIndContainerEntity() {
 
     async updateMany(queryObj, update) {
       assertConfigured('ind.Container.updateMany');
-      const matches = await this.filter(queryObj, '-created_date', 2000);
+      assertBulkFilter(queryObj, 'ind.Container.updateMany');
+      const matches = await this.filter(queryObj, '-created_date', LIST_HARD_CAP);
       if (!matches.length) return { modified: 0, has_more: false };
       const patch = update?.$set || update || {};
       const body = toDbIndContainerPayload(patch, { isCreate: false });
@@ -692,6 +696,7 @@ export function createIndContainerEntity() {
 
     async deleteMany(queryObj = {}) {
       assertConfigured('ind.Container.deleteMany');
+      assertBulkFilter(queryObj, 'ind.Container.deleteMany');
       let builder = chemflowSupabase.from(VASILHAMES_TABLE).delete().eq('origem', ORIGEM);
       builder = applyQueryFilters(builder, queryObj, mapIndFilterKey);
       const { error } = await builder;
@@ -739,6 +744,10 @@ async function mutateComposicaoAtomic(vasilhameId, action, item = null, itemId =
     const current = ensureArray(row.composicao);
     let next;
     if (action === 'append') {
+      // A RPC pode ter gravado antes de a resposta se perder.
+      if (item?.id && current.some((elem) => String(elem?.id) === String(item.id))) {
+        return current;
+      }
       next = [...current, toDbComposicaoItem(item)];
     } else if (action === 'update') {
       const targetId = String(itemId || item?.id || '');

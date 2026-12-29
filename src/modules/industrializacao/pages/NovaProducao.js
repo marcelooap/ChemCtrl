@@ -26,6 +26,8 @@ import { getLatestRecipeForProduct, getRevisionsForProduct, getRevisionNumber, o
 import { buildRecipeProductSelectOptions } from '@industrializacao/lib/cadastroProdutosOptions';
 import { createProductionWithUniqueOp, parseOpNumber } from '@industrializacao/lib/allocateOpNumber';
 import { deductStockBatch } from '@industrializacao/lib/stockRpc';
+import { lerAtual, mesmasMateriasPrimas } from '@industrializacao/lib/lerAtual';
+import { comCompensacao } from '@shared/lib/compensacao';
 import { useSubmitGuard } from '@industrializacao/hooks/useSubmitGuard';
 import { resolveProductionRecipe, syncFractionalVolumesAfterMpChange, } from '@industrializacao/lib/syncProductionMpVolumes';
 import { densityForMpConversion } from '@industrializacao/lib/productionViewUtils';
@@ -669,20 +671,25 @@ export default function NovaProducao() {
                 }
                 return data;
             };
-            const created = await createProductionWithUniqueOp(base44.entities.Production, buildProductionData, {
-                pageSize: 1000,
-            });
-            try {
-                await deductStock(mpList);
-            }
-            catch (stockErr) {
+            await comCompensacao(async (compensacao) => {
+                const created = await createProductionWithUniqueOp(base44.entities.Production, buildProductionData, {
+                    pageSize: 1000,
+                });
                 if (created?.record?.id) {
-                    await base44.entities.Production.delete(created.record.id).catch(() => { });
+                    compensacao.registrar(`criação da ${created.record.op_number || 'OP'}`, () => base44.entities.Production.delete(created.record.id));
                 }
-                throw stockErr;
-            }
+                await deductStock(mpList);
+            });
+            // A OP já existe: falha aqui não pode parecer que ela não foi criada.
+            let orderErr = null;
             if (form.order_id) {
-                await base44.entities.Order.update(form.order_id, { status: 'Em produção' });
+                try {
+                    await base44.entities.Order.update(form.order_id, { status: 'Em produção' });
+                }
+                catch (err) {
+                    console.error('[NovaProducao] Falha ao atualizar o pedido:', err);
+                    orderErr = err;
+                }
             }
             // Zera a tela como se tivesse saído e voltado — pronto para uma nova OP
             setForm({
@@ -706,7 +713,16 @@ export default function NovaProducao() {
             setFractionalSupply(false);
             setComplementPackaging(false);
             setComplementContainerId('');
-            toast({ title: t('production.messages.created') });
+            if (orderErr) {
+                toast({
+                    title: 'OP criada, mas o status do pedido não foi atualizado',
+                    description: `${orderErr.message} Não crie a OP novamente.`,
+                    variant: 'destructive',
+                });
+            }
+            else {
+                toast({ title: t('production.messages.created') });
+            }
         }
         catch (err) {
             toast({ title: t('common.error'), description: err?.message, variant: 'destructive' });
@@ -724,6 +740,11 @@ export default function NovaProducao() {
             if (lotsExceedStock(deficitMpList)) {
                 setSaving(false);
                 return;
+            }
+            const atual = await lerAtual(base44.entities, 'Production', complementProduction.id);
+            if (atual.status !== complementProduction.status
+                || !mesmasMateriasPrimas(atual.raw_materials_used, complementProduction.raw_materials_used)) {
+                throw new Error('Esta OP foi alterada por outro usuário. Abra o complemento novamente. Nada foi gravado.');
             }
             const newLots = deficitMpList.flatMap(m => m.lots.filter(l => l.stock_id).map(l => {
                 const stock = stocks.find(s => s.id === l.stock_id);
@@ -766,14 +787,11 @@ export default function NovaProducao() {
                 complement_status: complementProduction.complement_status,
                 supply_complements: complementProduction.supply_complements,
             };
-            await base44.entities.Production.update(complementProduction.id, complementPatch);
-            try {
+            await comCompensacao(async (compensacao) => {
+                await base44.entities.Production.update(complementProduction.id, complementPatch);
+                compensacao.registrar('complemento da OP', () => base44.entities.Production.update(complementProduction.id, complementSnapshot));
                 await deductStock(deficitMpList);
-            }
-            catch (stockErr) {
-                await base44.entities.Production.update(complementProduction.id, complementSnapshot).catch(() => { });
-                throw stockErr;
-            }
+            });
             const nextProduction = { ...complementProduction, ...complementPatch };
             try {
                 await syncFractionalVolumesAfterMpChange({
@@ -788,6 +806,11 @@ export default function NovaProducao() {
             }
             catch (syncErr) {
                 console.error('[NovaProducao] Falha ao realinhar vasilhame após complemento:', syncErr);
+                toast({
+                    title: 'Complemento salvo, mas o volume do vasilhame não foi atualizado',
+                    description: syncErr?.message,
+                    variant: 'destructive',
+                });
             }
             toast({ title: t('production.fractional.complementSuccess') });
             navigate('/producoes');

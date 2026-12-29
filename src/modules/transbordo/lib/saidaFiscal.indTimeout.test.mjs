@@ -67,6 +67,7 @@ entities.saidas.update = async (id, patch) => {
   persisted = { ...saida, ...patch };
   return persisted;
 };
+entities.saidas.get = async () => persisted || saida;
 entities.vasilhames.list = async () => [];
 base44.entities.Container.get = async (id) => {
   assert.equal(id, container.id);

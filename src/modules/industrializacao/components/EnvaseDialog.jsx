@@ -35,12 +35,16 @@ import { CHECKLIST_ETAPAS } from '@industrializacao/lib/checklists/operationalCh
 import { loadRecipeForProduction } from '@industrializacao/lib/checklists/loadRecipeForProduction';
 import {
   loadEnvaseEvidence,
+  isEnvaseVolumeComplete,
   productionHasRegisteredEnvase,
   finalizeProductionAfterEnvase,
 } from '@industrializacao/lib/envaseCompletion';
 import { useSubmitGuard } from '@industrializacao/hooks/useSubmitGuard';
 import { normProdutoKey } from '@transbordo/lib/cadastroProdutosCentral';
 import { syncSaidaVolumeDoContainer } from '@transbordo/lib/saidaIndContainer';
+import { comCompensacao } from '@shared/lib/compensacao';
+import { vasilhamesComDesfazer } from '@industrializacao/lib/vasilhamesCompensacao';
+import { IND_OPERATIONAL_LIST_LIMIT } from '@industrializacao/lib/containerTransferIndex';
 
 const supabase = createSupabaseEntities();
 
@@ -97,7 +101,7 @@ const parsePackageQty = (value) => {
  * Ao envasar produto diferente na mesma tanka, zera o volume do produto anterior
  * (substitui). Mantém o registro histórico com volume 0.
  */
-const clearDifferentProductPatioVolumes = async (list, tankaName, product) => {
+const clearDifferentProductPatioVolumes = async (entities, list, tankaName, product) => {
   if (!tankaName || !product) return list;
   const tankKey = normTankKey(tankaName);
   const next = [...(list || [])];
@@ -121,7 +125,7 @@ const clearDifferentProductPatioVolumes = async (list, tankaName, product) => {
   if (jobs.length > 0) {
     await Promise.all(
       jobs.map(async ({ idx, id, c, updates }) => {
-        await supabase.Container.update(id, updates);
+        await entities.Container.update(id, updates);
         next[idx] = { ...c, ...updates };
       })
     );
@@ -180,8 +184,14 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       .then((evidence) => {
         if (!cancelled) setExistingEvidence(evidence);
       })
-      .catch(() => {
-        if (!cancelled) setExistingEvidence({ containers: [], origins: [] });
+      .catch((err) => {
+        if (cancelled) return;
+        toast({
+          title: t('errors.loadFailed'),
+          description: err?.message,
+          variant: 'destructive',
+        });
+        onOpenChange(false);
       })
       .finally(() => {
         if (!cancelled) setLoadingExisting(false);
@@ -395,9 +405,16 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
     isUnitPackagingType(c.type) ? (parsePackageQty(c.package_qty) || 1) : 1
   );
 
+  /** Envase feito por outra pessoa com o diálogo aberto: não descartar o que foi digitado. */
+  const assertEnvaseVisto = () => {
+    if (alreadyRegistered) return;
+    throw new Error('O envase desta OP já foi registrado por outro usuário. Feche e abra novamente para conferir. Nada foi gravado.');
+  };
+
   const handleSaveComplement = async (operatorName) => {
     const evidence = await loadEnvaseEvidence(supabase, production);
     if (productionHasRegisteredEnvase(production, evidence.containers, evidence.origins)) {
+      assertEnvaseVisto();
       await finalizeProductionAfterEnvase(supabase, production, {
         operatorName,
         packagingType: complementTarget?.type || production.packaging_type,
@@ -414,14 +431,25 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
     }
 
     const addVol = parseFloat(complementVolume) || 0;
-    if (addVol <= 0) return;
+    if (addVol <= 0) throw new Error('Informe o volume a complementar.');
+
+    const alvoAtual = await supabase.Container.get(complementTarget.id);
+    if (
+      !alvoAtual
+      || alvoAtual.status !== 'No Pátio'
+      || Math.abs((parseFloat(alvoAtual.volume) || 0) - (parseFloat(complementTarget.volume) || 0)) > 0.001
+    ) {
+      throw new Error('O vasilhame foi alterado por outro usuário. Feche e abra novamente. Nada foi gravado.');
+    }
 
     // Use volume apontado when the stored container volume is still the nominal OP volume
     const baseVol = Number.isFinite(complementDisplayVolume)
       ? complementDisplayVolume
       : (parseFloat(complementTarget.volume) || 0);
 
-    await ensureContainerHasOrigin(supabase, { ...complementTarget, volume: baseVol }, operatorName);
+    const aposGravar = await comCompensacao(async (compensacao) => {
+    const db = vasilhamesComDesfazer(supabase, compensacao);
+    await ensureContainerHasOrigin(db, { ...complementTarget, volume: baseVol }, operatorName);
 
     // Align existing origins sum with the corrected physical base before adding complement
     const existingOrigins = await supabase.ContainerOrigin.filter({ container_id: complementTarget.id }) || [];
@@ -429,7 +457,7 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       const only = existingOrigins[0];
       const originVol = parseFloat(only.volume) || 0;
       if (Math.abs(originVol - baseVol) > 0.001) {
-        await supabase.ContainerOrigin.update(only.id, {
+        await db.ContainerOrigin.update(only.id, {
           volume: baseVol,
           initial_volume: parseFloat(only.initial_volume) > 0 ? only.initial_volume : baseVol,
         });
@@ -473,7 +501,7 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       status: 'No Pátio',
       lot: dominantLot,
     };
-    await supabase.Container.update(complementTarget.id, {
+    await db.Container.update(complementTarget.id, {
       op_number: resolvedOpNumber,
       production_id: resolvedProductionId,
       volume: newVolume,
@@ -486,32 +514,39 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
 
     // Same OP/lote on the same packaging must stay as one composition row
     await upsertOriginFromSlice(
-      supabase,
+      db,
       complementTarget.id,
       complementSlice,
       operatorName,
       existingOrigins,
     );
 
+    await finalizeProductionAfterEnvase(supabase, production, {
+      operatorName,
+      packagingType: complementTarget.type || production.packaging_type,
+    });
+    return { updatedContainer, previousVolume };
+    });
+
     try {
-      await syncSaidaVolumeDoContainer(complementTarget.id, updatedContainer, {
-        previousVolume,
+      await syncSaidaVolumeDoContainer(complementTarget.id, aposGravar.updatedContainer, {
+        previousVolume: aposGravar.previousVolume,
       });
     } catch (err) {
       console.error(
         '[Ind] Falha ao alinhar saídas após complementar embalagem:',
         err
       );
+      toast({
+        title: 'Envase salvo, mas as saídas deste vasilhame não foram atualizadas',
+        description: err?.message,
+        variant: 'destructive',
+      });
     }
-
-    await finalizeProductionAfterEnvase(supabase, production, {
-      operatorName,
-      packagingType: complementTarget.type || production.packaging_type,
-    });
   };
 
-  const createContainerRecord = async ({ payload, volume, tare, netWeight, grossWeight, containerNumber, barrilNumber, registrationId, operatorName }) => {
-    const created = await supabase.Container.create({
+  const createContainerRecord = async ({ db, payload, volume, tare, netWeight, grossWeight, containerNumber, barrilNumber, registrationId, operatorName }) => {
+    const created = await db.Container.create({
       production_id: production.id,
       op_number: production.op_number,
       product: production.product,
@@ -541,7 +576,7 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
     });
 
     if (created?.id) {
-      await upsertOriginFromSlice(supabase, created.id, {
+      await upsertOriginFromSlice(db, created.id, {
         production_id: production.id,
         op_number: production.op_number,
         lot: production.lot,
@@ -554,6 +589,7 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
   const handleSaveStandard = async (operatorName) => {
     const evidence = await loadEnvaseEvidence(supabase, production);
     if (productionHasRegisteredEnvase(production, evidence.containers, evidence.origins)) {
+      assertEnvaseVisto();
       await finalizeProductionAfterEnvase(supabase, production, {
         operatorName,
         packagingType: evidence.containers[0]?.type || containers[0]?.type,
@@ -561,7 +597,9 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       return;
     }
 
-    let existing = await supabase.Container.list('-created_date', 500);
+    await comCompensacao(async (compensacao) => {
+    const db = vasilhamesComDesfazer(supabase, compensacao);
+    let existing = await supabase.Container.list('-created_date', IND_OPERATIONAL_LIST_LIMIT);
     const maxRegId = existing.reduce((max, c) => Math.max(max, c.registration_id || 0), 0);
     let nextRegId = maxRegId + 1;
 
@@ -579,6 +617,7 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
         const totalGross = totalNet + tare * qty;
 
         await createContainerRecord({
+          db,
           payload: {
             ...payload,
             seals: null,
@@ -602,6 +641,7 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       // Tankagem: produto diferente na mesma tanka substitui (não soma).
       if (isTankagemType(payload.type) && payload.number) {
         existing = await clearDifferentProductPatioVolumes(
+          db,
           existing,
           payload.number,
           production.product,
@@ -611,6 +651,7 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       const vol = parseFloat(payload.volume) || 0;
       const tare = parseFloat(payload.tare) || 0;
       await createContainerRecord({
+        db,
         payload,
         volume: vol,
         tare,
@@ -628,6 +669,7 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
       operatorName,
       packagingType: containers[0]?.type,
     });
+    });
 
     for (const c of containers) {
       const payload = isTankagemType(c.type) ? applyTankagemDefaults(c) : c;
@@ -635,7 +677,12 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
         try {
           await zeroOutTankaStock(payload.number);
         } catch (stockError) {
-          console.warn('Erro ao zerar estoque da tanka:', stockError);
+          console.error('Erro ao zerar estoque da tanka:', stockError);
+          toast({
+            title: `Envase salvo, mas o estoque de MP da tanka ${payload.number} não foi zerado`,
+            description: stockError?.message,
+            variant: 'destructive',
+          });
         }
       }
     }
@@ -735,6 +782,11 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
               <div className="border border-border rounded-lg p-4 bg-card space-y-3">
                 <h4 className="text-sm font-semibold">{t('production.envase.alreadyRegisteredTitle')}</h4>
                 <p className="text-sm text-muted-foreground">{t('production.envase.alreadyRegisteredHint')}</p>
+                {!isEnvaseVolumeComplete(production, existingEvidence.containers, existingEvidence.origins) && (
+                  <p className="text-sm font-medium text-amber-600">
+                    {`Volume registrado: ${fmtVolume(existingVolume, 'L', lang)} de ${fmtVolume(opVolume, 'L', lang)}. Confira se falta alguma embalagem antes de finalizar.`}
+                  </p>
+                )}
                 <div className="space-y-2">
                   {(existingEvidence.containers.length > 0
                     ? existingEvidence.containers

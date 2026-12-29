@@ -6,6 +6,7 @@ import {
 import { queryClientInstance, QUERY_STALE_TIMES } from '@/lib/query-client';
 import { LIST_PROJECTIONS } from '@shared/lib/pagination';
 import { fetchPagedRanges } from '@shared/lib/fetchPagedRanges';
+import { assertBulkFilter } from '@shared/lib/bulkFilter';
 import { withLoteList } from '@transbordo/lib/lotesList';
 import { createEntradaEntity, createEstoqueEntity } from '@transbordo/services/estoqueProdutos';
 import { createTransbordoVasilhamesEntity } from '@shared/services/vasilhames';
@@ -21,12 +22,12 @@ const CATALOG_TABLE_STALE_MS = Object.freeze({
   '01_clientes': QUERY_STALE_TIMES.catalog,
   '01_cadastro_produtos': QUERY_STALE_TIMES.catalog,
   '01_cadastro_tanka': QUERY_STALE_TIMES.catalog,
-  t_operadores: QUERY_STALE_TIMES.catalog,
-  t_saida_destinos: QUERY_STALE_TIMES.catalog,
+  '01_config_operadores': QUERY_STALE_TIMES.catalog,
+  '01_config_destinos': QUERY_STALE_TIMES.catalog,
   t_elementos_filtrantes: QUERY_STALE_TIMES.catalog,
-  t_justificativas_atraso: QUERY_STALE_TIMES.catalog,
-  ind_misturadores: QUERY_STALE_TIMES.config,
-  t_etiqueta_configs: QUERY_STALE_TIMES.config,
+  '01_config_atraso': QUERY_STALE_TIMES.catalog,
+  '01_config_misturadores': QUERY_STALE_TIMES.config,
+  '01_config_etiquetas': QUERY_STALE_TIMES.config,
   t_checklist_expedicao_itens: QUERY_STALE_TIMES.config,
   t_checklist_expedicao_config: QUERY_STALE_TIMES.config,
   t_checklist_expedicao_validade_destinos: QUERY_STALE_TIMES.config,
@@ -477,6 +478,7 @@ function createEntity(preferredTable) {
     async deleteMany(query = {}) {
       const table = await tableOf();
       assertConfigured(`${table}.deleteMany`);
+      assertBulkFilter(query, `${table}.deleteMany`);
       let builder = chemflowSupabase.from(table).delete();
       for (const [key, value] of Object.entries(query)) {
         builder = builder.eq(key, value);

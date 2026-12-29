@@ -65,7 +65,8 @@ export async function zeroOutTankaStock(tankaName, options = {}) {
     (options.excludeStockIds || []).map((id) => String(id)).filter(Boolean)
   );
   const keepProduct = String(options.keepProduct || '').trim();
-  const stockEntries = await entities.RawMaterialStock.list('-created_date', 500);
+  // Sem corte por data: a MP mais antiga também pode estar nesta tanka.
+  const stockEntries = await entities.RawMaterialStock.list('-created_date', 20000);
 
   for (const stock of stockEntries || []) {
     if (stock?.id && exclude.has(String(stock.id))) continue;

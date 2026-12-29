@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { entities } from '@transbordo/services/entities';
+import { criarMonitorGravacoes } from "@shared/lib/monitorGravacoes";
+import CorrecoesPendentes from "@shared/components/CorrecoesPendentes";
 import {
   loadTransbordoWorkspaceLists,
   invalidateTransbordoWorkspaceCache,
@@ -168,9 +170,9 @@ function nomeProdutoAoSalvarVasilhame(vasilhame, payload) {
 }
 
 /** Aponta saídas e reservas para o vasilhame que permanece após unificar. */
-async function relinkVasilhameRefs(replacements) {
-  await relinkSaidasVasilhameIds(replacements);
-  await relinkReservasVasilhamesTransbordo(replacements);
+async function relinkVasilhameRefs(replacements, db) {
+  await relinkSaidasVasilhameIds(replacements, db);
+  await relinkReservasVasilhamesTransbordo(replacements, db);
 }
 
 /**
@@ -433,6 +435,7 @@ export default function Vasilhames() {
   const [saidaError, setSaidaError] = useState("");
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [pendentes, setPendentes] = useState([]);
   const [page, setPage] = useState(1);
   const loadSeqRef = useRef(0);
   const debouncedSearch = useDebouncedValue(search);
@@ -529,7 +532,18 @@ export default function Vasilhames() {
     };
   }, [estoqueFilterId]);
 
-  const loadData = async ({ silent = false } = {}) => {
+  const aplicarCorrecoes = async () => {
+    const correcao = criarMonitorGravacoes(entities, { simular: false });
+    try {
+      await loadData({ silent: true, correcao });
+    } finally {
+      invalidateTransbordoWorkspaceCache();
+      void loadData({ silent: true });
+    }
+    return correcao.resultado;
+  };
+
+  const loadData = async ({ silent = false, correcao = null } = {}) => {
     const seq = ++loadSeqRef.current;
     const isStale = () => seq !== loadSeqRef.current;
 
@@ -561,8 +575,12 @@ export default function Vasilhames() {
         paintRaw(workspace, prods, cliens);
         if (!silent) setLoading(false);
 
-        void runBackgroundSync({ seq, isStale, workspace, prods, cliens, ents });
+        const sync = runBackgroundSync({
+          seq, isStale, workspace, prods, cliens, ents, correcao,
+        });
+        if (correcao) await sync;
       } catch (err) {
+        if (correcao) throw err;
         console.error("[Transbordo] Falha ao carregar vasilhames:", err);
         if (isStale()) return;
         if (!silent) setVasilhames([]);
@@ -585,26 +603,40 @@ export default function Vasilhames() {
   /**
    * Consolidação + heals/reconcile em segundo plano (mesmas regras de antes),
    * com as gravações concorrentes em lotes de HEAL_CONCURRENCY.
+   *
+   * Sem `correcao`: nada é gravado e só os ajustes de campo aparecem na tela.
+   * Reparos que unem, criam ou excluem linhas ficam de fora, porque a tela não
+   * pode mostrar linha que não existe no banco.
+   * Com `correcao` (monitor): percorre todos os reparos. Simulado, monta a prévia
+   * sem mexer na tela; real, grava. O caminho é o mesmo, então a prévia mostra o
+   * resultado final da sequência.
    */
-  const runBackgroundSync = async ({ seq, isStale, workspace, prods, cliens, ents }) => {
+  const runBackgroundSync = async ({
+    seq, isStale, workspace, prods, cliens, ents, correcao = null,
+  }) => {
     if (isStale()) return;
     setSyncing(true);
     let wroteSomething = false;
+    const seed = {
+      vasilhames: workspace.vasilhames || [],
+      transbordos: workspace.transbordos || [],
+      estoque: workspace.estoque || [],
+      saidas: workspace.saidas || [],
+    };
+    const previa = Boolean(correcao?.simular);
+    const db = (correcao || criarMonitorGravacoes(entities, { seed })).entities;
+    const relink = (replacements) => relinkVasilhameRefs(replacements, db);
     try {
       let { vasilhames: vas, transbordos: trans, estoque: ests, saidas: saidasList } =
         workspace;
 
       // Uma linha por tanque físico no pátio (fracionado + completação = 1 linha).
       // Roda antes dos heals: eles são longos e a execução pode ficar obsoleta.
-      try {
-        const preview = await previewUnifiedVasilhames(vas);
-        if (preview.deletedIds.length > 0 && !isStale()) {
-          setVasilhames(presentVasilhamesTela(preview.kept));
-        }
-        const unified = await unifyDuplicateVasilhames(vas, entities, {
-          beforeDelete: relinkVasilhameRefs,
+      if (correcao) try {
+        const unified = await unifyDuplicateVasilhames(vas, db, {
+          beforeDelete: relink,
         });
-        if (unified.failedDeletes?.length && !isStale()) {
+        if (unified.failedDeletes?.length && !previa && !isStale()) {
           const first = unified.failedDeletes[0];
           toast({
             title: `Não foi possível unificar o tanque ${first.placa}`,
@@ -614,22 +646,26 @@ export default function Vasilhames() {
         }
         if (unified.deletedIds.length > 0) {
           wroteSomething = true;
-          invalidateTransbordoWorkspaceCache();
+          if (!previa) invalidateTransbordoWorkspaceCache();
           vas = unified.kept;
-          if (!isStale()) setVasilhames(presentVasilhamesTela(vas));
+          if (!previa && !isStale()) setVasilhames(presentVasilhamesTela(vas));
         }
       } catch (err) {
         console.error("[Transbordo] Falha ao unificar tanques duplicados:", err);
       }
       if (isStale()) return;
 
-      // Consolida bombonas/IBC/tambores No Pátio do mesmo OP em 1 linha (1x por sessão)
+      // Consolida bombonas/IBC/tambores No Pátio do mesmo OP em 1 linha
       // e desfaz mesclagem indevida quando os volumes por unidade diferem (ex.: 1.000 L + 411 L).
-      if (!Vasilhames._unitConsolidationRan) {
-        Vasilhames._unitConsolidationRan = true;
+      if (correcao) {
         try {
-          const splitRes = await splitConsolidatedUnitarioVasilhames(vas, trans);
-          const consolidated = await consolidateUnitarioVasilhamesDuplicados();
+          const splitRes = await splitConsolidatedUnitarioVasilhames(
+            vas,
+            trans,
+            db
+          );
+          const consolidated =
+            await consolidateUnitarioVasilhamesDuplicados(db);
           if (
             splitRes?.updated > 0 ||
             splitRes?.created > 0 ||
@@ -638,12 +674,19 @@ export default function Vasilhames() {
           ) {
             wroteSomething = true;
             // Lista de base mudou (linhas removidas/fundidas/separadas): relê antes dos heals.
-            const fresh = await loadTransbordoWorkspaceLists({ force: true });
+            const fresh = previa
+              ? {
+                  vasilhames: await db.vasilhames.list(),
+                  transbordos: await db.transbordos.list(),
+                  estoque: await db.estoque.list(),
+                  saidas: await db.saidas.list(),
+                }
+              : await loadTransbordoWorkspaceLists({ force: true });
             vas = fresh.vasilhames;
             trans = fresh.transbordos;
             ests = fresh.estoque;
             saidasList = fresh.saidas;
-            if (!isStale()) paintRaw(fresh, prods, cliens);
+            if (!previa && !isStale()) paintRaw(fresh, prods, cliens);
           }
         } catch (consErr) {
           console.warn("[Vasilhames] Consolidação unitária:", consErr);
@@ -653,12 +696,13 @@ export default function Vasilhames() {
 
       let vasilhameRows = vas;
       let estoqueRows = ests;
-      try {
+      if (correcao) try {
         const healed = await reconcileVasilhamesFromEntradas({
           entradas: ents,
           estoque: ests,
           vasilhames: vas,
           produtos: prods,
+          entitiesApi: db,
         });
         if (healed.changed) {
           wroteSomething = true;
@@ -677,7 +721,7 @@ export default function Vasilhames() {
       // Sem sobrepor com o heal: os dois escrevem 01_vasilhames ao mesmo tempo
       // e o UPDATE do formulário espera lock até o statement timeout.
       if (!isStale()) {
-        await persistDeclaredVolumeDecimals(volumes);
+        await persistDeclaredVolumeDecimals(volumes, db);
       }
       if (isStale()) return;
 
@@ -700,7 +744,7 @@ export default function Vasilhames() {
           nextTrans.push({ ...t, ...patch });
         }
         if (densUpdates.length > 0 && !isStale()) {
-          await entities.transbordos.bulkUpdate(densUpdates);
+          await db.transbordos.bulkUpdate(densUpdates);
           wroteSomething = true;
         }
         transbordosAlinhados = nextTrans;
@@ -768,7 +812,7 @@ export default function Vasilhames() {
             : null;
         if (!patch) return normalizeVasilhameLote(source);
         try {
-          const updated = await entities.vasilhames.update(raw.id, patch);
+          const updated = await db.vasilhames.update(raw.id, patch);
           wroteSomething = true;
           const row = normalizeVasilhameLote({
             ...source,
@@ -776,7 +820,7 @@ export default function Vasilhames() {
             ...patch,
           });
           if (produtoFiltrado.has(row.produto_id) && !isStale()) {
-            await upsertFiltracaoForVasilhame(entities, row, {
+            await upsertFiltracaoForVasilhame(db, row, {
               codigo: row.codigo,
               transbordo_id: row.transbordo_id,
             });
@@ -798,6 +842,7 @@ export default function Vasilhames() {
           transbordos: transbordosAlinhados,
           vasilhames: list,
           saidas: saidasList,
+          entitiesApi: db,
         });
         aligned = (healed.vasilhames || list).map((row) =>
           normalizeVasilhameLote(row)
@@ -819,10 +864,10 @@ export default function Vasilhames() {
         if (!noPatio || Boolean(row.fracionado) === fracionado) return row;
         const next = { ...row, fracionado };
         try {
-          await entities.vasilhames.update(row.id, { fracionado });
+          await db.vasilhames.update(row.id, { fracionado });
           wroteSomething = true;
           if (!fracionado && produtoFiltrado.has(next.produto_id)) {
-            await upsertFiltracaoForVasilhame(entities, next, {
+            await upsertFiltracaoForVasilhame(db, next, {
               codigo: next.codigo,
               transbordo_id: next.transbordo_id,
             });
@@ -848,7 +893,7 @@ export default function Vasilhames() {
             const patch = healMissingNumeroOpPatch(row, alignedTransbordos);
             if (!patch) return row;
             try {
-              const updated = await entities.vasilhames.update(row.id, patch);
+              const updated = await db.vasilhames.update(row.id, patch);
               wroteSomething = true;
               return normalizeVasilhameLote({
                 ...row,
@@ -866,9 +911,9 @@ export default function Vasilhames() {
             HEAL_CONCURRENCY,
             healNumeroOp
           );
-          const unified = await unifyDuplicateVasilhames(patioAligned, entities, {
-            beforeDelete: relinkVasilhameRefs,
-          });
+          const unified = correcao
+            ? await unifyDuplicateVasilhames(patioAligned, db, { beforeDelete: relink })
+            : null;
           if (unified?.deletedIds?.length) {
             wroteSomething = true;
             patioAligned = unified.kept || patioAligned;
@@ -887,7 +932,7 @@ export default function Vasilhames() {
             saidas: saidasAlinhadas,
             vasilhames: patioAligned,
             transbordos: alignedTransbordos,
-            entitiesApi: entities,
+            entitiesApi: db,
           });
           saidasAlinhadas = volHealed.saidas || saidasAlinhadas;
         } catch (err) {
@@ -900,14 +945,14 @@ export default function Vasilhames() {
           const recovered = await reconcileEntradasComVasilhames({
             entradas: ents,
             vasilhames: patioAligned,
-            entities,
+            entities: db,
           });
           const origemHeal = await reconcileOrigemVasilhameTransbordo({
             vasilhames: patioAligned,
             transbordos: alignedTransbordos,
             entradas: recovered.entradas || ents,
             estoque: volumes.estoque,
-            entities,
+            entities: db,
           });
           if (origemHeal.changed) {
             wroteSomething = true;
@@ -927,7 +972,7 @@ export default function Vasilhames() {
         try {
           const nomeHeal = await healNomesProdutoVasilhameTransbordo(
             patioAligned,
-            entities,
+            db,
             { concurrency: HEAL_CONCURRENCY }
           );
           if (nomeHeal.changed) wroteSomething = true;
@@ -943,17 +988,32 @@ export default function Vasilhames() {
         }
       }
 
-      if (isStale()) return;
+      if (previa || isStale()) return;
       // Gravações do heal deixam o snapshot compartilhado desatualizado.
       // Não invalida se o usuário já salvou: o patch do formulário precisa ficar.
-      if (wroteSomething) invalidateTransbordoWorkspaceCache();
+      if (correcao && wroteSomething) invalidateTransbordoWorkspaceCache();
       setEstoqueById(
         new Map((volumes.estoque || []).filter((e) => e?.id).map((e) => [e.id, e]))
       );
       setTransbordos(alignedTransbordos);
       setVasilhames(presentVasilhamesTela(patioAligned));
       setSaidas(saidasAlinhadas);
+
+      if (!correcao) {
+        const simulacao = criarMonitorGravacoes(entities, { seed: structuredClone(seed) });
+        await runBackgroundSync({
+          seq,
+          isStale,
+          prods,
+          cliens,
+          workspace: structuredClone(seed),
+          ents: structuredClone(ents || []),
+          correcao: simulacao,
+        });
+        if (!isStale()) setPendentes(simulacao.pendentes());
+      }
     } catch (err) {
+      if (correcao) throw err;
       console.error("[Transbordo] Falha na sincronização de vasilhames:", err);
     } finally {
       if (seq === loadSeqRef.current) setSyncing(false);
@@ -1218,7 +1278,12 @@ export default function Vasilhames() {
         await syncEstoqueSaldos(ids);
       }
     } catch (err) {
-      console.warn("[ChemFlow] Sync saldo após saída de vasilhame:", err);
+      console.error("[ChemFlow] Sync saldo após saída de vasilhame:", err);
+      toast({
+        title: "Vasilhame salvo, mas o saldo do estoque não foi recalculado",
+        description: `${err?.message || "Falha na sincronização."} Atualize a página antes de movimentar este lote.`,
+        variant: "destructive",
+      });
     }
   };
 
@@ -1859,6 +1924,11 @@ export default function Vasilhames() {
               )}
             </p>
           </div>
+          <CorrecoesPendentes
+            pendentes={pendentes}
+            onAplicar={aplicarCorrecoes}
+            disabled={syncing}
+          />
           {selectedVasilhames.length > 0 && (
             <div className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground">

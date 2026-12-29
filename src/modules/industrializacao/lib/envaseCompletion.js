@@ -26,17 +26,36 @@ export const productionHasRegisteredEnvase = (production, containers = [], origi
   return false;
 };
 
+/** Volume já registrado para a OP: vasilhames próprios mais fatias em vasilhames de outras OPs. */
+export const envaseRegisteredVolume = (containers = [], origins = []) => {
+  const ownIds = new Set((containers || []).map((c) => String(c.id)));
+  const num = (v) => parseFloat(v) || 0;
+  const own = (containers || []).reduce((s, c) => s + num(c.volume), 0);
+  const shared = (origins || [])
+    .filter((o) => !ownIds.has(String(o.container_id)))
+    .reduce((s, o) => s + num(o.volume), 0);
+  return own + shared;
+};
+
+/** Envase cobre o volume da OP (tolerância de 0,5%). */
+export const isEnvaseVolumeComplete = (production, containers, origins) => {
+  const planned = parseFloat(production?.volume) || 0;
+  if (planned <= 0) return false;
+  return envaseRegisteredVolume(containers, origins) >= planned * 0.995;
+};
+
 export async function loadEnvaseEvidence(entities, production) {
   const empty = { containers: [], origins: [] };
   if (!production?.id || !entities?.Container) return empty;
 
   // Sempre amarra ao id da produção — nunca busque só por op_number
   // (o rótulo OP### pode se repetir em dados legados).
+  // Falha de leitura não pode virar "nada envasado": isso liberaria um segundo envase.
   let containers = await entities.Container.filter(
     { production_id: production.id },
     '-created_date',
     200,
-  ).catch(() => []);
+  );
   containers = (containers || []).filter((c) => isEnvaseContainerForProduction(c, production));
 
   let origins = [];
@@ -45,7 +64,7 @@ export async function loadEnvaseEvidence(entities, production) {
       { production_id: production.id },
       '-created_date',
       200,
-    ).catch(() => []);
+    );
     origins = (origins || []).filter((o) => isEnvaseOriginForProduction(o, production));
   }
 
@@ -78,7 +97,21 @@ export async function finalizeProductionAfterEnvase(entities, production, {
   if (packagingType) payload.packaging_type = packagingType;
   if (operatorName) payload.operator = operatorName;
 
-  const updated = await withRetry(() => entities.Production.update(production.id, payload));
+  let updated;
+  try {
+    updated = await withRetry(() => entities.Production.update(production.id, payload));
+  } catch (err) {
+    // A resposta pode ter se perdido depois de gravar.
+    let atual;
+    try {
+      atual = await entities.Production.get(production.id);
+    } catch {
+      err.resultadoIncerto = true;
+      throw err;
+    }
+    if (atual?.status !== 'Finalizado') throw err;
+    updated = atual;
+  }
 
   if (production.order_id) {
     try {
@@ -94,6 +127,7 @@ export async function finalizeProductionAfterEnvase(entities, production, {
 /**
  * Corrige OPs em Envase que já possuem vasilhame/composição da MESMA produção.
  * Sempre amarra por production_id — op_number pode se repetir entre OPs distintas.
+ * Só finaliza quando o volume registrado cobre o da OP.
  * Não usa a RPC legada (que filtrava só por op_number e podia finalizar a OP errada).
  */
 export async function reconcileStuckEnvaseProductions(entities) {
@@ -107,6 +141,8 @@ export async function reconcileStuckEnvaseProductions(entities) {
       if (!productionHasRegisteredEnvase(production, evidence.containers, evidence.origins)) {
         continue;
       }
+      // Envase parcial fica aberto: quem finaliza é o operador, na tela.
+      if (!isEnvaseVolumeComplete(production, evidence.containers, evidence.origins)) continue;
       await finalizeProductionAfterEnvase(entities, production, {
         packagingType: evidence.containers[0]?.type || production.packaging_type,
       });

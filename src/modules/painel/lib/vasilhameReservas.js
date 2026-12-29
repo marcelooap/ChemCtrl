@@ -89,7 +89,7 @@ export function buildVasilhameReservaChave(origem, origemId) {
 }
 
 /** Preserva a reserva ativa quando uma reedição recria o mesmo vasilhame. */
-export async function relinkReservasVasilhamesTransbordo(replacements = []) {
+export async function relinkReservasVasilhamesTransbordo(replacements = [], entitiesApi = entities) {
   const keys = new Map(replacements
     .filter(({ from, to }) => from && to && from !== to)
     .map(({ from, to }) => [
@@ -98,7 +98,7 @@ export async function relinkReservasVasilhamesTransbordo(replacements = []) {
     ]));
   if (!keys.size) return;
 
-  const ativas = await entities.materialReservas.filter({ status: 'ativa' }, { select: 'id,chave' });
+  const ativas = await entitiesApi.materialReservas.filter({ status: 'ativa' }, { select: 'id,chave' });
   const ocupadas = new Set(ativas.map(({ chave }) => chave));
   const updates = [];
   for (const { id, chave } of ativas) {
@@ -107,7 +107,7 @@ export async function relinkReservasVasilhamesTransbordo(replacements = []) {
     updates.push({ id, chave: destino });
     ocupadas.add(destino);
   }
-  if (updates.length) await entities.materialReservas.bulkUpdate(updates);
+  if (updates.length) await entitiesApi.materialReservas.bulkUpdate(updates);
 }
 
 export function isVasilhameReservado(reservas = [], chave) {

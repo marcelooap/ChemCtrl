@@ -21,10 +21,13 @@ import { containerDisplayVolume } from '@industrializacao/lib/fractionalSupply';
 import OperationalChecklistModal from '@industrializacao/components/checklists/OperationalChecklistModal';
 import { CHECKLIST_ETAPAS } from '@industrializacao/lib/checklists/operationalChecklistConfig';
 import { loadRecipeForProduction } from '@industrializacao/lib/checklists/loadRecipeForProduction';
-import { loadEnvaseEvidence, productionHasRegisteredEnvase, finalizeProductionAfterEnvase, } from '@industrializacao/lib/envaseCompletion';
+import { loadEnvaseEvidence, isEnvaseVolumeComplete, productionHasRegisteredEnvase, finalizeProductionAfterEnvase, } from '@industrializacao/lib/envaseCompletion';
 import { useSubmitGuard } from '@industrializacao/hooks/useSubmitGuard';
 import { normProdutoKey } from '@transbordo/lib/cadastroProdutosCentral';
 import { syncSaidaVolumeDoContainer } from '@transbordo/lib/saidaIndContainer';
+import { comCompensacao } from '@shared/lib/compensacao';
+import { vasilhamesComDesfazer } from '@industrializacao/lib/vasilhamesCompensacao';
+import { IND_OPERATIONAL_LIST_LIMIT } from '@industrializacao/lib/containerTransferIndex';
 const supabase = createSupabaseEntities();
 const applyTankagemDefaults = (c) => ({
     ...c,
@@ -72,7 +75,7 @@ const parsePackageQty = (value) => {
  * Ao envasar produto diferente na mesma tanka, zera o volume do produto anterior
  * (substitui). Mantém o registro histórico com volume 0.
  */
-const clearDifferentProductPatioVolumes = async (list, tankaName, product) => {
+const clearDifferentProductPatioVolumes = async (entities, list, tankaName, product) => {
     if (!tankaName || !product)
         return list;
     const tankKey = normTankKey(tankaName);
@@ -101,7 +104,7 @@ const clearDifferentProductPatioVolumes = async (list, tankaName, product) => {
     }
     if (jobs.length > 0) {
         await Promise.all(jobs.map(async ({ idx, id, c, updates }) => {
-            await supabase.Container.update(id, updates);
+            await entities.Container.update(id, updates);
             next[idx] = { ...c, ...updates };
         }));
     }
@@ -158,9 +161,15 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
             if (!cancelled)
                 setExistingEvidence(evidence);
         })
-            .catch(() => {
-            if (!cancelled)
-                setExistingEvidence({ containers: [], origins: [] });
+            .catch((err) => {
+            if (cancelled)
+                return;
+            toast({
+                title: t('errors.loadFailed'),
+                description: err?.message,
+                variant: 'destructive',
+            });
+            onOpenChange(false);
         })
             .finally(() => {
             if (!cancelled)
@@ -369,9 +378,16 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
         return '—';
     };
     const rowSummaryQty = (c) => (isUnitPackagingType(c.type) ? (parsePackageQty(c.package_qty) || 1) : 1);
+    /** Envase feito por outra pessoa com o diálogo aberto: não descartar o que foi digitado. */
+    const assertEnvaseVisto = () => {
+        if (alreadyRegistered)
+            return;
+        throw new Error('O envase desta OP já foi registrado por outro usuário. Feche e abra novamente para conferir. Nada foi gravado.');
+    };
     const handleSaveComplement = async (operatorName) => {
         const evidence = await loadEnvaseEvidence(supabase, production);
         if (productionHasRegisteredEnvase(production, evidence.containers, evidence.origins)) {
+            assertEnvaseVisto();
             await finalizeProductionAfterEnvase(supabase, production, {
                 operatorName,
                 packagingType: complementTarget?.type || production.packaging_type,
@@ -388,86 +404,101 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
         }
         const addVol = parseFloat(complementVolume) || 0;
         if (addVol <= 0)
-            return;
+            throw new Error('Informe o volume a complementar.');
+        const alvoAtual = await supabase.Container.get(complementTarget.id);
+        if (!alvoAtual
+            || alvoAtual.status !== 'No Pátio'
+            || Math.abs((parseFloat(alvoAtual.volume) || 0) - (parseFloat(complementTarget.volume) || 0)) > 0.001) {
+            throw new Error('O vasilhame foi alterado por outro usuário. Feche e abra novamente. Nada foi gravado.');
+        }
         // Use volume apontado when the stored container volume is still the nominal OP volume
         const baseVol = Number.isFinite(complementDisplayVolume)
             ? complementDisplayVolume
             : (parseFloat(complementTarget.volume) || 0);
-        await ensureContainerHasOrigin(supabase, { ...complementTarget, volume: baseVol }, operatorName);
-        // Align existing origins sum with the corrected physical base before adding complement
-        const existingOrigins = await supabase.ContainerOrigin.filter({ container_id: complementTarget.id }) || [];
-        if (existingOrigins.length === 1) {
-            const only = existingOrigins[0];
-            const originVol = parseFloat(only.volume) || 0;
-            if (Math.abs(originVol - baseVol) > 0.001) {
-                await supabase.ContainerOrigin.update(only.id, {
-                    volume: baseVol,
-                    initial_volume: parseFloat(only.initial_volume) > 0 ? only.initial_volume : baseVol,
-                });
-                only.volume = baseVol;
+        const aposGravar = await comCompensacao(async (compensacao) => {
+            const db = vasilhamesComDesfazer(supabase, compensacao);
+            await ensureContainerHasOrigin(db, { ...complementTarget, volume: baseVol }, operatorName);
+            // Align existing origins sum with the corrected physical base before adding complement
+            const existingOrigins = await supabase.ContainerOrigin.filter({ container_id: complementTarget.id }) || [];
+            if (existingOrigins.length === 1) {
+                const only = existingOrigins[0];
+                const originVol = parseFloat(only.volume) || 0;
+                if (Math.abs(originVol - baseVol) > 0.001) {
+                    await db.ContainerOrigin.update(only.id, {
+                        volume: baseVol,
+                        initial_volume: parseFloat(only.initial_volume) > 0 ? only.initial_volume : baseVol,
+                    });
+                    only.volume = baseVol;
+                }
             }
-        }
-        const newVolume = baseVol + addVol;
-        const tare = parseFloat(complementTarget.tare) || 0;
-        const net = calcNet(newVolume);
-        const gross = calcGross(newVolume, tare);
-        const complementSlice = {
-            production_id: production.id,
-            op_number: production.op_number,
-            lot: production.lot,
-            volume: addVol,
-            initial_volume: addVol,
-            created_date: new Date().toISOString(),
-        };
-        const compositionAfter = [
-            ...existingOrigins,
-            complementSlice,
-        ];
-        const dominantLot = dominantLotFromOrigins(compositionAfter)
-            || production.lot
-            || complementTarget.lot
-            || '';
-        const previousVolume = baseVol;
-        const resolvedOpNumber = complementTarget.op_number || production.op_number || null;
-        const resolvedProductionId = complementTarget.production_id || production.id || null;
-        const updatedContainer = {
-            ...complementTarget,
-            op_number: resolvedOpNumber,
-            production_id: resolvedProductionId,
-            volume: newVolume,
-            net_weight: net,
-            gross_weight: gross,
-            is_fractional: newVolume > 0.001,
-            status: 'No Pátio',
-            lot: dominantLot,
-        };
-        await supabase.Container.update(complementTarget.id, {
-            op_number: resolvedOpNumber,
-            production_id: resolvedProductionId,
-            volume: newVolume,
-            net_weight: net,
-            gross_weight: gross,
-            is_fractional: newVolume > 0.001,
-            status: 'No Pátio',
-            lot: dominantLot,
+            const newVolume = baseVol + addVol;
+            const tare = parseFloat(complementTarget.tare) || 0;
+            const net = calcNet(newVolume);
+            const gross = calcGross(newVolume, tare);
+            const complementSlice = {
+                production_id: production.id,
+                op_number: production.op_number,
+                lot: production.lot,
+                volume: addVol,
+                initial_volume: addVol,
+                created_date: new Date().toISOString(),
+            };
+            const compositionAfter = [
+                ...existingOrigins,
+                complementSlice,
+            ];
+            const dominantLot = dominantLotFromOrigins(compositionAfter)
+                || production.lot
+                || complementTarget.lot
+                || '';
+            const previousVolume = baseVol;
+            const resolvedOpNumber = complementTarget.op_number || production.op_number || null;
+            const resolvedProductionId = complementTarget.production_id || production.id || null;
+            const updatedContainer = {
+                ...complementTarget,
+                op_number: resolvedOpNumber,
+                production_id: resolvedProductionId,
+                volume: newVolume,
+                net_weight: net,
+                gross_weight: gross,
+                is_fractional: newVolume > 0.001,
+                status: 'No Pátio',
+                lot: dominantLot,
+            };
+            await db.Container.update(complementTarget.id, {
+                op_number: resolvedOpNumber,
+                production_id: resolvedProductionId,
+                volume: newVolume,
+                net_weight: net,
+                gross_weight: gross,
+                is_fractional: newVolume > 0.001,
+                status: 'No Pátio',
+                lot: dominantLot,
+            });
+            // Same OP/lote on the same packaging must stay as one composition row
+            await upsertOriginFromSlice(db, complementTarget.id, complementSlice, operatorName, existingOrigins);
+            await finalizeProductionAfterEnvase(supabase, production, {
+                operatorName,
+                packagingType: complementTarget.type || production.packaging_type,
+            });
+            return { updatedContainer, previousVolume };
         });
-        // Same OP/lote on the same packaging must stay as one composition row
-        await upsertOriginFromSlice(supabase, complementTarget.id, complementSlice, operatorName, existingOrigins);
         try {
-            await syncSaidaVolumeDoContainer(complementTarget.id, updatedContainer, {
-                previousVolume,
+            await syncSaidaVolumeDoContainer(complementTarget.id, aposGravar.updatedContainer, {
+                previousVolume: aposGravar.previousVolume,
             });
         }
         catch (err) {
             console.error('[Ind] Falha ao alinhar saídas após complementar embalagem:', err);
+            toast({
+                title: 'Envase salvo, mas as saídas deste vasilhame não foram atualizadas',
+                description: err?.message,
+                variant: 'destructive',
+            });
         }
-        await finalizeProductionAfterEnvase(supabase, production, {
-            operatorName,
-            packagingType: complementTarget.type || production.packaging_type,
-        });
     };
-    const createContainerRecord = async ({ payload, volume, tare, netWeight, grossWeight, containerNumber, barrilNumber, registrationId, operatorName }) => {
-        const created = await supabase.Container.create({
+    const createContainerRecord = async ({ db, payload, volume, tare, netWeight, grossWeight, containerNumber, barrilNumber, registrationId, operatorName }) => {
+        const created = await db.Container.create({
             production_id: production.id,
             op_number: production.op_number,
             product: production.product,
@@ -496,7 +527,7 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
                 : null,
         });
         if (created?.id) {
-            await upsertOriginFromSlice(supabase, created.id, {
+            await upsertOriginFromSlice(db, created.id, {
                 production_id: production.id,
                 op_number: production.op_number,
                 lot: production.lot,
@@ -508,69 +539,75 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
     const handleSaveStandard = async (operatorName) => {
         const evidence = await loadEnvaseEvidence(supabase, production);
         if (productionHasRegisteredEnvase(production, evidence.containers, evidence.origins)) {
+            assertEnvaseVisto();
             await finalizeProductionAfterEnvase(supabase, production, {
                 operatorName,
                 packagingType: evidence.containers[0]?.type || containers[0]?.type,
             });
             return;
         }
-        let existing = await supabase.Container.list('-created_date', 500);
-        const maxRegId = existing.reduce((max, c) => Math.max(max, c.registration_id || 0), 0);
-        let nextRegId = maxRegId + 1;
-        for (const c of containers) {
-            if (!c.volume)
-                continue;
-            const payload = isTankagemType(c.type) ? applyTankagemDefaults(c) : c;
-            if (isUnitPackagingType(payload.type)) {
-                const { qty } = unitWeights(payload);
-                const totalVol = parseFloat(payload.volume) || 0;
-                if (qty < 1 || totalVol <= 0)
+        await comCompensacao(async (compensacao) => {
+            const db = vasilhamesComDesfazer(supabase, compensacao);
+            let existing = await supabase.Container.list('-created_date', IND_OPERATIONAL_LIST_LIMIT);
+            const maxRegId = existing.reduce((max, c) => Math.max(max, c.registration_id || 0), 0);
+            let nextRegId = maxRegId + 1;
+            for (const c of containers) {
+                if (!c.volume)
                     continue;
+                const payload = isTankagemType(c.type) ? applyTankagemDefaults(c) : c;
+                if (isUnitPackagingType(payload.type)) {
+                    const { qty } = unitWeights(payload);
+                    const totalVol = parseFloat(payload.volume) || 0;
+                    if (qty < 1 || totalVol <= 0)
+                        continue;
+                    const tare = parseFloat(payload.tare) || 0;
+                    const totalNet = totalVol * density;
+                    const totalGross = totalNet + tare * qty;
+                    await createContainerRecord({
+                        db,
+                        payload: {
+                            ...payload,
+                            seals: null,
+                            sling: null,
+                            gps: null,
+                            min_test_date: null,
+                        },
+                        volume: totalVol,
+                        tare,
+                        netWeight: totalNet,
+                        grossWeight: totalGross,
+                        containerNumber: formatAggregatedContainerLabel(qty, payload.type),
+                        barrilNumber: null,
+                        registrationId: nextRegId,
+                        operatorName,
+                    });
+                    nextRegId += 1;
+                    continue;
+                }
+                // Tankagem: produto diferente na mesma tanka substitui (não soma).
+                if (isTankagemType(payload.type) && payload.number) {
+                    existing = await clearDifferentProductPatioVolumes(db, existing, payload.number, production.product);
+                }
+                const vol = parseFloat(payload.volume) || 0;
                 const tare = parseFloat(payload.tare) || 0;
-                const totalNet = totalVol * density;
-                const totalGross = totalNet + tare * qty;
                 await createContainerRecord({
-                    payload: {
-                        ...payload,
-                        seals: null,
-                        sling: null,
-                        gps: null,
-                        min_test_date: null,
-                    },
-                    volume: totalVol,
+                    db,
+                    payload,
+                    volume: vol,
                     tare,
-                    netWeight: totalNet,
-                    grossWeight: totalGross,
-                    containerNumber: formatAggregatedContainerLabel(qty, payload.type),
-                    barrilNumber: null,
+                    netWeight: calcNet(vol),
+                    grossWeight: calcGross(vol, tare),
+                    containerNumber: payload.number,
+                    barrilNumber: payload.barril || null,
                     registrationId: nextRegId,
                     operatorName,
                 });
                 nextRegId += 1;
-                continue;
             }
-            // Tankagem: produto diferente na mesma tanka substitui (não soma).
-            if (isTankagemType(payload.type) && payload.number) {
-                existing = await clearDifferentProductPatioVolumes(existing, payload.number, production.product);
-            }
-            const vol = parseFloat(payload.volume) || 0;
-            const tare = parseFloat(payload.tare) || 0;
-            await createContainerRecord({
-                payload,
-                volume: vol,
-                tare,
-                netWeight: calcNet(vol),
-                grossWeight: calcGross(vol, tare),
-                containerNumber: payload.number,
-                barrilNumber: payload.barril || null,
-                registrationId: nextRegId,
+            await finalizeProductionAfterEnvase(supabase, production, {
                 operatorName,
+                packagingType: containers[0]?.type,
             });
-            nextRegId += 1;
-        }
-        await finalizeProductionAfterEnvase(supabase, production, {
-            operatorName,
-            packagingType: containers[0]?.type,
         });
         for (const c of containers) {
             const payload = isTankagemType(c.type) ? applyTankagemDefaults(c) : c;
@@ -579,7 +616,12 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
                     await zeroOutTankaStock(payload.number);
                 }
                 catch (stockError) {
-                    console.warn('Erro ao zerar estoque da tanka:', stockError);
+                    console.error('Erro ao zerar estoque da tanka:', stockError);
+                    toast({
+                        title: `Envase salvo, mas o estoque de MP da tanka ${payload.number} não foi zerado`,
+                        description: stockError?.message,
+                        variant: 'destructive',
+                    });
                 }
             }
         }
@@ -626,7 +668,7 @@ export default function EnvaseDialog({ open, onOpenChange, production, recipe: r
                                     ? t('production.complementPackaging.envaseTitle', { product: production?.product, lot: production?.lot })
                                     : t('production.envase.title', { product: production?.product, lot: production?.lot }) }) }), production && (_jsxs(_Fragment, { children: [_jsxs("div", { className: "flex-1 min-h-0 overflow-y-auto -mx-1 px-1", children: [_jsxs("div", { className: "bg-muted/50 rounded-lg p-4 mb-4", children: [_jsxs("div", { className: "grid grid-cols-4 gap-4 text-sm", children: [_jsxs("div", { children: [_jsx("p", { className: "text-[10px] font-semibold text-gray-400 uppercase tracking-wide", children: t('production.opNumber') }), _jsx("p", { className: "font-bold", style: { color: '#2563EB' }, children: production.op_number })] }), _jsxs("div", { children: [_jsx("p", { className: "text-[10px] font-semibold text-gray-400 uppercase tracking-wide", children: t('common.lot') }), _jsx("p", { className: "font-medium text-foreground", children: production.lot })] }), _jsxs("div", { children: [_jsx("p", { className: "text-[10px] font-semibold text-gray-400 uppercase tracking-wide", children: t('common.volume') }), _jsx("p", { className: "font-medium text-foreground", children: fmtVolume(production.volume, 'L', lang) })] }), _jsxs("div", { children: [_jsx("p", { className: "text-[10px] font-semibold text-gray-400 uppercase tracking-wide", children: t('common.mass') }), _jsx("p", { className: "font-medium text-foreground", children: fmtMass(production.mass, 'kg', lang) })] })] }), _jsx("div", { className: "mt-3 pt-3 border-t border-border grid grid-cols-2 gap-4", children: _jsxs("div", { className: "col-span-2", children: [_jsx("p", { className: "text-[10px] font-semibold text-gray-400 uppercase tracking-wide", children: t('production.envase.destinationPackaging') }), _jsx("p", { className: "text-xs font-medium text-foreground", children: isComplement
                                                                     ? targetLabel
-                                                                    : (production.packaging_type ? translatePackagingType(production.packaging_type) : '—') })] }) })] }), loadingExisting ? (_jsx("div", { className: "flex items-center justify-center py-10", children: _jsx(Loader2, { className: "w-6 h-6 animate-spin text-muted-foreground" }) })) : alreadyRegistered ? (_jsxs("div", { className: "border border-border rounded-lg p-4 bg-card space-y-3", children: [_jsx("h4", { className: "text-sm font-semibold", children: t('production.envase.alreadyRegisteredTitle') }), _jsx("p", { className: "text-sm text-muted-foreground", children: t('production.envase.alreadyRegisteredHint') }), _jsx("div", { className: "space-y-2", children: (existingEvidence.containers.length > 0
+                                                                    : (production.packaging_type ? translatePackagingType(production.packaging_type) : '—') })] }) })] }), loadingExisting ? (_jsx("div", { className: "flex items-center justify-center py-10", children: _jsx(Loader2, { className: "w-6 h-6 animate-spin text-muted-foreground" }) })) : alreadyRegistered ? (_jsxs("div", { className: "border border-border rounded-lg p-4 bg-card space-y-3", children: [_jsx("h4", { className: "text-sm font-semibold", children: t('production.envase.alreadyRegisteredTitle') }), _jsx("p", { className: "text-sm text-muted-foreground", children: t('production.envase.alreadyRegisteredHint') }), !isEnvaseVolumeComplete(production, existingEvidence.containers, existingEvidence.origins) && (_jsx("p", { className: "text-sm font-medium text-amber-600", children: `Volume registrado: ${fmtVolume(existingVolume, 'L', lang)} de ${fmtVolume(opVolume, 'L', lang)}. Confira se falta alguma embalagem antes de finalizar.` })), _jsx("div", { className: "space-y-2", children: (existingEvidence.containers.length > 0
                                                         ? existingEvidence.containers
                                                         : existingEvidence.origins).map((row) => (_jsxs("div", { className: "flex items-center justify-between gap-3 text-sm border border-border rounded-md px-3 py-2", children: [_jsxs("div", { className: "min-w-0", children: [_jsx("p", { className: "font-medium truncate", children: row.container_number || row.op_number || production?.op_number }), row.registration_id != null && (_jsx("p", { className: "text-xs text-muted-foreground", children: t('production.envase.alreadyRegisteredId', {
                                                                             id: fmtRegId(row.registration_id),

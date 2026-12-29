@@ -15,6 +15,13 @@ import { splitIndFormPayload } from "@shared/services/transbordosMappers";
 import { normTankName, zeroOutTankaStock } from "@industrializacao/lib/tankUtils";
 import { syncSaidaVolumeDoContainer } from "@transbordo/lib/saidaIndContainer";
 import {
+  comFatias,
+  desfazerCriacaoTransfer,
+  scaleSlicesForVolume,
+} from "@industrializacao/lib/transferFatias";
+import { vasilhamesComDesfazer } from "@industrializacao/lib/vasilhamesCompensacao";
+import { comCompensacao } from "@shared/lib/compensacao";
+import {
   IND_OPERATIONAL_LIST_LIMIT,
   isTransbordoDestination,
 } from "@industrializacao/lib/containerTransferIndex";
@@ -81,22 +88,6 @@ export const findExistingPatioContainer = (
   );
 };
 
-const scaleSlicesForVolume = (slices, destVol) => {
-  const slicesTotal = (slices || []).reduce(
-    (s, x) => s + (parseFloat(x.volume) || 0),
-    0
-  );
-  if (slicesTotal > 0 && Math.abs(slicesTotal - destVol) > 0.001) {
-    const ratio = destVol / slicesTotal;
-    return slices.map((x) => {
-      const vol =
-        Math.round((parseFloat(x.volume) || 0) * ratio * 1000) / 1000;
-      return { ...x, volume: vol, initial_volume: vol };
-    });
-  }
-  return slices || [];
-};
-
 /**
  * Aplica baixa de origem e, para destinos tipo Transbordo, cria/merge no pátio.
  * Destinos tipo Expedição apenas debitam a origem (sem container de destino).
@@ -109,7 +100,7 @@ export async function applyTransferEffects({
   recipes = [],
   productDensity = 0,
   operatorName = "",
-  resolveContainer,
+  entities = base44.entities,
 }) {
   const originSlicesByContainer = {};
   const density =
@@ -122,22 +113,12 @@ export async function applyTransferEffects({
 
   for (const o of workingOrigins) {
     if (!o.container_id) continue;
-    let c = resolveContainer?.(o.container_id) || null;
+    const c = await entities.Container.get(o.container_id);
     if (!c) {
-      try {
-        c = await base44.entities.Container.get(o.container_id);
-      } catch (_e) {
-        c = null;
-      }
-    } else {
-      try {
-        const fresh = await base44.entities.Container.get(o.container_id);
-        if (fresh) c = fresh;
-      } catch (_e) {
-        /* use list snapshot */
-      }
+      throw new Error(
+        `Vasilhame de origem ${o.container_number || ""} não encontrado.`
+      );
     }
-    if (!c) continue;
 
     const physical = parseFloat(c.volume) || 0;
     const withdrawn = parseFloat(o.volume_used) || 0;
@@ -157,8 +138,8 @@ export async function applyTransferEffects({
       updates.is_fractional = true;
     }
 
-    await ensureContainerHasOrigin(base44.entities, c, operatorName);
-    const ensured = await base44.entities.ContainerOrigin.filter({
+    await ensureContainerHasOrigin(entities, c, operatorName);
+    const ensured = await entities.ContainerOrigin.filter({
       container_id: o.container_id,
     });
     originSlicesByContainer[o.container_id] = sliceOriginsForWithdrawal(
@@ -169,7 +150,7 @@ export async function applyTransferEffects({
     let remainingOrigins = ensured;
     if (withdrawn > 0) {
       remainingOrigins = await applyProportionalOriginReduction(
-        base44.entities,
+        entities,
         ensured,
         o.container_id,
         withdrawn
@@ -189,11 +170,11 @@ export async function applyTransferEffects({
         (x) => !x._legacy && (parseFloat(x.volume) || 0) > 0.0005
       );
       for (const row of leftover) {
-        await base44.entities.ContainerOrigin.delete(row.id);
+        await entities.ContainerOrigin.delete(row.id);
       }
     }
 
-    await base44.entities.Container.update(o.container_id, updates);
+    await entities.Container.update(o.container_id, updates);
 
     if (
       newVolume <= 0.001 &&
@@ -206,7 +187,7 @@ export async function applyTransferEffects({
     }
   }
 
-  const allContainersList = await base44.entities.Container.list(
+  const allContainersList = await entities.Container.list(
     "-created_date",
     IND_OPERATIONAL_LIST_LIMIT
   );
@@ -246,7 +227,7 @@ export async function applyTransferEffects({
   const firstOriginContainer = workingOrigins[0]?.container_id
     ? allContainersList.find(
         (ct) => ct.id === workingOrigins[0].container_id
-      ) || resolveContainer?.(workingOrigins[0].container_id)
+      ) || null
     : null;
   const originProductionId = firstOriginContainer?.production_id || "";
 
@@ -294,11 +275,11 @@ export async function applyTransferEffects({
 
     if (existingPatio?.id) {
       await ensureContainerHasOrigin(
-        base44.entities,
+        entities,
         existingPatio,
         operatorName
       );
-      const existingOrigins = await base44.entities.ContainerOrigin.filter({
+      const existingOrigins = await entities.ContainerOrigin.filter({
         container_id: existingPatio.id,
       });
 
@@ -346,9 +327,9 @@ export async function applyTransferEffects({
       if (d.packaging_type) updates.type = d.packaging_type;
 
       const previousVolume = parseFloat(existingPatio.volume) || 0;
-      await base44.entities.Container.update(existingPatio.id, updates);
+      await entities.Container.update(existingPatio.id, updates);
       await createOriginsFromSlices(
-        base44.entities,
+        entities,
         existingPatio.id,
         scaledSlices,
         operatorName
@@ -371,7 +352,7 @@ export async function applyTransferEffects({
     maxRegId += 1;
     const destLot =
       dominantLotFromOrigins(scaledSlices) || workingOrigins[0]?.lot || "";
-    const created = await base44.entities.Container.create({
+    const created = await entities.Container.create({
       production_id: originProductionId,
       op_number: transferNumber,
       container_number: d.placa || "",
@@ -396,7 +377,7 @@ export async function applyTransferEffects({
 
     if (created?.id) {
       await createOriginsFromSlices(
-        base44.entities,
+        entities,
         created.id,
         scaledSlices,
         operatorName
@@ -404,6 +385,8 @@ export async function applyTransferEffects({
       allContainersList.push({ ...created, status: "No Pátio" });
     }
   }
+
+  return comFatias(workingOrigins, originSlicesByContainer);
 }
 
 /**
@@ -416,13 +399,13 @@ export async function createIndTransferFromForm({
   recipes = [],
   productDensity = 0,
   operatorName = "",
-  resolveContainer,
 }) {
   const split = splitIndFormPayload({ origins: workingOrigins, destinations: dests });
   const isPureExpedicao = split.hasExpedicao && !split.hasTransbordo;
   const transferNumber = isPureExpedicao
     ? await allocateExpedicaoCodigo()
     : await allocateTransbordoCodigo();
+  return comCompensacao(async (compensacao) => {
   const created = await base44.entities.Transfer.create({
     origem_modulo: "INDUSTRIALIZACAO",
     date: form.date,
@@ -435,7 +418,15 @@ export async function createIndTransferFromForm({
     destinations: dests,
   });
 
-  await applyTransferEffects({
+  if (!created?.id) {
+    throw new Error("A transferência não foi confirmada pelo banco.");
+  }
+  compensacao.registrar(`registro ${transferNumber}`, () =>
+    desfazerCriacaoTransfer(base44.entities.Transfer, created)
+  );
+
+  const origins = await applyTransferEffects({
+    entities: vasilhamesComDesfazer(base44.entities, compensacao),
     workingOrigins,
     dests,
     transferNumber,
@@ -443,8 +434,12 @@ export async function createIndTransferFromForm({
     recipes,
     productDensity,
     operatorName,
-    resolveContainer,
+  });
+  await base44.entities.Transfer.update(created.id, {
+    _entityTable: created._entityTable,
+    origins,
   });
 
-  return created;
+  return { ...created, origins };
+  });
 }

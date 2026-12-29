@@ -10,6 +10,7 @@ import {
 } from '@/services/supabase/chemflow';
 import { parseDensidade } from '@transbordo/lib/format';
 import { fetchPagedRanges } from '@shared/lib/fetchPagedRanges';
+import { assertBulkFilter } from '@shared/lib/bulkFilter';
 
 const TABLE = '01_estoque_produtos';
 
@@ -59,7 +60,7 @@ function tipoRecebimentoCanon(value, embaladoFallback = false) {
   return null;
 }
 
-function resolveModalidadeSaldos({ origem, tipoRecebimento, vasilhameId, tankStorage, tanqueMp, saldoFinal }) {
+export function resolveModalidadeSaldos({ origem, tipoRecebimento, vasilhameId, tankStorage, tanqueMp, saldoFinal }) {
   const total = Math.max(0, Number(saldoFinal) || 0);
   const tr = tipoRecebimentoCanon(tipoRecebimento);
   if (origemCanon(origem) === 'MATERIA_PRIMA') {
@@ -481,6 +482,8 @@ export function hydrateEstoqueTankFields(items, tanksById) {
 function loteFromRow(row, tank) {
   const tipoRec = tipoRecebimentoCanon(row.tipo_recebimento);
   return {
+    // Identidade do registro de estoque: o número do lote pode se repetir ou mudar.
+    estoque_ref_id: row.legacy_estoque_id || row.legacy_mp_id_text || null,
     produto_id: row.produto_id,
     produto_nome: row.produto_nome,
     produto_codigo: row.produto_codigo,
@@ -958,7 +961,8 @@ async function resolveCodigo(legacyEntradaId, hinted) {
   return nextEntradaId();
 }
 
-function applyEstoqueFilter(builder, query) {
+/** Mesmo recorte usado por `estoque.deleteMany`. */
+export function applyEstoqueFilter(builder, query) {
   const byEntrada = Boolean(query?.entrada_id || query?.entrada_codigo);
   let next = builder;
   if (!byEntrada) {
@@ -981,23 +985,58 @@ function applyEstoqueFilter(builder, query) {
   return next;
 }
 
-async function updateByLegacyId(id, patch, context) {
-  const { data, error } = await chemflowSupabase
-    .from(TABLE)
-    .update(stamp(patch))
-    .eq('legacy_estoque_id', id)
-    .select()
-    .maybeSingle();
-  throwIfError(error, context);
+export const ESTOQUE_CONFLITO = 'ESTOQUE_CONFLITO_VERSAO';
+export const ESTOQUE_NAO_ENCONTRADO = 'ESTOQUE_NAO_ENCONTRADO';
+
+function erroEstoque(code, message) {
+  const err = new Error(message);
+  err.code = code;
+  return err;
+}
+
+/**
+ * Com `expectedUpdatedAt`, só grava se a linha não mudou desde a leitura.
+ * Linha alterada por outro usuário gera erro ESTOQUE_CONFLITO.
+ */
+async function updateByLegacyId(id, patch, context, { expectedUpdatedAt = null } = {}) {
+  const run = async (column, value) => {
+    let builder = chemflowSupabase
+      .from(TABLE)
+      .update(stamp(patch))
+      .eq(column, value);
+    if (expectedUpdatedAt) builder = builder.eq('updated_at', expectedUpdatedAt);
+    const { data, error } = await builder.select().maybeSingle();
+    throwIfError(error, context);
+    return data || null;
+  };
+  const data =
+    (await run('legacy_estoque_id', id)) ||
+    (await run('legacy_mp_id_text', String(id)));
   if (data) return data;
-  const retry = await chemflowSupabase
-    .from(TABLE)
-    .update(stamp(patch))
-    .eq('legacy_mp_id_text', String(id))
-    .select()
-    .maybeSingle();
-  throwIfError(retry.error, context);
-  return retry.data || null;
+
+  if (expectedUpdatedAt) {
+    for (const [column, value] of [
+      ['legacy_estoque_id', id],
+      ['legacy_mp_id_text', String(id)],
+    ]) {
+      const { data: rows, error } = await chemflowSupabase
+        .from(TABLE)
+        .select('id')
+        .eq(column, value)
+        .limit(1);
+      throwIfError(error, context);
+      if (rows?.length) {
+        throw erroEstoque(
+          ESTOQUE_CONFLITO,
+          'O saldo deste lote foi alterado por outro usuário durante a gravação.'
+        );
+      }
+    }
+  }
+  throw erroEstoque(
+    ESTOQUE_NAO_ENCONTRADO,
+    'Registro de estoque não encontrado ou sem permissão. Nada foi gravado.'
+  );
 }
 
 export function createEntradaEntity() {
@@ -1078,11 +1117,18 @@ export function createEntradaEntity() {
       const patch = headerPatch(payload);
       if (Object.keys(patch).length > 0) {
         assertConfigured('entrada.update');
-        const { error } = await chemflowSupabase
+        const { data, error } = await chemflowSupabase
           .from(TABLE)
           .update(stamp(patch))
-          .eq('legacy_entrada_id', id);
+          .eq('legacy_entrada_id', id)
+          .select('id');
         throwIfError(error, 'entrada.update');
+        if (!data?.length) {
+          throw erroEstoque(
+            ESTOQUE_NAO_ENCONTRADO,
+            'Entrada não encontrada ou sem permissão. Nada foi gravado.'
+          );
+        }
       }
       return this.get(id);
     },
@@ -1107,6 +1153,7 @@ export function createEntradaEntity() {
     },
     async deleteMany(query = {}) {
       if (query.id) return this.delete(query.id);
+      assertBulkFilter(query, 'entrada.deleteMany');
       const rows = await this.filter(query);
       for (const row of rows) await this.delete(row.id);
       return true;
@@ -1207,7 +1254,7 @@ export function createEstoqueEntity() {
       for (const payload of payloads) created.push(await this.create(payload));
       return created;
     },
-    async update(id, payload) {
+    async update(id, payload, options = {}) {
       const lote = firstLote(payload);
       const patch = {};
       const copy = [
@@ -1336,16 +1383,40 @@ export function createEstoqueEntity() {
       delete patch.embalado;
       delete patch.peso_liquido;
       assertConfigured('estoque.update');
-      const data = await updateByLegacyId(id, patch, 'estoque.update');
-      if (!data) return null;
+      const data = await updateByLegacyId(id, patch, 'estoque.update', options);
       const mapped = await mapEstoque([data]);
       return mapped[0];
     },
-    async bulkUpdate(records) {
+    /**
+     * `options.expectedUpdatedAtById` (Map id → updated_at) liga a gravação
+     * condicional: as linhas em conflito são reunidas em `err.ids` e as demais
+     * são gravadas normalmente.
+     */
+    async bulkUpdate(records, { expectedUpdatedAtById = null } = {}) {
       const updated = [];
+      const conflitos = [];
       for (const record of records || []) {
         const { id, ...changes } = record;
-        updated.push(await this.update(id, changes));
+        try {
+          updated.push(
+            await this.update(id, changes, {
+              expectedUpdatedAt: expectedUpdatedAtById?.get(id) || null,
+            })
+          );
+        } catch (err) {
+          if (!expectedUpdatedAtById) throw err;
+          if (err?.code === ESTOQUE_CONFLITO) conflitos.push(id);
+          // Lote excluído durante o recálculo: não há mais saldo a gravar.
+          else if (err?.code !== ESTOQUE_NAO_ENCONTRADO) throw err;
+        }
+      }
+      if (conflitos.length > 0) {
+        const err = erroEstoque(
+          ESTOQUE_CONFLITO,
+          'O saldo foi alterado por outro usuário durante a gravação.'
+        );
+        err.ids = conflitos;
+        throw err;
       }
       return updated;
     },
@@ -1368,6 +1439,7 @@ export function createEstoqueEntity() {
     },
     async deleteMany(query = {}) {
       assertConfigured('estoque.deleteMany');
+      assertBulkFilter(query, 'estoque.deleteMany');
       let builder = chemflowSupabase.from(TABLE).delete();
       builder = applyEstoqueFilter(builder, query);
       const { error } = await builder;
@@ -1813,6 +1885,7 @@ export function createMateriaPrimaEntity() {
     },
     async deleteMany(query = {}) {
       assertConfigured('mp.deleteMany');
+      assertBulkFilter(query, 'mp.deleteMany');
       let builder = chemflowSupabase.from(TABLE).delete();
       builder = applyMpFilter(builder, query);
       const { error } = await builder;

@@ -11,7 +11,6 @@ import TankaObservacaoDialog from "@transbordo/components/tankagem/TankaObservac
 import { formatVolume } from "@transbordo/lib/format";
 import {
   applyDeclaredVolumeDecimals,
-  persistDeclaredVolumeDecimals,
 } from "@transbordo/lib/declaredVolume";
 import { buildTankaDetalhe } from "@transbordo/lib/tankaVolume";
 import {
@@ -24,7 +23,7 @@ import {
   normalizeTankaRow,
   updateTanka,
 } from "@transbordo/lib/cadastroTankaCentral";
-import { listAllAjustesManuais } from "@transbordo/lib/estoqueAjusteManual";
+import { listAllAjustesManuaisComAviso } from "@transbordo/lib/estoqueAjusteManual";
 import {
   listBloqueiosAtivos,
   peekBloqueiosAtivos,
@@ -117,7 +116,7 @@ export default function Tankagem() {
           entities.vasilhames.list(),
           entities.entradas.list(),
           entities.estoque.list(),
-          listAllAjustesManuais().catch(() => []),
+          listAllAjustesManuaisComAviso(),
         ]);
         const volumes = applyDeclaredVolumeDecimals({
           estoque: ests,
@@ -125,7 +124,6 @@ export default function Tankagem() {
           transbordos: trans,
           vasilhames: vas,
         });
-        void persistDeclaredVolumeDecimals(volumes);
         setTankas((masterRows || []).map(normalizeTankaRow));
         setTransbordos(volumes.transbordos);
         setVasilhames(volumes.vasilhames);

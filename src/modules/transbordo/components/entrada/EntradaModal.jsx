@@ -46,6 +46,7 @@ function mapLoteFromEntrada(l, entrada = {}) {
   const quantidadeNf = nfQtd != null && nfQtd !== "" ? String(nfQtd) : l.quantidade != null ? String(l.quantidade) : "";
 
   return {
+    estoque_ref_id: l.estoque_ref_id || null,
     produto_id: l.produto_id || entrada.produto_id || "",
     produto_nome: l.produto_nome || entrada.produto_nome || "",
     produto_codigo: l.produto_codigo || entrada.produto_codigo || "",
@@ -398,6 +399,7 @@ export default function EntradaModal({
         const qtdChanged = String(data.quantidade ?? "") !== String(l.quantidade ?? "");
         return {
           ...data,
+          estoque_ref_id: l.estoque_ref_id || null,
           quantidade_nf: qtdChanged
             ? data.quantidade
             : data.quantidade_nf ?? l.quantidade_nf ?? l.quantidade ?? data.quantidade,
@@ -537,6 +539,7 @@ export default function EntradaModal({
       const qtdDeclarada = parseFloat(getLoteQuantidadeDeclarada(lotes[idx] || l)) || 0;
 
       return {
+        ...(l.estoque_ref_id ? { estoque_ref_id: l.estoque_ref_id } : {}),
         produto_id: l.produto_id,
         produto_nome: l.produto_nome,
         produto_codigo: l.produto_codigo,

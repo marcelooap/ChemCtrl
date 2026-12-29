@@ -152,6 +152,8 @@ export default function ConciliacaoEstoqueSection({ estoqueItems = [], industria
                 });
                 return;
             }
+            // Estoque que não carregou vira divergência falsa: o resultado precisa avisar.
+            const naoCarregados = [];
             let industrializacaoStocks = [];
             if (skipIndustrializacaoFetch) {
                 industrializacaoStocks = Array.isArray(industrializacaoStocksProp)
@@ -166,6 +168,7 @@ export default function ConciliacaoEstoqueSection({ estoqueItems = [], industria
                 catch (indErr) {
                     console.warn("[Conciliação] Industrialização:", indErr);
                     industrializacaoStocks = [];
+                    naoCarregados.push("Industrialização");
                 }
             }
             let estoqueTransbordo = Array.isArray(estoqueItems) ? estoqueItems : [];
@@ -177,12 +180,16 @@ export default function ConciliacaoEstoqueSection({ estoqueItems = [], industria
                 catch (tbErr) {
                     console.warn("[Conciliação] Transbordo:", tbErr);
                     estoqueTransbordo = [];
+                    naoCarregados.push("Transbordo");
                 }
             }
             const { rows, summary: nextSummary } = reconcileEstoque(proteusRows, estoqueTransbordo, { industrializacaoStocks });
             setResultRows(rows);
             setSummary(nextSummary);
             const extras = [];
+            if (naoCarregados.length > 0) {
+                extras.push(`Estoque não carregado: ${naoCarregados.join(" e ")}. Não use este resultado; tente novamente`);
+            }
             if (invalidBalance > 0) {
                 extras.push(`${invalidBalance} linha(s) com saldo inválido ignorada(s)`);
             }
@@ -190,7 +197,10 @@ export default function ConciliacaoEstoqueSection({ estoqueItems = [], industria
                 extras.push(`${skippedEmpty} linha(s) incompleta(s) ignorada(s)`);
             }
             toast({
-                title: "Conciliação concluída",
+                title: naoCarregados.length
+                    ? "Conciliação incompleta"
+                    : "Conciliação concluída",
+                variant: naoCarregados.length ? "destructive" : undefined,
                 description: extras.length > 0
                     ? `${nextSummary.total} registro(s) processado(s). ${extras.join(". ")}.`
                     : `${nextSummary.total} registro(s) processado(s).`,

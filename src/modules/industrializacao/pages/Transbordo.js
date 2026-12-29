@@ -20,6 +20,9 @@ import ProductCombobox from '@shared/components/ui/ProductCombobox';
 import { fmtDate, fmtNumber } from '@/i18n/formatters';
 import { applyProportionalOriginReduction, createOriginsFromSlices, dominantLotFromOrigins, ensureContainerHasOrigin, sliceOriginsForWithdrawal, } from '@industrializacao/lib/containerOrigins';
 import { getLatestRecipeForProduct } from '@industrializacao/lib/recipeRevisions';
+import { comFatias, conferirTransferAtual, desfazerCriacaoTransfer, fatiasParaDevolver, scaleSlicesForVolume, } from '@industrializacao/lib/transferFatias';
+import { vasilhamesComDesfazer } from '@industrializacao/lib/vasilhamesCompensacao';
+import { comCompensacao } from '@shared/lib/compensacao';
 import { containersOfTransferDestination, IND_OPERATIONAL_LIST_LIMIT, isTransbordoDestination, } from '@industrializacao/lib/containerTransferIndex';
 import { usePermissions } from '@industrializacao/lib/rbac/PermissionProvider';
 import { useSubmitGuard } from '@industrializacao/hooks/useSubmitGuard';
@@ -52,17 +55,6 @@ const findExistingPatioContainer = (list, { placa, barril, product, excludeIds =
         && normKey(c.container_number) === cn
         && normKey(c.barril_number) === bn
         && (c.product || '') === (product || '')) || null;
-};
-const scaleSlicesForVolume = (slices, destVol) => {
-    const slicesTotal = (slices || []).reduce((s, x) => s + (parseFloat(x.volume) || 0), 0);
-    if (slicesTotal > 0 && Math.abs(slicesTotal - destVol) > 0.001) {
-        const ratio = destVol / slicesTotal;
-        return slices.map((x) => {
-            const vol = Math.round(((parseFloat(x.volume) || 0) * ratio) * 1000) / 1000;
-            return { ...x, volume: vol, initial_volume: vol };
-        });
-    }
-    return slices || [];
 };
 const TRANSFER_TYPE_KEYS = {
     Transbordo: 'containers.transferPage.types.transfer',
@@ -321,7 +313,7 @@ export default function Transbordo() {
     const removeDestination = (idx) => {
         setForm(prev => ({ ...prev, destinations: prev.destinations.filter((_, i) => i !== idx) }));
     };
-    const reverseTransferEffects = async (transfer, containerSnapshot) => {
+    const reverseTransferEffects = async (db, transfer, containerSnapshot) => {
         const origins = parseArr(transfer.origins);
         const dests = parseArr(transfer.destinations);
         const dens = parseFloat(getLatestRecipeForProduct(recipes, transfer.product)?.density) || 0;
@@ -336,15 +328,16 @@ export default function Transbordo() {
             const withdrawn = parseFloat(o.volume_used) || 0;
             if (withdrawn <= 0)
                 continue;
-            let c = list.find((ct) => ct.id === o.container_id);
-            try {
-                const fresh = await base44.entities.Container.get(o.container_id);
-                if (fresh)
-                    c = fresh;
-            }
-            catch (_e) { /* use snapshot */ }
-            if (!c)
+            // Volume é somado sobre o valor atual: sem leitura confirmada, não grava.
+            const c = await db.Container.get(o.container_id);
+            if (!c) {
+                toast({
+                    title: `O vasilhame ${o.container_number || ''} de origem não existe mais`,
+                    description: `${withdrawn} L não puderam ser devolvidos a ele.`,
+                    variant: 'destructive',
+                });
                 continue;
+            }
             const newVolume = (parseFloat(c.volume) || 0) + withdrawn;
             const tare = parseFloat(c.tare) || 0;
             const updates = {
@@ -359,18 +352,12 @@ export default function Transbordo() {
             }
             if (o.lot)
                 updates.lot = o.lot;
-            await base44.entities.Container.update(o.container_id, updates);
-            await createOriginsFromSlices(base44.entities, o.container_id, [{
-                    production_id: null,
-                    op_number: null,
-                    lot: o.lot || null,
-                    volume: withdrawn,
-                    initial_volume: withdrawn,
-                }], operatorName);
+            await db.Container.update(o.container_id, updates);
+            await createOriginsFromSlices(db, o.container_id, fatiasParaDevolver(o, withdrawn), operatorName);
         }
         for (const c of createdDests) {
-            await base44.entities.ContainerOrigin.deleteMany({ container_id: c.id });
-            await base44.entities.Container.delete(c.id);
+            await db.ContainerOrigin.deleteMany({ container_id: c.id });
+            await db.Container.delete(c.id);
         }
         for (const d of dests) {
             if (!isTransbordoDestination(d))
@@ -390,17 +377,13 @@ export default function Transbordo() {
             });
             if (!patio?.id)
                 continue;
-            let livePatio = patio;
-            try {
-                const fresh = await base44.entities.Container.get(patio.id);
-                if (fresh)
-                    livePatio = fresh;
-            }
-            catch (_e) { /* use snapshot */ }
+            const livePatio = await db.Container.get(patio.id);
+            if (!livePatio)
+                continue;
             const newVolume = Math.max(0, (parseFloat(livePatio.volume) || 0) - destVol);
             const tare = parseFloat(livePatio.tare) || 0;
-            const patioOrigins = await base44.entities.ContainerOrigin.filter({ container_id: livePatio.id });
-            const remainingOrigins = await applyProportionalOriginReduction(base44.entities, patioOrigins, livePatio.id, destVol);
+            const patioOrigins = await db.ContainerOrigin.filter({ container_id: livePatio.id });
+            const remainingOrigins = await applyProportionalOriginReduction(db, patioOrigins, livePatio.id, destVol);
             const updates = {
                 volume: newVolume,
                 status: newVolume > 0 ? 'No Pátio' : livePatio.status,
@@ -412,27 +395,25 @@ export default function Transbordo() {
             const dominantLot = dominantLotFromOrigins(remainingOrigins);
             if (dominantLot)
                 updates.lot = dominantLot;
-            await base44.entities.Container.update(livePatio.id, updates);
+            await db.Container.update(livePatio.id, updates);
         }
     };
-    const applyTransferEffects = async (workingOrigins, dests, transferNumber, formData) => {
+    const applyTransferEffects = async (db, workingOrigins, dests, transferNumber, formData) => {
         const originSlicesByContainer = {};
         const operatorName = user?.nome || user?.full_name || user?.email || '';
         const density = parseFloat(getLatestRecipeForProduct(recipes, formData.product)?.density) || productDensity || 0;
         for (const o of workingOrigins) {
             if (!o.container_id)
                 continue;
-            let c = resolveContainer(o.container_id);
-            if (!c)
-                continue;
-            try {
-                const fresh = await base44.entities.Container.get(o.container_id);
-                if (fresh)
-                    c = fresh;
+            const c = await db.Container.get(o.container_id);
+            if (!c) {
+                throw new Error(`Vasilhame de origem ${o.container_number || ''} não encontrado.`);
             }
-            catch (_e) { /* use list snapshot */ }
             const physical = parseFloat(c.volume) || 0;
             const withdrawn = parseFloat(o.volume_used) || 0;
+            if (withdrawn > physical + 0.51) {
+                throw new Error(`Saldo insuficiente em ${c.container_number || 'vasilhame de origem'}: há ${physical} L e foram solicitados ${withdrawn} L.`);
+            }
             let newVolume = Math.max(0, physical - withdrawn);
             if (newVolume <= 0.51 || withdrawn >= physical - 0.51) {
                 newVolume = 0;
@@ -448,12 +429,12 @@ export default function Transbordo() {
             else if (withdrawn > 0) {
                 updates.is_fractional = true;
             }
-            await ensureContainerHasOrigin(base44.entities, c, operatorName);
-            const ensured = await base44.entities.ContainerOrigin.filter({ container_id: o.container_id });
+            await ensureContainerHasOrigin(db, c, operatorName);
+            const ensured = await db.ContainerOrigin.filter({ container_id: o.container_id });
             originSlicesByContainer[o.container_id] = sliceOriginsForWithdrawal(ensured, withdrawn);
             let remainingOrigins = ensured;
             if (withdrawn > 0) {
-                remainingOrigins = await applyProportionalOriginReduction(base44.entities, ensured, o.container_id, withdrawn);
+                remainingOrigins = await applyProportionalOriginReduction(db, ensured, o.container_id, withdrawn);
             }
             if (newVolume > 0.001) {
                 if (density > 0) {
@@ -468,12 +449,12 @@ export default function Transbordo() {
             else {
                 const leftover = (remainingOrigins || []).filter((x) => !x._legacy && (parseFloat(x.volume) || 0) > 0.0005);
                 for (const row of leftover) {
-                    await base44.entities.ContainerOrigin.delete(row.id);
+                    await db.ContainerOrigin.delete(row.id);
                 }
             }
-            await base44.entities.Container.update(o.container_id, updates);
+            await db.Container.update(o.container_id, updates);
         }
-        const allContainersList = await base44.entities.Container.list('-created_date', IND_OPERATIONAL_LIST_LIMIT);
+        const allContainersList = await db.Container.list('-created_date', IND_OPERATIONAL_LIST_LIMIT);
         let maxRegId = 0;
         allContainersList.forEach((c) => {
             if (c.registration_id != null && c.registration_id > maxRegId)
@@ -523,8 +504,8 @@ export default function Transbordo() {
                 excludeIds: originIds,
             });
             if (existingPatio?.id) {
-                await ensureContainerHasOrigin(base44.entities, existingPatio, operatorName);
-                const existingOrigins = await base44.entities.ContainerOrigin.filter({ container_id: existingPatio.id });
+                await ensureContainerHasOrigin(db, existingPatio, operatorName);
+                const existingOrigins = await db.ContainerOrigin.filter({ container_id: existingPatio.id });
                 const newVolume = (parseFloat(existingPatio.volume) || 0) + destVol;
                 const tare = parseFloat(d.tare) > 0
                     ? parseFloat(d.tare)
@@ -563,8 +544,8 @@ export default function Transbordo() {
                 if (d.packaging_type)
                     updates.type = d.packaging_type;
                 const previousVolume = parseFloat(existingPatio.volume) || 0;
-                await base44.entities.Container.update(existingPatio.id, updates);
-                await createOriginsFromSlices(base44.entities, existingPatio.id, scaledSlices, operatorName);
+                await db.Container.update(existingPatio.id, updates);
+                await createOriginsFromSlices(db, existingPatio.id, scaledSlices, operatorName);
                 Object.assign(existingPatio, updates);
                 try {
                     await syncSaidaVolumeDoContainer(existingPatio.id, existingPatio, {
@@ -573,6 +554,11 @@ export default function Transbordo() {
                 }
                 catch (err) {
                     console.error('[Ind] Falha ao alinhar saídas após top-up no transbordo:', err);
+                    toast({
+                        title: `Saídas do vasilhame ${existingPatio.container_number || ''} não foram atualizadas`,
+                        description: err?.message,
+                        variant: 'destructive',
+                    });
                 }
                 continue;
             }
@@ -580,7 +566,7 @@ export default function Transbordo() {
             const destLot = dominantLotFromOrigins(scaledSlices)
                 || workingOrigins[0]?.lot
                 || '';
-            const created = await base44.entities.Container.create({
+            const created = await db.Container.create({
                 production_id: originProductionId,
                 op_number: transferNumber,
                 container_number: d.placa || '',
@@ -603,10 +589,11 @@ export default function Transbordo() {
                 is_fractional: false,
             });
             if (created?.id) {
-                await createOriginsFromSlices(base44.entities, created.id, scaledSlices, operatorName);
+                await createOriginsFromSlices(db, created.id, scaledSlices, operatorName);
                 allContainersList.push({ ...created, status: 'No Pátio' });
             }
         }
+        return comFatias(workingOrigins, originSlicesByContainer);
     };
     const save = async () => {
         if (!form.product) {
@@ -669,9 +656,8 @@ export default function Transbordo() {
                         ? await allocateExpedicaoCodigo(transfers)
                         : await allocateTransbordoCodigo(transfers);
                 if (isEditing) {
+                    await conferirTransferAtual(base44.entities.Transfer, editingTransfer);
                     const freshContainers = await base44.entities.Container.list('-created_date', IND_OPERATIONAL_LIST_LIMIT);
-                    await reverseTransferEffects(editingTransfer, freshContainers);
-                    await applyTransferEffects(workingOrigins, dests, transferNumber, form);
                     const transferUpdates = {
                         _entityTable: editingTransfer._entityTable,
                         date: form.date,
@@ -683,7 +669,12 @@ export default function Transbordo() {
                         origins: workingOrigins,
                         destinations: dests,
                     };
-                    await base44.entities.Transfer.update(editingTransfer.id, transferUpdates);
+                    await comCompensacao(async (compensacao) => {
+                        const db = vasilhamesComDesfazer(base44.entities, compensacao);
+                        await reverseTransferEffects(db, editingTransfer, freshContainers);
+                        transferUpdates.origins = await applyTransferEffects(db, workingOrigins, dests, transferNumber, form);
+                        await base44.entities.Transfer.update(editingTransfer.id, transferUpdates);
+                    });
                     try {
                         await syncIndValidacoesFromTransfer({ ...editingTransfer, ...transferUpdates });
                     }
@@ -693,18 +684,28 @@ export default function Transbordo() {
                     }
                 }
                 else {
-                    await base44.entities.Transfer.create({
-                        ...form,
-                        origem_modulo: 'INDUSTRIALIZACAO',
-                        transfer_number: transferNumber,
-                        operator: operatorName,
-                        created_by_id: user?.id ? String(user.id) : null,
-                        criado_por_nome: operatorName,
-                        date: form.date,
-                        origins: workingOrigins,
-                        destinations: dests,
+                    await comCompensacao(async (compensacao) => {
+                        const created = await base44.entities.Transfer.create({
+                            ...form,
+                            origem_modulo: 'INDUSTRIALIZACAO',
+                            transfer_number: transferNumber,
+                            operator: operatorName,
+                            created_by_id: user?.id ? String(user.id) : null,
+                            criado_por_nome: operatorName,
+                            date: form.date,
+                            origins: workingOrigins,
+                            destinations: dests,
+                        });
+                        if (!created?.id)
+                            throw new Error('O transbordo não foi confirmado pelo banco.');
+                        compensacao.registrar(`registro ${transferNumber}`, () => desfazerCriacaoTransfer(base44.entities.Transfer, created));
+                        const db = vasilhamesComDesfazer(base44.entities, compensacao);
+                        const origins = await applyTransferEffects(db, workingOrigins, dests, transferNumber, form);
+                        await base44.entities.Transfer.update(created.id, {
+                            _entityTable: created._entityTable,
+                            origins,
+                        });
                     });
-                    await applyTransferEffects(workingOrigins, dests, transferNumber, form);
                 }
                 setShowForm(false);
                 resetForm();
@@ -731,9 +732,13 @@ export default function Transbordo() {
             return;
         setDeleting(true);
         try {
+            await conferirTransferAtual(base44.entities.Transfer, deleteTarget);
             const freshContainers = await base44.entities.Container.list('-created_date', IND_OPERATIONAL_LIST_LIMIT);
-            await reverseTransferEffects(deleteTarget, freshContainers);
-            await base44.entities.Transfer.delete(deleteTarget.id);
+            await comCompensacao(async (compensacao) => {
+                const db = vasilhamesComDesfazer(base44.entities, compensacao);
+                await reverseTransferEffects(db, deleteTarget, freshContainers);
+                await base44.entities.Transfer.delete(deleteTarget.id);
+            });
             toast({ title: t('containers.transferPage.messages.deleted') });
             setDeleteTarget(null);
             load();

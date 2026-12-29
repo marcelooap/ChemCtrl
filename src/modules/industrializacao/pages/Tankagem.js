@@ -264,7 +264,7 @@ export default function Tankagem() {
     const handleClientChange = (clientNome) => {
         setForm((prev) => {
             const stillValid = Boolean(prev.produto_nome) &&
-                (produtos || []).some((p) => matchProdutoCliente(p, { clienteNome }) &&
+                (produtos || []).some((p) => matchProdutoCliente(p, { clienteNome: clientNome }) &&
                     normProdutoKey(p.produto) === normProdutoKey(prev.produto_nome));
             return {
                 ...prev,

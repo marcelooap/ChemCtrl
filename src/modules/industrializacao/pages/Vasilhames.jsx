@@ -1,6 +1,10 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo, useDeferredValue } from 'react';
 import { useTranslation } from 'react-i18next';
 import { base44 } from '@industrializacao/api/base44Client';
+import { entities } from '@transbordo/services/entities';
+import { invalidate } from '@industrializacao/lib/queryCache';
+import { criarMonitorGravacoes, juntarPendentes } from '@shared/lib/monitorGravacoes';
+import CorrecoesPendentes from '@shared/components/CorrecoesPendentes';
 import { useRealtimeEntity } from '@industrializacao/hooks/useRealtimeEntity';
 import { useRecipes } from '@industrializacao/hooks/useRecipes';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
@@ -104,8 +108,8 @@ export default function Vasilhames() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [highlightId, setHighlightId] = useState(null);
   const highlightRef = useRef(null);
-  const expedicaoReconciledRef = useRef(false);
-  const transferDestReconciledRef = useRef(false);
+  const reparosVerificadosRef = useRef(false);
+  const [pendentes, setPendentes] = useState([]);
   const canReconcileDestinations =
     !isReadOnly && (hasPermission('containers.create') || hasPermission('transfer.edit'));
   const { toast } = useToast();
@@ -625,102 +629,73 @@ export default function Vasilhames() {
     setSearchParams(next, { replace: true });
   }, [searchParams, loading, containers, setSearchParams]);
 
-  // Destinos de transbordo registrados sem o vasilhame correspondente voltam ao pátio.
-  useEffect(() => {
-    if (loading || transfersLoading || transferDestReconciledRef.current) {
-      return undefined;
-    }
-    if (!canReconcileDestinations || !transfers?.length) {
-      return undefined;
-    }
-    transferDestReconciledRef.current = true;
-    (async () => {
-      try {
-        const operatorName = user?.nome || user?.full_name || user?.email || '';
-        const { created } = await reconcileMissingIndTransferDestinations({
-          transfers,
-          containers,
-          entities: base44.entities,
-          operatorName,
-        });
-        if (created > 0) {
-          load();
-        }
-      } catch (err) {
-        transferDestReconciledRef.current = false;
-        console.error(
-          '[Vasilhames] Falha ao recriar destinos de transbordo:',
-          err
-        );
-      }
-    })();
-    return undefined;
-  }, [
-    loading,
-    transfersLoading,
-    transfers,
-    containers,
-    canReconcileDestinations,
-    load,
-    user,
-  ]);
-
-  // Corrige containers validados na saída que ficaram "No Pátio" sem data.
-  useEffect(() => {
-    if (loading || !containers?.length || expedicaoReconciledRef.current) {
-      return undefined;
-    }
-    expedicaoReconciledRef.current = true;
-    let cancelled = false;
-    (async () => {
-      try {
-        const saidas = await loadChemflowSaidasCached();
-        if (cancelled) return;
-        const { containersFixed } = await reconcileValidatedSaidaEmbalagens(
-          saidas || []
-        );
-        if (!cancelled && containersFixed > 0) {
-          load();
-        }
-      } catch (err) {
-        console.error(
-          '[Vasilhames] Falha ao reconciliar expedição das saídas:',
-          err
-        );
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [loading, containers?.length, load]);
-
-  // OP fracionada com MP editada: volume apontado e saldo do vasilhame precisam acompanhar.
-  useEffect(() => {
-    if (loading || !productions?.length || !recipes?.length || !containers?.length) {
-      return undefined;
-    }
-    let cancelled = false;
-    healStaleFractionalMpVolumes({
-      entities: base44.entities,
-      productions,
-      recipes,
-      containers,
-      origins: containerOrigins,
-      transfers,
-    })
-      .then((count) => {
-        if (cancelled || !count) return;
-        load();
-        refreshProductions?.();
-        refreshOrigins?.();
-      })
-      .catch((err) => {
-        console.error('[Vasilhames] Falha ao realinhar volume após edição de MP:', err);
+  /**
+   * Reparos desta tela: destinos de transbordo sem vasilhame, embalagens de saída
+   * validada ainda "No Pátio" e volume de OP fracionada após edição de MP.
+   * Com monitor simulado só monta a prévia; com monitor real, grava.
+   */
+  const executarReparos = async (ind, transbordo, dados) => {
+    if (canReconcileDestinations) {
+      await reconcileMissingIndTransferDestinations({
+        transfers: dados.transfers,
+        containers: dados.containers,
+        entities: ind.entities,
+        operatorName: user?.nome || user?.full_name || user?.email || '',
       });
-    return () => {
-      cancelled = true;
+    }
+    const saidas = await loadChemflowSaidasCached({ force: !ind.simular });
+    await reconcileValidatedSaidaEmbalagens(saidas || [], {
+      containers: dados.containers,
+      entitiesApi: transbordo.entities,
+      indEntities: ind.entities,
+    });
+    await healStaleFractionalMpVolumes({ entities: ind.entities, recipes, ...dados });
+  };
+
+  // Uma verificação por carga da tela; refeita depois de gravar as correções.
+  useEffect(() => {
+    if (
+      reparosVerificadosRef.current || loading || transfersLoading ||
+      !containers?.length || !productions?.length || !recipes?.length
+    ) {
+      return;
+    }
+    reparosVerificadosRef.current = true;
+    const dados = { containers, productions, transfers, origins: containerOrigins };
+    const ind = criarMonitorGravacoes(base44.entities, {
+      seed: { Container: containers, Production: productions, ContainerOrigin: containerOrigins },
+    });
+    const transbordo = criarMonitorGravacoes(entities);
+    executarReparos(ind, transbordo, dados)
+      .then(() => setPendentes(juntarPendentes(ind, transbordo)))
+      .catch((err) => console.error('[Vasilhames] Falha ao verificar correções pendentes:', err));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, transfersLoading, containers, productions, recipes, transfers, containerOrigins]);
+
+  const aplicarCorrecoes = async () => {
+    const ind = criarMonitorGravacoes(base44.entities, { simular: false });
+    const transbordo = criarMonitorGravacoes(entities, { simular: false });
+    ['Container', 'Production', 'Transfer', 'ContainerOrigin'].forEach((nome) => invalidate(nome));
+    const [cont, prod, transf, orig] = await Promise.all([
+      base44.entities.Container.list('-created_date', IND_OPERATIONAL_LIST_LIMIT),
+      base44.entities.Production.list('-created_date', IND_OPERATIONAL_LIST_LIMIT, { select: LIST_PROJECTIONS.Production }),
+      base44.entities.Transfer.list('-created_date', IND_OPERATIONAL_LIST_LIMIT),
+      base44.entities.ContainerOrigin.list('-created_date', IND_OPERATIONAL_LIST_LIMIT),
+    ]);
+    try {
+      await executarReparos(ind, transbordo, {
+        containers: cont, productions: prod, transfers: transf, origins: orig,
+      });
+    } finally {
+      setPendentes([]);
+      await Promise.all([load(), refreshProductions?.(), refreshOrigins?.()]);
+      reparosVerificadosRef.current = false;
+    }
+    return {
+      feitas: ind.resultado.feitas + transbordo.resultado.feitas,
+      falhas: [...ind.resultado.falhas, ...transbordo.resultado.falhas],
     };
-  }, [loading, productions, recipes, containers, containerOrigins, transfers, load, refreshProductions, refreshOrigins]);
+  };
 
   useEffect(() => {
     if (!highlightId || !highlightRef.current) return;
@@ -774,11 +749,16 @@ export default function Vasilhames() {
           <h1 className="text-2xl font-bold">{t('containers.vasilhames.title')}</h1>
           <p className="text-sm text-muted-foreground">{t('containers.vasilhames.subtitle', { count: containers.length })}</p>
         </div>
-        {canCreate && (
-          <Button onClick={() => setShowAddTank(true)} style={{ background: '#2575D1' }} className="text-white hover:opacity-90">
-            <Plus className="w-4 h-4 mr-2" /> {t('containers.actions.addTank')}
-          </Button>
-        )}
+        <div className="flex items-center gap-2">
+          {(canEdit || canReconcileDestinations) && (
+            <CorrecoesPendentes pendentes={pendentes} onAplicar={aplicarCorrecoes} />
+          )}
+          {canCreate && (
+            <Button onClick={() => setShowAddTank(true)} style={{ background: '#2575D1' }} className="text-white hover:opacity-90">
+              <Plus className="w-4 h-4 mr-2" /> {t('containers.actions.addTank')}
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className="bg-card rounded-xl shadow-sm border border-border flex-1 min-h-0 flex flex-col overflow-hidden">

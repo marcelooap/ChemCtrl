@@ -133,7 +133,6 @@ export async function persistIndExpedicaoFromValidacao({
     }
   }
 
-  const transfers = await base44.entities.Transfer.list("-created_date", 500);
   const operatorName =
     validadoPor?.nome ||
     payload.operator ||
@@ -148,24 +147,6 @@ export async function persistIndExpedicaoFromValidacao({
     destination_type: "Expedição",
   };
 
-  const containerCache = new Map();
-  const resolveContainer = (id) => {
-    if (!id) return null;
-    if (containerCache.has(id)) return containerCache.get(id);
-    return null;
-  };
-
-  // Prefetch origins for resolveContainer snapshot
-  for (const o of workingOrigins) {
-    if (!o.container_id) continue;
-    try {
-      const c = await base44.entities.Container.get(o.container_id);
-      if (c) containerCache.set(c.id, c);
-    } catch (_e) {
-      /* ignore */
-    }
-  }
-
   const created = await createIndTransferFromForm({
     form,
     workingOrigins,
@@ -173,8 +154,6 @@ export async function persistIndExpedicaoFromValidacao({
     recipes: recipeList,
     productDensity,
     operatorName,
-    existingTransfersCount: (transfers || []).length,
-    resolveContainer,
   });
 
   return {

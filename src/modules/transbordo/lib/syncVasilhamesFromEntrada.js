@@ -67,13 +67,14 @@ export async function syncVasilhamesFromEntradaLotes({
   clienteId,
   clienteNome,
   produtos = [],
+  entitiesApi = entities,
 }) {
   const vasilhameLotes = (lotes || []).filter(
     (l) => resolveTipoRecebimento(l) === "vasilhame" && l.placa
   );
   if (vasilhameLotes.length === 0) return;
 
-  const allVasilhames = await entities.vasilhames.list();
+  const allVasilhames = await entitiesApi.vasilhames.list();
   let vasilhamesAtuais = [...allVasilhames];
   const updatedLotes = [...(lotes || [])];
   const estoqueByIndex = [...savedEstoques];
@@ -148,7 +149,7 @@ export async function syncVasilhamesFromEntradaLotes({
         data: savedEntrada.data || null,
         dens: lote.densidade,
       });
-      const updated = await entities.vasilhames.update(existingById.id, {
+      const updated = await entitiesApi.vasilhames.update(existingById.id, {
         ...next,
         lacres: lote.lacres || existingById.lacres || "",
         eslinga: lote.eslinga || existingById.eslinga || "",
@@ -168,7 +169,7 @@ export async function syncVasilhamesFromEntradaLotes({
       touchedByPlaca.set(plateKey, row);
       updatedLotes[i] = { ...lote, vasilhame_id: existingById.id };
       if (produtoFiltrado && isFiltracaoElegivel(updated || row)) {
-        await upsertFiltracaoForVasilhame(entities, updated || row, {
+        await upsertFiltracaoForVasilhame(entitiesApi, updated || row, {
           codigo: entradaCodigo,
         });
       }
@@ -180,7 +181,7 @@ export async function syncVasilhamesFromEntradaLotes({
       const composicao = mergeComposicao([], [compItem], {
         data: savedEntrada.data || null,
       });
-      const updated = await entities.vasilhames.update(existingById.id, {
+      const updated = await entitiesApi.vasilhames.update(existingById.id, {
         codigo: entradaCodigo,
         placa: lote.placa || "",
         barril: lote.barril || "",
@@ -213,7 +214,7 @@ export async function syncVasilhamesFromEntradaLotes({
       touchedByPlaca.set(plateKey, row);
       updatedLotes[i] = { ...lote, vasilhame_id: existingById.id };
       if (produtoFiltrado && isFiltracaoElegivel(updated || existingById)) {
-        await upsertFiltracaoForVasilhame(entities, updated || existingById, {
+        await upsertFiltracaoForVasilhame(entitiesApi, updated || existingById, {
           codigo: entradaCodigo,
         });
       }
@@ -248,7 +249,7 @@ export async function syncVasilhamesFromEntradaLotes({
 
       const numeroOpPreservado =
         resolveVasilhameNumeroOp(fracionadoPatio) || entradaCodigo || null;
-      const updated = await entities.vasilhames.update(fracionadoPatio.id, {
+      const updated = await entitiesApi.vasilhames.update(fracionadoPatio.id, {
         volume: newVol,
         peso_liquido: peso,
         peso_bruto: roundMass(taraFinal + peso),
@@ -286,7 +287,7 @@ export async function syncVasilhamesFromEntradaLotes({
       updatedLotes[i] = { ...lote, vasilhame_id: fracionadoPatio.id };
 
       if (produtoFiltrado && isFiltracaoElegivel(updated || fracionadoPatio)) {
-        await upsertFiltracaoForVasilhame(entities, updated || fracionadoPatio, {
+        await upsertFiltracaoForVasilhame(entitiesApi, updated || fracionadoPatio, {
           codigo: entradaCodigo,
         });
       }
@@ -296,7 +297,7 @@ export async function syncVasilhamesFromEntradaLotes({
     const composicao = mergeComposicao([], [compItem], {
       data: savedEntrada.data || null,
     });
-    const created = await entities.vasilhames.create({
+    const created = await entitiesApi.vasilhames.create({
       codigo: entradaCodigo,
       origem: "manual",
       numero_op: entradaCodigo || null,
@@ -329,7 +330,7 @@ export async function syncVasilhamesFromEntradaLotes({
       touchedByPlaca.set(plateKey, row);
       updatedLotes[i] = { ...lote, vasilhame_id: created.id };
       if (produtoFiltrado && isFiltracaoElegivel(created)) {
-        await upsertFiltracaoForVasilhame(entities, created, {
+        await upsertFiltracaoForVasilhame(entitiesApi, created, {
           codigo: entradaCodigo,
         });
       }
@@ -340,7 +341,7 @@ export async function syncVasilhamesFromEntradaLotes({
     (l, idx) => l.vasilhame_id !== (lotes[idx]?.vasilhame_id || null)
   );
   if (changed) {
-    await entities.entradas.update(savedEntrada.id, { lotes: updatedLotes });
+    await entitiesApi.entradas.update(savedEntrada.id, { lotes: updatedLotes });
   }
 
   for (let i = 0; i < updatedLotes.length; i++) {
@@ -355,7 +356,7 @@ export async function syncVasilhamesFromEntradaLotes({
     }
     const prevLote = estoqueItem.lotes?.[0] || {};
     if (prevLote.vasilhame_id === lote.vasilhame_id) continue;
-    await entities.estoque.update(estoqueItem.id, {
+    await entitiesApi.estoque.update(estoqueItem.id, {
       lotes: [
         {
           ...prevLote,
@@ -461,6 +462,7 @@ export async function reconcileVasilhamesFromEntradas({
   estoque = [],
   vasilhames = [],
   produtos = [],
+  entitiesApi = entities,
 } = {}) {
   const codigoById = buildEntradaCodigoById(entradas);
   let estoqueRows = [...(estoque || [])];
@@ -486,7 +488,7 @@ export async function reconcileVasilhamesFromEntradas({
     });
 
     if (missing.length > 0) {
-      const created = await entities.estoque.bulkCreate(missing);
+      const created = await entitiesApi.estoque.bulkCreate(missing);
       estoqueRows = [...estoqueRows, ...(created || [])];
       changed = true;
       const createdQueue = [...(created || [])];
@@ -509,10 +511,11 @@ export async function reconcileVasilhamesFromEntradas({
       clienteId: nullIfEmpty(entrada.cliente_id),
       clienteNome: entrada.cliente_nome || "",
       produtos,
+      entitiesApi,
     });
     changed = true;
-    patioRows = await entities.vasilhames.list();
-    estoqueRows = await entities.estoque.list();
+    patioRows = await entitiesApi.vasilhames.list();
+    estoqueRows = await entitiesApi.estoque.list();
   }
 
   return { changed, vasilhames: patioRows, estoque: estoqueRows };

@@ -38,6 +38,7 @@ import {
 } from "@painel/lib/saidaEmbaladoLotes";
 import { resolveTipoRecebimentoEstoque } from "@transbordo/lib/tipoRecebimento";
 import { isVasilhameLegadoEmbalado } from "@transbordo/lib/tiposEmbalagem";
+import { isEstoqueEmbalagemUnitaria } from "@transbordo/lib/transbordoEmbalado";
 import {
   EMPTY_PLACA_KEY,
   getTransbordoIndex,
@@ -2825,6 +2826,28 @@ export function computeEstoqueSaldo(
   vasilhames = [],
   saldoCtx = null
 ) {
+  return computeEstoqueSaldoDetalhe(
+    estoqueItem,
+    transbordos,
+    saidas,
+    vasilhames,
+    saldoCtx
+  ).saldo;
+}
+
+/**
+ * Mesmo cálculo de `computeEstoqueSaldo`, informando também quanto saiu além
+ * do recebido. O saldo continua limitado a zero; `excedente` existe para a
+ * tela avisar em vez de esconder a divergência.
+ * @returns {{ saldo: number, excedente: number }}
+ */
+export function computeEstoqueSaldoDetalhe(
+  estoqueItem,
+  transbordos,
+  saidas,
+  vasilhames = [],
+  saldoCtx = null
+) {
   const quantidade = getEstoqueQuantidade(estoqueItem);
   const saidoEmb = saldoCtx
     ? saidasEmbaladoFromContext(saldoCtx, estoqueItem) ?? 0
@@ -2847,12 +2870,12 @@ export function computeEstoqueSaldo(
   const ajusteEmb = ajusteEmbaladoFromContext(saldoCtx, estoqueItem);
   const saidoTotal = saidoEmb + saidoConv + saidoPatio;
   const bruto = quantidade - saidoTotal + ajusteEmb;
-  const saldo = Math.max(
-    0,
-    estoqueOperaEmLitros(estoqueItem)
-      ? roundVolume(bruto)
-      : roundQuantidade(bruto)
-  );
+  const arredondado = estoqueOperaEmLitros(estoqueItem)
+    ? roundVolume(bruto)
+    : roundQuantidade(bruto);
+  const saldo = Math.max(0, arredondado);
+  const excedente =
+    -arredondado > TOLERANCIA_ALINHAMENTO_MASSA_KG ? -arredondado : 0;
   // Residual clássico L×dens após baixa do saldo inteiro
   // (ex.: 1.000 − 999,53 = 0,47 kg). Não zera parcial legítimo (saída inteira).
   if (
@@ -2865,9 +2888,51 @@ export function computeEstoqueSaldo(
       TOLERANCIA_ALINHAMENTO_MASSA_KG + 1e-9 &&
     Math.abs(saidoTotal - Math.round(saidoTotal)) > 1e-6
   ) {
-    return 0;
+    return { saldo: 0, excedente: 0 };
   }
-  return saldo;
+  return { saldo, excedente };
+}
+
+/**
+ * Itens convencionais de saídas validadas cujo vasilhame não existe mais.
+ * O cálculo depende do vasilhame para achar o lote; sem ele a baixa não é
+ * descontada e o saldo volta a subir.
+ */
+export function listSaidasSemVasilhame(saidas = [], vasilhames = []) {
+  const ids = new Set((vasilhames || []).map((v) => String(v?.id)));
+  const out = [];
+  for (const saida of saidas || []) {
+    if (!isSaidaValidadaNoModulo(saida, ORIGEM_TRANSBORDO)) continue;
+    for (const item of saida.itens || []) {
+      if (item?.validado === false || item?.tipo !== "convencional") continue;
+      if (!item.vasilhame_id || ids.has(String(item.vasilhame_id))) continue;
+      out.push({
+        saida_id: saida.id,
+        saida_codigo: saida.codigo || "",
+        vasilhame_id: item.vasilhame_id,
+        placa: item.vasilhame_placa || "",
+        lote: item.lote || "",
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Ordem em que os lotes reivindicam o conteúdo de um tanque compartilhado:
+ * entradas mais antigas primeiro. Tela e gravação precisam usar a mesma.
+ */
+export function compareOrdemReivindicacao(a, b) {
+  const ca = Number(a?.codigo_estoque) || 0;
+  const cb = Number(b?.codigo_estoque) || 0;
+  if (ca !== cb) return ca - cb;
+  return String(a?.id || "").localeCompare(String(b?.id || ""));
+}
+
+function produtoReivindicacaoKey(row) {
+  return String(row?.produto_codigo || row?.produto_nome || row?.produto_id || "")
+    .trim()
+    .toUpperCase();
 }
 
 /**
@@ -4418,8 +4483,11 @@ function distribuirSaldoPorModalidade(total, locais) {
  * Se `estoqueIds` for omitido/vazio, recalcula todos.
  */
 export async function syncEstoqueSaldos(estoqueIds, options = {}) {
-  const [{ entities }, { hydrateEstoqueTankFields }, { listAllAjustesManuais }] =
-    await Promise.all([
+  const [
+    { entities },
+    { hydrateEstoqueTankFields, resolveModalidadeSaldos, ESTOQUE_CONFLITO },
+    { listAllAjustesManuais },
+  ] = await Promise.all([
       import("@transbordo/services/entities"),
       import("@transbordo/services/estoqueProdutos"),
       import("@transbordo/lib/estoqueAjusteManual"),
@@ -4447,7 +4515,7 @@ export async function syncEstoqueSaldos(estoqueIds, options = {}) {
       allVasilhames ? Promise.resolve(allVasilhames) : entities.vasilhames.list(),
       ajustesManuais != null
         ? Promise.resolve(ajustesManuais)
-        : listAllAjustesManuais().catch(() => []),
+        : listAllAjustesManuais(),
     ]);
     allVasilhames = vascs || [];
     allTransbordos = trans || [];
@@ -4479,8 +4547,22 @@ export async function syncEstoqueSaldos(estoqueIds, options = {}) {
     allEstoque
   );
 
+  // Lotes do mesmo produto disputam o conteúdo dos tanques. Calcular só os
+  // solicitados daria a eles litros que pertencem a um lote mais antigo.
+  const targetIds = new Set(targets.map((e) => e.id));
+  const produtosAlvo = new Set(targets.map(produtoReivindicacaoKey));
+  const ordenados = allEstoque
+    .filter(
+      (e) =>
+        targetIds.has(e.id) ||
+        (produtosAlvo.has(produtoReivindicacaoKey(e)) &&
+          !isEstoqueEmbalagemUnitaria(e))
+    )
+    .sort(compareOrdemReivindicacao);
+
   const updates = [];
-  const withSaldo = targets.map((item) => {
+  const saldoPorId = new Map();
+  for (const item of ordenados) {
     const saldo_inicial = getEstoqueQuantidade(item);
     const unidade_medida = getEstoqueUnidade(item);
     const saldo_final = computeEstoqueSaldo(
@@ -4492,6 +4574,7 @@ export async function syncEstoqueSaldos(estoqueIds, options = {}) {
     );
 
     // Calcula distribuição física por local garantindo soma exata === saldo_final.
+    // Também registra em saldoCtx o que este lote ocupa nos tanques.
     const locais =
       saldo_final > 0
         ? computeEstoqueQuantidadesPorLocal(item, {
@@ -4502,6 +4585,7 @@ export async function syncEstoqueSaldos(estoqueIds, options = {}) {
             saldoCtx,
           })
         : null;
+    if (!targetIds.has(item.id)) continue;
     const split = distribuirSaldoPorModalidade(saldo_final, locais);
     const hasLocais = split != null;
     const { saldo_embalado = 0, saldo_tanque = 0, saldo_tanka = 0 } = split || {};
@@ -4519,9 +4603,20 @@ export async function syncEstoqueSaldos(estoqueIds, options = {}) {
         saldoFinalPersistido = inicialGal;
       }
     }
-    const splitPersistido = persisteEmGal
-      ? distribuirSaldoPorModalidade(saldoFinalPersistido, locais)
-      : split;
+    // Sem local físico identificado: segue o tipo de recebimento do lote, a
+    // mesma regra usada quando a entrada é criada.
+    const splitPersistido =
+      (persisteEmGal
+        ? distribuirSaldoPorModalidade(saldoFinalPersistido, locais)
+        : split) ||
+      resolveModalidadeSaldos({
+        origem: item.origem || "ARMAZENAGEM",
+        tipoRecebimento: item.tipo_recebimento,
+        vasilhameId: item.vasilhame_id,
+        tankStorage: item.tank_storage,
+        tanqueMp: item.tanque_mp,
+        saldoFinal: saldoFinalPersistido,
+      });
 
     const patch = { id: item.id, saldo_final: saldoFinalPersistido };
     if (splitPersistido) Object.assign(patch, splitPersistido);
@@ -4544,7 +4639,7 @@ export async function syncEstoqueSaldos(estoqueIds, options = {}) {
     ) {
       updates.push(patch);
     }
-    return {
+    saldoPorId.set(item.id, {
       ...item,
       saldo_inicial,
       quantidade: saldo_inicial,
@@ -4553,11 +4648,27 @@ export async function syncEstoqueSaldos(estoqueIds, options = {}) {
       saldo_atual: saldo_final,
       ...(hasLocais ? { saldo_embalado, saldo_tanque, saldo_tanka } : {}),
       expedido: Math.max(0, saldo_inicial - saldo_final),
-    };
-  });
+    });
+  }
+  const withSaldo = targets.map((item) => saldoPorId.get(item.id));
 
   if (updates.length > 0) {
-    await entities.estoque.bulkUpdate(updates);
+    // Só grava sobre a versão usada no cálculo. Se outro usuário mexeu no lote
+    // nesse intervalo, relê tudo e recalcula em vez de sobrescrever.
+    const expectedUpdatedAtById = new Map(
+      targets.filter((e) => e?.updated_at).map((e) => [e.id, e.updated_at])
+    );
+    try {
+      await entities.estoque.bulkUpdate(updates, { expectedUpdatedAtById });
+    } catch (err) {
+      const tentativa = Number(options.tentativa) || 1;
+      if (err?.code !== ESTOQUE_CONFLITO || tentativa >= 3) throw err;
+      const refeitos = await syncEstoqueSaldos(err.ids, {
+        tentativa: tentativa + 1,
+      });
+      const refeitosPorId = new Map(refeitos.map((e) => [e.id, e]));
+      return withSaldo.map((e) => refeitosPorId.get(e.id) || e);
+    }
   }
 
   return withSaldo;

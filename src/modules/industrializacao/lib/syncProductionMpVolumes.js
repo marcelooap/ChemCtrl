@@ -365,7 +365,8 @@ export async function syncFractionalVolumesAfterMpChange({
   };
 }
 
-let healInFlight = null;
+// Uma execução por origem de dados: a prévia (simulada) nunca substitui a gravação real.
+const healInFlight = new WeakMap();
 
 /** Corrige OPs fracionadas com apontado defasado ou vasilhame ainda no saldo anterior. */
 export async function healStaleFractionalMpVolumes({
@@ -377,9 +378,9 @@ export async function healStaleFractionalMpVolumes({
   transfers = [],
 }) {
   if (!entities || !productions.length) return 0;
-  if (healInFlight) return healInFlight;
+  if (healInFlight.has(entities)) return healInFlight.get(entities);
 
-  healInFlight = (async () => {
+  const execucao = (async () => {
     let changed = 0;
     for (const production of productions) {
       if (!production?.fractional_supply) continue;
@@ -410,8 +411,9 @@ export async function healStaleFractionalMpVolumes({
     }
     return changed;
   })().finally(() => {
-    healInFlight = null;
+    healInFlight.delete(entities);
   });
+  healInFlight.set(entities, execucao);
 
-  return healInFlight;
+  return execucao;
 }

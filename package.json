@@ -9,6 +9,7 @@
     "prebuild": "npm run generate:icons && node scripts/generate-version.mjs",
     "release": "node scripts/release.mjs",
     "build": "vite build",
+    "test": "node scripts/run-tests.mjs",
     "lint": "eslint . --quiet",
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc -p ./jsconfig.json",

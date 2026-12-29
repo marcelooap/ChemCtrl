@@ -3,6 +3,9 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { VALIDACAO_MODULO, listValidacoesUnificadas, } from '@shared/services/validacaoUnificada';
 import { entities } from '@transbordo/services/entities';
+import { useToast } from "@shared/components/ui/use-toast";
+import { criarMonitorGravacoes } from "@shared/lib/monitorGravacoes";
+import CorrecoesPendentes from "@shared/components/CorrecoesPendentes";
 import { listProdutos } from '@transbordo/lib/cadastroProdutosCentral';
 import { listTankas } from '@transbordo/lib/cadastroTankaCentral';
 import { getEstoqueUnidadeEntrada, isUnidadeMassaEntrada, isUnidadeVolumeEntrada, normalizeUnidadeEntrada } from "@transbordo/lib/estoqueSaldo";
@@ -289,6 +292,17 @@ export default function Transbordo() {
     const [deleteId, setDeleteId] = useState(null);
     const [loading, setLoading] = useState(true);
     const [syncing, setSyncing] = useState(false);
+    const [pendentes, setPendentes] = useState([]);
+    const { toast } = useToast();
+    const avisar = (avisos) => {
+        if (!avisos?.length)
+            return;
+        toast({
+            title: "Transbordo gravado com aviso",
+            description: avisos.join(" "),
+            variant: "destructive",
+        });
+    };
     const [page, setPage] = useState(1);
     const loadSeqRef = useRef(0);
     const debouncedSearch = useDebouncedValue(search);
@@ -310,24 +324,34 @@ export default function Transbordo() {
      * e atualizam o estado ao terminar. Resultados de rodadas obsoletas
      * (nova carga ou unmount) são descartados.
      */
-    const runBackgroundMaintenance = async (seq, snapshot) => {
+    const runBackgroundMaintenance = async (seq, snapshot, correcao = null) => {
         setSyncing(true);
+        // Sem `correcao` nada é gravado e as migrações, que criam e excluem linhas,
+        // ficam de fora da tela. Com `correcao` (monitor) percorre tudo: simulado, monta
+        // a prévia sem mexer na tela; real, grava pelo mesmo caminho.
+        const previa = Boolean(correcao?.simular);
+        const seed = {
+            vasilhames: snapshot.brutos.vascs || [],
+            transbordos: snapshot.brutos.trans || [],
+            estoque: snapshot.brutos.ents || [],
+            saidas: snapshot.saics || [],
+        };
+        const db = (correcao || criarMonitorGravacoes(entities, { seed })).entities;
         try {
             let { volumes, prods, entradasDoc } = snapshot;
             let cliens = snapshot.cliens;
             let isos = snapshot.isos;
             let migrationChanged = false;
-            // Migrações legadas de embalado rodam no máximo 1x por sessão (evita 4x full-scan a cada visita).
-            if (!Transbordo._legacyMigrationsRan) {
-                Transbordo._legacyMigrationsRan = true;
+            // Migrações legadas de embalado.
+            if (correcao) {
                 try {
-                    const mig = await migrateEstoqueEmbaladoParaVasilhames();
-                    if (mig.deletedEstoque > 0) {
+                    const mig = await migrateEstoqueEmbaladoParaVasilhames(db);
+                    if (!previa && mig.deletedEstoque > 0) {
                         console.info(`[ChemFlow] Migrados ${mig.migrated} embalagem(ns) do Estoque → Vasilhames; removidos ${mig.deletedEstoque} do estoque.`);
                     }
-                    const norm = await normalizeBarrilEmbalagensUnitarias();
-                    const cons = await consolidateUnitarioVasilhamesDuplicados();
-                    if (cons.deleted > 0) {
+                    const norm = await normalizeBarrilEmbalagensUnitarias(db);
+                    const cons = await consolidateUnitarioVasilhamesDuplicados(db);
+                    if (!previa && cons.deleted > 0) {
                         console.info(`[ChemFlow] Consolidadas ${cons.mergedGroups} embalagem(ns) unitária(s); removidas ${cons.deleted} linha(s) duplicada(s).`);
                     }
                     migrationChanged =
@@ -345,7 +369,15 @@ export default function Transbordo() {
             let saics = snapshot.saics;
             // Só refaz a busca se a migração realmente alterou dados.
             if (migrationChanged) {
-                const fresh = await fetchTransbordoLists({ force: true });
+                const fresh = previa
+                    ? {
+                        ...snapshot,
+                        ents: await db.estoque.list(),
+                        trans: await db.transbordos.list(),
+                        vascs: await db.vasilhames.list(),
+                        saics: await db.saidas.list(),
+                    }
+                    : await fetchTransbordoLists({ force: true });
                 if (seq !== loadSeqRef.current)
                     return;
                 volumes = applyDeclaredVolumeDecimals({
@@ -354,13 +386,13 @@ export default function Transbordo() {
                     transbordos: fresh.trans,
                     vasilhames: fresh.vascs,
                 });
-                void persistDeclaredVolumeDecimals(volumes);
                 prods = fresh.prods;
                 cliens = fresh.cliens;
                 isos = fresh.isos;
                 entradasDoc = fresh.entradasDoc;
                 saics = fresh.saics;
             }
+            await persistDeclaredVolumeDecimals(volumes, db);
             let transbordosAlinhados = volumes.transbordos;
             let vasilhamesAlinhados = volumes.vasilhames;
             try {
@@ -370,6 +402,7 @@ export default function Transbordo() {
                     transbordos: volumes.transbordos,
                     vasilhames: volumes.vasilhames,
                     saidas: saics,
+                    entitiesApi: db,
                 });
                 transbordosAlinhados = healed.transbordos || transbordosAlinhados;
                 vasilhamesAlinhados = healed.vasilhames || vasilhamesAlinhados;
@@ -395,7 +428,7 @@ export default function Transbordo() {
                     nextTrans.push({ ...t, ...patch });
                 }
                 if (densUpdates.length > 0) {
-                    await entities.transbordos.bulkUpdate(densUpdates);
+                    await db.transbordos.bulkUpdate(densUpdates);
                 }
                 transbordosAlinhados = nextTrans;
             }
@@ -404,14 +437,24 @@ export default function Transbordo() {
             }
             if (seq !== loadSeqRef.current)
                 return;
+            if (previa)
+                return;
             setTransbordos(transbordosAlinhados);
             setProdutos(prods);
             setClientes(cliens);
             setEntradas(volumes.estoque);
             setIsotanques(isos);
             setVasilhames(vasilhamesAlinhados);
+            if (!correcao) {
+                const simulacao = criarMonitorGravacoes(entities, { seed: structuredClone(seed) });
+                await runBackgroundMaintenance(seq, structuredClone(snapshot), simulacao);
+                if (seq === loadSeqRef.current)
+                    setPendentes(simulacao.pendentes());
+            }
         }
         catch (maintErr) {
+            if (correcao)
+                throw maintErr;
             console.warn("[Transbordo] Manutenção em segundo plano falhou:", maintErr);
         }
         finally {
@@ -419,7 +462,13 @@ export default function Transbordo() {
                 setSyncing(false);
         }
     };
-    const loadData = async ({ silent = false } = {}) => {
+    const aplicarCorrecoes = async () => {
+        const correcao = criarMonitorGravacoes(entities, { simular: false });
+        await loadData({ silent: true, correcao });
+        void loadData({ silent: true });
+        return correcao.resultado;
+    };
+    const loadData = async ({ silent = false, correcao = null } = {}) => {
         const seq = ++loadSeqRef.current;
         if (!silent)
             setLoading(true);
@@ -434,7 +483,6 @@ export default function Transbordo() {
                     transbordos: lists.trans,
                     vasilhames: lists.vascs,
                 });
-                void persistDeclaredVolumeDecimals(volumes);
                 if (seq !== loadSeqRef.current)
                     return null;
                 // Primeiro paint com as listas cruas; heals chegam em segundo plano.
@@ -447,6 +495,7 @@ export default function Transbordo() {
                 setValidacoesPendentes(lists.validacoesPendentes || []);
                 return {
                     volumes,
+                    brutos: lists,
                     prods: lists.prods,
                     cliens: lists.cliens,
                     isos: lists.isos,
@@ -456,14 +505,19 @@ export default function Transbordo() {
                 };
             });
         }
-        catch {
+        catch (err) {
+            if (correcao)
+                throw err;
             if (!silent)
                 setTransbordos([]);
         }
         if (!silent)
             setLoading(false);
-        if (snapshot)
-            void runBackgroundMaintenance(seq, snapshot);
+        if (!snapshot)
+            return;
+        const manutencao = runBackgroundMaintenance(seq, snapshot, correcao);
+        if (correcao)
+            await manutencao;
     };
     useEffect(() => {
         loadData();
@@ -589,7 +643,7 @@ export default function Transbordo() {
     const handleSave = async (data) => {
         setSaveError("");
         try {
-            await persistTransbordo({
+            const { avisos } = await persistTransbordo({
                 data,
                 editingTransbordo,
                 transbordos,
@@ -598,6 +652,7 @@ export default function Transbordo() {
                 vasilhames,
                 validacoesPendentes,
             });
+            avisar(avisos);
             await loadData({ silent: true });
             setModalOpen(false);
             setEditingTransbordo(null);
@@ -621,17 +676,23 @@ export default function Transbordo() {
         setTransbordos((prev) => prev.filter((t) => t.id !== id));
         try {
             const produtoFiltrado = !!produtos.find((p) => p.id === toDelete.produto_id)?.filtrado;
-            await excluirTransbordo({
+            const { avisos } = await excluirTransbordo({
                 transbordo: toDelete,
                 transbordos,
                 isotanques,
                 vasilhames,
                 produtoFiltrado,
             });
+            avisar(avisos);
             await loadData({ silent: true });
         }
         catch (err) {
             console.error("[ChemFlow] Erro ao excluir transbordo:", err);
+            toast({
+                title: "Exclusão não concluída",
+                description: err?.message || "Falha ao excluir o transbordo.",
+                variant: "destructive",
+            });
             await loadData({ silent: true });
         }
     };
@@ -651,7 +712,7 @@ export default function Transbordo() {
         }
         return { totalVolume: vol, totalMassa: massa };
     }, [filtered, produtos, entradas]);
-    return (_jsxs("div", { className: "flex h-full min-h-0 flex-col overflow-hidden gap-4", children: [_jsxs("div", { className: "shrink-0 space-y-4", children: [_jsxs("div", { className: "flex items-center justify-between", children: [_jsxs("div", { children: [_jsx("h1", { className: "text-2xl font-bold text-foreground", children: "Transbordos" }), _jsxs("p", { className: "text-sm text-muted-foreground mt-0.5", children: [transbordos.length, " registro(s) cadastrado(s)", syncing && (_jsx("span", { className: "ml-2 text-xs", role: "status", "aria-live": "polite", children: "\u00B7 Sincronizando\u2026" }))] })] }), _jsxs(Button, { onClick: handleNew, className: "bg-primary hover:bg-primary/90 gap-2", children: [_jsx(Plus, { className: "w-4 h-4" }), "Novo Transbordo"] })] }), _jsxs("div", { className: "flex items-center gap-4 flex-wrap", children: [_jsxs("div", { className: "relative flex-1 min-w-[260px] max-w-md", children: [_jsx(Search, { className: "absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" }), _jsx(Input, { value: search, onChange: (e) => setSearch(e.target.value), placeholder: "Buscar por lote, tanka, produto ou cliente...", className: "pl-10 bg-card" })] }), _jsx("div", { className: "w-56", children: _jsx(SearchableSelect, { value: clienteFilter, onChange: (label) => setClienteFilter(label), options: clienteFilterOptions, getOptionLabel: (c) => c.nome, getOptionValue: (c) => c.id, placeholder: "Todos os clientes" }) })] })] }), _jsxs("div", { className: "bg-card rounded-xl border border-border shadow-sm flex flex-col flex-1 min-h-0 overflow-hidden", children: [_jsx("div", { className: "overflow-auto flex-1 min-h-0", children: _jsxs("table", { className: "w-full text-sm", children: [_jsx("thead", { children: _jsxs("tr", { className: "text-left text-xs text-muted-foreground border-b border-border bg-muted/40 uppercase sticky top-0 z-10", children: [_jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap w-0", children: "ID" }), _jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap w-0", children: "Data" }), _jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap w-0", children: "Origem" }), _jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap", style: { width: `${produtoColCh}ch`, maxWidth: `${produtoColCh}ch` }, children: "Produto" }), _jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap w-0", children: "Cliente" }), _jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap w-0", children: "Volume" }), _jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap w-0", children: "Quantidade" }), _jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap w-0", children: "Operadores" }), _jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap w-0", children: "A\u00E7\u00F5es" })] }) }), _jsx("tbody", { children: loading ? (_jsx("tr", { children: _jsx("td", { colSpan: 9, className: "px-5 py-8 text-center text-muted-foreground", children: "Carregando transbordos..." }) })) : filtered.length === 0 ? (_jsx("tr", { children: _jsx("td", { colSpan: 9, className: "px-5 py-8 text-center text-muted-foreground", children: "Nenhum transbordo encontrado." }) })) : (pageRows.map((t, i) => {
+    return (_jsxs("div", { className: "flex h-full min-h-0 flex-col overflow-hidden gap-4", children: [_jsxs("div", { className: "shrink-0 space-y-4", children: [_jsxs("div", { className: "flex items-center justify-between", children: [_jsxs("div", { children: [_jsx("h1", { className: "text-2xl font-bold text-foreground", children: "Transbordos" }), _jsxs("p", { className: "text-sm text-muted-foreground mt-0.5", children: [transbordos.length, " registro(s) cadastrado(s)", syncing && (_jsx("span", { className: "ml-2 text-xs", role: "status", "aria-live": "polite", children: "\u00B7 Sincronizando\u2026" }))] })] }), _jsxs("div", { className: "flex items-center gap-2", children: [_jsx(CorrecoesPendentes, { pendentes: pendentes, onAplicar: aplicarCorrecoes, disabled: syncing }), _jsxs(Button, { onClick: handleNew, className: "bg-primary hover:bg-primary/90 gap-2", children: [_jsx(Plus, { className: "w-4 h-4" }), "Novo Transbordo"] })] })] }), _jsxs("div", { className: "flex items-center gap-4 flex-wrap", children: [_jsxs("div", { className: "relative flex-1 min-w-[260px] max-w-md", children: [_jsx(Search, { className: "absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" }), _jsx(Input, { value: search, onChange: (e) => setSearch(e.target.value), placeholder: "Buscar por lote, tanka, produto ou cliente...", className: "pl-10 bg-card" })] }), _jsx("div", { className: "w-56", children: _jsx(SearchableSelect, { value: clienteFilter, onChange: (label) => setClienteFilter(label), options: clienteFilterOptions, getOptionLabel: (c) => c.nome, getOptionValue: (c) => c.id, placeholder: "Todos os clientes" }) })] })] }), _jsxs("div", { className: "bg-card rounded-xl border border-border shadow-sm flex flex-col flex-1 min-h-0 overflow-hidden", children: [_jsx("div", { className: "overflow-auto flex-1 min-h-0", children: _jsxs("table", { className: "w-full text-sm", children: [_jsx("thead", { children: _jsxs("tr", { className: "text-left text-xs text-muted-foreground border-b border-border bg-muted/40 uppercase sticky top-0 z-10", children: [_jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap w-0", children: "ID" }), _jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap w-0", children: "Data" }), _jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap w-0", children: "Origem" }), _jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap", style: { width: `${produtoColCh}ch`, maxWidth: `${produtoColCh}ch` }, children: "Produto" }), _jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap w-0", children: "Cliente" }), _jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap w-0", children: "Volume" }), _jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap w-0", children: "Quantidade" }), _jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap w-0", children: "Operadores" }), _jsx("th", { className: "px-4 py-3 font-medium whitespace-nowrap w-0", children: "A\u00E7\u00F5es" })] }) }), _jsx("tbody", { children: loading ? (_jsx("tr", { children: _jsx("td", { colSpan: 9, className: "px-5 py-8 text-center text-muted-foreground", children: "Carregando transbordos..." }) })) : filtered.length === 0 ? (_jsx("tr", { children: _jsx("td", { colSpan: 9, className: "px-5 py-8 text-center text-muted-foreground", children: "Nenhum transbordo encontrado." }) })) : (pageRows.map((t, i) => {
                                         const produtoLabel = `${t.produto_codigo ? `${t.produto_codigo} - ` : ""}${t.produto_nome || "-"}`;
                                         const { volume: volumeCell, quantidade: quantidadeCell } = renderTransbordoVolumeQuantidade(t, {
                                             produtos,

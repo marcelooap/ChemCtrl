@@ -1,5 +1,4 @@
 import { entities } from "@transbordo/services/entities";
-import { syncEstoqueSaldos } from "@transbordo/lib/estoqueSaldo";
 import { roundVolume, roundMass, parseDensidade } from "@transbordo/lib/format";
 import {
   calculateFIFOAllocation,
@@ -8,7 +7,13 @@ import {
 import { restoreTankaVasilhamesAfterExclude } from "@transbordo/lib/tankaVolume";
 import { restoreOrigemVasilhamesAfterExclude } from "@transbordo/lib/vasilhameOrigemTransbordo";
 import { deleteEstoqueDoTransbordo } from "@transbordo/lib/transbordoEmbalado";
-import { revertTopUpsDoTransbordo } from "@transbordo/lib/persistTransbordo";
+import {
+  atualizarSaldosAposTransbordo,
+  revertTopUpsDoTransbordo,
+  transbordoAtual,
+} from "@transbordo/lib/persistTransbordo";
+import { entidadesComDesfazer } from "@transbordo/lib/gravacoesComDesfazer";
+import { comCompensacao } from "@shared/lib/compensacao";
 import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
 
 function asId(value) {
@@ -101,14 +106,13 @@ export function retirarOrigensDoTransbordo(transbordo, estoqueIds) {
 }
 
 /** Desfaz um transbordo e os registros que ele gerou (vasilhame, estoque, filtração, tanka de origem). */
-export async function excluirTransbordo({
+async function desfazerTransbordo({
   transbordo,
   transbordos = [],
   isotanques = [],
   vasilhames = [],
   produtoFiltrado = false,
-}) {
-  if (!transbordo?.id) return;
+}, entities) {
 
   const affectedEstoqueIds = (transbordo.origens || [])
     .filter((o) => isOrigemDeEstoque(o))
@@ -119,6 +123,7 @@ export async function excluirTransbordo({
     vasilhamesList: vasilhames,
     densFallback: parseDensidade(transbordo.densidade),
     produtoFiltrado,
+    db: entities,
   });
 
   await restoreTankaVasilhamesAfterExclude({
@@ -139,17 +144,36 @@ export async function excluirTransbordo({
 
   await entities.vasilhames.deleteMany({ transbordo_id: transbordo.id });
   await entities.filtracoes.deleteMany({ transbordo_id: transbordo.id });
-  await deleteEstoqueDoTransbordo(transbordo.id);
+  await deleteEstoqueDoTransbordo(transbordo.id, entities);
   await entities.transbordos.delete(transbordo.id);
-  await syncEstoqueSaldos(affectedEstoqueIds);
+  return affectedEstoqueIds;
+}
+
+/**
+ * Exclui um transbordo inteiro ou nada. Lê transbordo e tanques direto do banco:
+ * desfazer sobre a lista da tela, ou repetir a exclusão, devolveria volume errado.
+ */
+export async function excluirTransbordo(params) {
+  if (!params?.transbordo?.id) return { avisos: [] };
+  const [transbordo, vasilhames] = await Promise.all([
+    transbordoAtual(params.transbordo),
+    entities.vasilhames.list(),
+  ]);
+  const estoqueIds = await comCompensacao((compensacao) =>
+    desfazerTransbordo(
+      { ...params, transbordo, vasilhames },
+      entidadesComDesfazer(entities, compensacao)
+    )
+  );
+  return { avisos: await atualizarSaldosAposTransbordo(estoqueIds) };
 }
 
 /**
  * Antes de apagar uma entrada: desfaz os transbordos que consumiram o estoque dela.
  * Sem isso o volume permanece nas tankas, porque o saldo é a soma dos destinos da OP.
+ * Devolve os ids de estoque de outras entradas que precisam ter o saldo recalculado.
  */
-export async function reverterTransbordosDaEntrada(entradaId) {
-  if (!entradaId) return [];
+async function reverterTransbordosDaEntrada(entradaId, entities) {
 
   const estoques = await entities.estoque.filter({ entrada_id: entradaId });
   const ids = new Set((estoques || []).map((e) => asId(e.id)).filter(Boolean));
@@ -167,7 +191,10 @@ export async function reverterTransbordosDaEntrada(entradaId) {
   );
 
   let atuais = [...(transbordos || [])];
-  const revertidos = [];
+  const estoqueIds = new Set();
+  const anotar = (lista) => {
+    for (const id of lista || []) if (id && !ids.has(asId(id))) estoqueIds.add(id);
+  };
 
   for (const transbordo of hits) {
     const origens = transbordo.origens || [];
@@ -186,18 +213,16 @@ export async function reverterTransbordosDaEntrada(entradaId) {
     };
 
     if (exclusivo) {
-      await excluirTransbordo(ctx);
+      anotar(await desfazerTransbordo(ctx, entities));
       atuais = atuais.filter((t) => t.id !== transbordo.id);
-      revertidos.push(transbordo.codigo_transbordo || transbordo.id);
       continue;
     }
 
     const next = retirarOrigensDoTransbordo(transbordo, ids);
     if (!next.alterou) continue;
     if (next.excluir) {
-      await excluirTransbordo(ctx);
+      anotar(await desfazerTransbordo(ctx, entities));
       atuais = atuais.filter((t) => t.id !== transbordo.id);
-      revertidos.push(transbordo.codigo_transbordo || transbordo.id);
       continue;
     }
 
@@ -218,8 +243,20 @@ export async function reverterTransbordosDaEntrada(entradaId) {
           }
         : t
     );
-    revertidos.push(transbordo.codigo_transbordo || transbordo.id);
   }
 
-  return revertidos;
+  return [...estoqueIds];
+}
+
+/** Exclui a entrada, o estoque dela e desfaz os transbordos que o consumiram. */
+export async function excluirEntradaCompleta(entradaId) {
+  if (!entradaId) return { avisos: [] };
+  const estoqueIds = await comCompensacao(async (compensacao) => {
+    const db = entidadesComDesfazer(entities, compensacao);
+    const afetados = await reverterTransbordosDaEntrada(entradaId, db);
+    await db.estoque.deleteMany({ entrada_id: entradaId });
+    await db.entradas.delete(entradaId);
+    return afetados;
+  });
+  return { avisos: await atualizarSaldosAposTransbordo(estoqueIds) };
 }

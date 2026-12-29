@@ -14,7 +14,7 @@ import {
   getEstoqueUnidade,
   hydrateEstoqueFiscal,
 } from '@transbordo/lib/estoqueSaldo';
-import { listAllAjustesManuais } from '@transbordo/lib/estoqueAjusteManual';
+import { listAllAjustesManuaisComAviso } from '@transbordo/lib/estoqueAjusteManual';
 import { isEstoqueEmbalagemUnitaria } from '@transbordo/lib/transbordoEmbalado';
 import { resolveTipoRecebimentoEstoque } from '@transbordo/lib/tipoRecebimento';
 import {
@@ -203,7 +203,7 @@ export default function ReservarMaterial() {
         entities.clientes.list('nome', { select: 'id,nome' }).catch(() => []),
         // Só reservas ativas — removidas só crescem e não entram no cálculo.
         entities.materialReservas.filter({ status: 'ativa' }).catch(() => []),
-        listAllAjustesManuais().catch(() => []),
+        listAllAjustesManuaisComAviso(),
       ]);
       // Reutiliza cache quente do workspace (TTL 25s) ao navegar entre telas do Comercial;
       // só força refetch em reloads silenciosos (realtime / pós-save).

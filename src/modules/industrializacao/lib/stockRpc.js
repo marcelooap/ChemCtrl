@@ -140,13 +140,15 @@ export function aggregateMpStockById(rawMaterialsUsed) {
 /**
  * Devolve ao estoque as MPs consumidas por uma OP (ex.: cancelamento).
  * @param {unknown} rawMaterialsUsed
+ * @param {{ registrar: Function }} [compensacao] desfaz as devoluções se uma etapa seguinte falhar
  * @returns {Promise<Array<object>>}
  */
-export async function restoreStockFromMaterials(rawMaterialsUsed) {
+export async function restoreStockFromMaterials(rawMaterialsUsed, compensacao = null) {
   const totals = aggregateMpStockById(rawMaterialsUsed);
   const results = [];
   for (const [stockId, qty] of Object.entries(totals)) {
     results.push(await restoreStock(stockId, qty));
+    compensacao?.registrar('devolução de matéria-prima', () => deductStock(stockId, qty));
   }
   return results;
 }

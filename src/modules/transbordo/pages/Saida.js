@@ -3,6 +3,8 @@ import { Fragment, useState, useEffect, useMemo, useRef, useCallback, startTrans
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { entities } from '@transbordo/services/entities';
+import { criarMonitorGravacoes, juntarPendentes } from "@shared/lib/monitorGravacoes";
+import CorrecoesPendentes from "@shared/components/CorrecoesPendentes";
 import { useInternalAuth as useAuth } from '@/lib/InternalAuthContext';
 import { Plus, Search, Eye, Pencil, Trash2, RefreshCw, Truck, AlertTriangle } from "lucide-react";
 import { Button } from "@shared/components/ui/button";
@@ -180,6 +182,7 @@ export default function Saida({ basePath = DEFAULT_BASE_PATH, title = "Saídas",
     const [fiscalError, setFiscalError] = useState("");
     const [loading, setLoading] = useState(true);
     const [syncing, setSyncing] = useState(false);
+    const [pendentes, setPendentes] = useState([]);
     const { busy: submitBusy, run: runSubmit } = useSubmitGuard();
     // Expedição: remove Data Solicitação (-1) e adiciona Transporte (+1) → mantém 11.
     const tableColSpan = isExpedicao ? 12 : 11;
@@ -196,9 +199,27 @@ export default function Saida({ basePath = DEFAULT_BASE_PATH, title = "Saídas",
         }
         return next;
     }, [onlyIndustrializacao, isExpedicao, excludeChemflow]);
-    const runHealsInBackground = useCallback(async ({ list, volumes, entradasDoc }) => {
+    const runHealsInBackground = useCallback(async ({ list, volumes, entradasDoc, workspace, correcao = null }) => {
         setSyncing(true);
+        // Sem `correcao` nada é gravado: vira a lista de "Correções pendentes".
+        const monitor = correcao?.transbordo ||
+            criarMonitorGravacoes(entities, {
+                seed: {
+                    saidas: list || [],
+                    vasilhames: workspace.vasilhames || [],
+                    transbordos: workspace.transbordos || [],
+                    estoque: workspace.estoque || [],
+                },
+            });
+        const db = monitor.entities;
+        let monitorInd = correcao?.industrializacao || null;
         try {
+            try {
+                await persistDeclaredVolumeDecimals(volumes, db);
+            }
+            catch (err) {
+                console.error("[Saida] Falha ao gravar as casas decimais do volume:", err);
+            }
             let transbordosAlinhados = volumes.transbordos || [];
             try {
                 const densCtx = {
@@ -216,7 +237,7 @@ export default function Saida({ basePath = DEFAULT_BASE_PATH, title = "Saídas",
                     nextTrans.push({ ...t, ...patch });
                 }
                 if (densUpdates.length > 0) {
-                    await entities.transbordos.bulkUpdate(densUpdates);
+                    await db.transbordos.bulkUpdate(densUpdates);
                 }
                 transbordosAlinhados = nextTrans;
             }
@@ -231,6 +252,7 @@ export default function Saida({ basePath = DEFAULT_BASE_PATH, title = "Saídas",
                     transbordos: transbordosAlinhados,
                     vasilhames: volumes.vasilhames,
                     saidas: nextList,
+                    entitiesApi: db,
                 });
                 nextList = healed.saidas || nextList;
                 vasilhamesAlinhados = healed.vasilhames || volumes.vasilhames;
@@ -252,7 +274,7 @@ export default function Saida({ basePath = DEFAULT_BASE_PATH, title = "Saídas",
                     const slice = rowsToRepair.slice(i, i + 8);
                     const updatedSlice = await Promise.all(slice.map(async ({ idx, row, patch }) => {
                         try {
-                            const updated = await entities.vasilhames.update(row.id, patch);
+                            const updated = await db.vasilhames.update(row.id, patch);
                             return { idx, next: { ...row, ...(updated || {}), ...patch } };
                         }
                         catch (err) {
@@ -277,7 +299,7 @@ export default function Saida({ basePath = DEFAULT_BASE_PATH, title = "Saídas",
                     vasilhames: vasilhamesAlinhados,
                     containers: indContainers,
                     transbordos: transbordosAlinhados,
-                    entitiesApi: entities,
+                    entitiesApi: db,
                 });
                 nextList = volHealed.saidas || nextList;
             }
@@ -285,14 +307,23 @@ export default function Saida({ basePath = DEFAULT_BASE_PATH, title = "Saídas",
                 console.error("[Transbordo] Falha ao alinhar volume das saídas:", err);
             }
             try {
+                monitorInd =
+                    monitorInd ||
+                        criarMonitorGravacoes(base44.entities, {
+                            seed: { Container: indContainers },
+                        });
                 await reconcileValidatedSaidaEmbalagens(nextList, {
                     vasilhames: vasilhamesAlinhados,
                     containers: indContainers,
+                    entitiesApi: db,
+                    indEntities: monitorInd.entities,
                 });
             }
             catch (err) {
                 console.error("[Transbordo] Falha ao reconciliar expedição das saídas validadas:", err);
             }
+            if (!correcao)
+                setPendentes(juntarPendentes(monitor, monitorInd));
             // Heals não devem competir com scroll/interação — defer para transição.
             startTransition(() => {
                 setSaidas(applySaidaVisibility(nextList));
@@ -305,6 +336,32 @@ export default function Saida({ basePath = DEFAULT_BASE_PATH, title = "Saídas",
         }
     }, [applySaidaVisibility]);
     const loadSeqRef = useRef(0);
+    const aplicarCorrecoes = async () => {
+        const transbordo = criarMonitorGravacoes(entities, { simular: false });
+        const industrializacao = criarMonitorGravacoes(base44.entities, { simular: false });
+        const [entradasDoc, workspace] = await Promise.all([
+            entities.entradas.list(undefined, { skipTankHydration: true }),
+            loadTransbordoWorkspaceLists({ force: true }),
+        ]);
+        const volumes = applyDeclaredVolumeDecimals({
+            estoque: workspace.estoque || [],
+            entradas: entradasDoc,
+            transbordos: workspace.transbordos || [],
+            vasilhames: workspace.vasilhames || [],
+        });
+        await runHealsInBackground({
+            list: workspace.saidas || [],
+            volumes,
+            entradasDoc,
+            workspace,
+            correcao: { transbordo, industrializacao },
+        });
+        void loadData({ silent: true });
+        return {
+            feitas: transbordo.resultado.feitas + industrializacao.resultado.feitas,
+            falhas: [...transbordo.resultado.falhas, ...industrializacao.resultado.falhas],
+        };
+    };
     const loadData = async ({ silent = false } = {}) => {
         const seq = ++loadSeqRef.current;
         const isCurrent = () => seq === loadSeqRef.current;
@@ -374,7 +431,6 @@ export default function Saida({ basePath = DEFAULT_BASE_PATH, title = "Saídas",
                         transbordos: trans,
                         vasilhames: vascs,
                     });
-                    void persistDeclaredVolumeDecimals(volumes);
                     startTransition(() => {
                         setSaidas(applySaidaVisibility(saics));
                         setEntradas(volumes.estoque);
@@ -385,6 +441,7 @@ export default function Saida({ basePath = DEFAULT_BASE_PATH, title = "Saídas",
                         list: saics,
                         volumes,
                         entradasDoc,
+                        workspace,
                     });
                 })
                     .catch((err) => {
@@ -993,7 +1050,7 @@ export default function Saida({ basePath = DEFAULT_BASE_PATH, title = "Saídas",
         { id: "all", nome: "Todos os clientes" },
         ...uniqueClientesByNome(clientes),
     ], [clientes]);
-    return (_jsxs("div", { className: "flex h-full min-h-0 flex-col overflow-hidden gap-4", children: [_jsxs("div", { className: "shrink-0 space-y-4", children: [_jsxs("div", { className: "flex items-center justify-between gap-3 flex-wrap", children: [_jsxs("div", { children: [_jsx("h1", { className: "text-2xl font-bold text-foreground", children: title }), _jsxs("p", { className: "text-sm text-muted-foreground mt-0.5", children: [saidas.length, " registro(s) cadastrado(s)", syncing ? " · sincronizando…" : ""] })] }), _jsxs(Button, { onClick: () => navigate(`${basePath}/novo`), className: "bg-primary hover:bg-primary/90 gap-2", children: [_jsx(Plus, { className: "w-4 h-4" }), "Nova Sa\u00EDda"] })] }), _jsxs("div", { className: "flex items-center gap-3 flex-wrap", children: [_jsx(SaidaSearchInput, { onDebouncedChange: handleDebouncedSearch, placeholder: "Buscar por c\u00F3digo, cliente, pedido, lote ou tanque..." }), _jsx("div", { className: "w-56", children: _jsx(SearchableSelect, { value: clienteFilter, onChange: (label) => setClienteFilter(label), options: clienteFilterOptions, getOptionLabel: (c) => c.nome, getOptionValue: (c) => c.id, placeholder: "Cliente", selectOnly: true }) }), isExpedicao && (_jsxs(_Fragment, { children: [_jsx("div", { className: "w-44", children: _jsx(SearchableSelect, { value: transporteFilter, onChange: (label) => setTransporteFilter(label), options: STATUS_OPTIONS_TRANSPORTE, getOptionLabel: (o) => o.label, getOptionValue: (o) => o.value, placeholder: "Transporte", selectOnly: true }) }), _jsx("div", { className: "w-44", children: _jsx(SearchableSelect, { value: agendamentoFilter, onChange: (label) => setAgendamentoFilter(label), options: STATUS_OPTIONS_AGENDAMENTO, getOptionLabel: (o) => o.label, getOptionValue: (o) => o.value, placeholder: "Agendamento", selectOnly: true }) })] })), _jsx("div", { className: "w-44", children: _jsx(SearchableSelect, { value: statusFilter, onChange: (label) => setStatusFilter(label), options: statusOptions, getOptionLabel: (o) => o.label, getOptionValue: (o) => o.value, placeholder: isExpedicao ? "Carregamento" : "Status", selectOnly: true }) }), isExpedicao && (_jsxs("label", { htmlFor: "filtro-carregamentos-hoje", className: "inline-flex h-10 cursor-pointer items-center gap-2 rounded-md border border-input bg-card px-3 text-sm text-foreground shadow-sm transition-colors hover:bg-muted/50", children: [_jsx(Checkbox, { id: "filtro-carregamentos-hoje", checked: carregamentosHoje, onCheckedChange: (checked) => setCarregamentosHoje(checked === true), "aria-label": "Carregamentos Hoje" }), _jsx("span", { className: "whitespace-nowrap font-medium", children: "Carregamentos Hoje" })] }))] }), !isExpedicao && fiscalError && (_jsx("div", { className: "bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm", children: fiscalError }))] }), _jsxs("div", { className: "bg-card rounded-xl border border-border shadow-sm flex flex-col flex-1 min-h-0 overflow-hidden", children: [_jsx("div", { ref: listScrollRef, className: "overflow-auto flex-1 min-h-0", children: _jsxs("table", { className: "w-full text-sm", children: [_jsx("thead", { children: _jsxs("tr", { className: "text-left text-xs text-muted-foreground border-b border-border bg-muted/40 uppercase sticky top-0 z-10", children: [_jsx("th", { className: "px-5 py-3 font-medium", children: "ID" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Solicitante" }), !isExpedicao && (_jsx("th", { className: "px-5 py-3 font-medium", children: "Data Solicita\u00E7\u00E3o" })), _jsx("th", { className: "px-5 py-3 font-medium", children: "Data Programada" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Dias" }), _jsx("th", { className: "px-5 py-3 font-medium text-center", children: "Pedido Cliente" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Cliente" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Produtos" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Qtd. Total (kg)" }), isExpedicao && (_jsxs(_Fragment, { children: [_jsx("th", { className: "px-5 py-3 font-medium", children: "Agendamento" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Transporte" })] })), _jsx("th", { className: "px-5 py-3 font-medium", children: isExpedicao ? "Carregamento" : "Validação" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "A\u00E7\u00F5es" })] }) }), _jsx("tbody", { children: loading ? (_jsx("tr", { children: _jsx("td", { colSpan: tableColSpan, className: "px-5 py-8 text-center text-muted-foreground", children: "Carregando sa\u00EDdas..." }) })) : filtered.length === 0 ? (_jsx("tr", { children: _jsx("td", { colSpan: tableColSpan, className: "px-5 py-8 text-center text-muted-foreground", children: "Nenhuma sa\u00EDda encontrada." }) })) : (pagedFiltered.map((s, i) => {
+    return (_jsxs("div", { className: "flex h-full min-h-0 flex-col overflow-hidden gap-4", children: [_jsxs("div", { className: "shrink-0 space-y-4", children: [_jsxs("div", { className: "flex items-center justify-between gap-3 flex-wrap", children: [_jsxs("div", { children: [_jsx("h1", { className: "text-2xl font-bold text-foreground", children: title }), _jsxs("p", { className: "text-sm text-muted-foreground mt-0.5", children: [saidas.length, " registro(s) cadastrado(s)", syncing ? " · sincronizando…" : ""] })] }), _jsxs("div", { className: "flex items-center gap-2", children: [_jsx(CorrecoesPendentes, { pendentes: pendentes, onAplicar: aplicarCorrecoes, disabled: syncing }), _jsxs(Button, { onClick: () => navigate(`${basePath}/novo`), className: "bg-primary hover:bg-primary/90 gap-2", children: [_jsx(Plus, { className: "w-4 h-4" }), "Nova Sa\u00EDda"] })] })] }), _jsxs("div", { className: "flex items-center gap-3 flex-wrap", children: [_jsx(SaidaSearchInput, { onDebouncedChange: handleDebouncedSearch, placeholder: "Buscar por c\u00F3digo, cliente, pedido, lote ou tanque..." }), _jsx("div", { className: "w-56", children: _jsx(SearchableSelect, { value: clienteFilter, onChange: (label) => setClienteFilter(label), options: clienteFilterOptions, getOptionLabel: (c) => c.nome, getOptionValue: (c) => c.id, placeholder: "Cliente", selectOnly: true }) }), isExpedicao && (_jsxs(_Fragment, { children: [_jsx("div", { className: "w-44", children: _jsx(SearchableSelect, { value: transporteFilter, onChange: (label) => setTransporteFilter(label), options: STATUS_OPTIONS_TRANSPORTE, getOptionLabel: (o) => o.label, getOptionValue: (o) => o.value, placeholder: "Transporte", selectOnly: true }) }), _jsx("div", { className: "w-44", children: _jsx(SearchableSelect, { value: agendamentoFilter, onChange: (label) => setAgendamentoFilter(label), options: STATUS_OPTIONS_AGENDAMENTO, getOptionLabel: (o) => o.label, getOptionValue: (o) => o.value, placeholder: "Agendamento", selectOnly: true }) })] })), _jsx("div", { className: "w-44", children: _jsx(SearchableSelect, { value: statusFilter, onChange: (label) => setStatusFilter(label), options: statusOptions, getOptionLabel: (o) => o.label, getOptionValue: (o) => o.value, placeholder: isExpedicao ? "Carregamento" : "Status", selectOnly: true }) }), isExpedicao && (_jsxs("label", { htmlFor: "filtro-carregamentos-hoje", className: "inline-flex h-10 cursor-pointer items-center gap-2 rounded-md border border-input bg-card px-3 text-sm text-foreground shadow-sm transition-colors hover:bg-muted/50", children: [_jsx(Checkbox, { id: "filtro-carregamentos-hoje", checked: carregamentosHoje, onCheckedChange: (checked) => setCarregamentosHoje(checked === true), "aria-label": "Carregamentos Hoje" }), _jsx("span", { className: "whitespace-nowrap font-medium", children: "Carregamentos Hoje" })] }))] }), !isExpedicao && fiscalError && (_jsx("div", { className: "bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm", children: fiscalError }))] }), _jsxs("div", { className: "bg-card rounded-xl border border-border shadow-sm flex flex-col flex-1 min-h-0 overflow-hidden", children: [_jsx("div", { ref: listScrollRef, className: "overflow-auto flex-1 min-h-0", children: _jsxs("table", { className: "w-full text-sm", children: [_jsx("thead", { children: _jsxs("tr", { className: "text-left text-xs text-muted-foreground border-b border-border bg-muted/40 uppercase sticky top-0 z-10", children: [_jsx("th", { className: "px-5 py-3 font-medium", children: "ID" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Solicitante" }), !isExpedicao && (_jsx("th", { className: "px-5 py-3 font-medium", children: "Data Solicita\u00E7\u00E3o" })), _jsx("th", { className: "px-5 py-3 font-medium", children: "Data Programada" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Dias" }), _jsx("th", { className: "px-5 py-3 font-medium text-center", children: "Pedido Cliente" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Cliente" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Produtos" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Qtd. Total (kg)" }), isExpedicao && (_jsxs(_Fragment, { children: [_jsx("th", { className: "px-5 py-3 font-medium", children: "Agendamento" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Transporte" })] })), _jsx("th", { className: "px-5 py-3 font-medium", children: isExpedicao ? "Carregamento" : "Validação" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "A\u00E7\u00F5es" })] }) }), _jsx("tbody", { children: loading ? (_jsx("tr", { children: _jsx("td", { colSpan: tableColSpan, className: "px-5 py-8 text-center text-muted-foreground", children: "Carregando sa\u00EDdas..." }) })) : filtered.length === 0 ? (_jsx("tr", { children: _jsx("td", { colSpan: tableColSpan, className: "px-5 py-8 text-center text-muted-foreground", children: "Nenhuma sa\u00EDda encontrada." }) })) : (pagedFiltered.map((s, i) => {
                                         const rowMeta = pageRowMetaBySaidaId.get(String(s.id)) || {};
                                         const { cancelada = false, expedicaoStatus = null, agendamento = null, transporteRegistrado = false, isValidated = false, hideDias = false, quantidadeLabel = "-", produtosLabel = "—", slotRef = "", } = rowMeta;
                                         const isNova = trackNewFromPainel && isNew(s.id);

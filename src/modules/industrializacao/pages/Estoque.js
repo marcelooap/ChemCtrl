@@ -29,6 +29,8 @@ import moment from 'moment';
 import { fmtNumber, fmtCurrency, fmtDate, fmtDateTime } from '@/i18n/formatters';
 import { translateStockDestination } from '@/i18n/domainMaps';
 import { calcPackagingQty } from '@industrializacao/lib/stockUtils';
+import { deductStock, restoreStock } from '@industrializacao/lib/stockRpc';
+import { comCompensacao } from '@shared/lib/compensacao';
 import { createEmptyMpItem, parseJsonArray, buildMpStockPayload, validateMpStockForm, parseLocaleNumber, } from '@industrializacao/lib/mpStockForm';
 import { tankEntriesFromDestinos, syncIndContainersFromMpTankEntries, } from '@industrializacao/lib/syncIndTankagemFromValidacao';
 import { applyReceiptEditToProductionMp, applyReceiptEditToSupplyHistory, parseDensity, } from '@industrializacao/lib/productionViewUtils';
@@ -101,6 +103,7 @@ export default function Estoque() {
     const [exporting, setExporting] = useState(false);
     const [highlightId, setHighlightId] = useState(null);
     const highlightRef = useRef(null);
+    const deletingMovementRef = useRef(false);
     const [blockTarget, setBlockTarget] = useState(null);
     const [unblockTarget, setUnblockTarget] = useState(null);
     const { toast } = useToast();
@@ -133,7 +136,12 @@ export default function Estoque() {
                 mp_code: o.mp_code || o.codigo,
                 mp_name: o.mp_name || o.produto,
                 client: o.cliente_nome || '',
-                density: defaultReceiptMpDensity({ recipes, mpCode: o.mp_code || o.codigo, clientNome: o.cliente_nome, catalogDensity: o.mp_density }),
+                density: defaultReceiptMpDensity({
+                    recipes,
+                    mpCode: o.mp_code || o.codigo,
+                    clientNome: o.cliente_nome,
+                    catalogDensity: o.mp_density,
+                }),
             },
         }));
         const seen = new Set(fromCatalog.map((o) => String(o.value).toLowerCase()));
@@ -151,7 +159,12 @@ export default function Estoque() {
                         mp_code: mp.mp_code || '',
                         mp_name: mp.mp_name || '',
                         client: r.client || '',
-                        density: defaultReceiptMpDensity({ recipes, mpCode: mp.mp_code, clientNome: r.client, catalogDensity: mp.mp_density }),
+                        density: defaultReceiptMpDensity({
+                            recipes,
+                            mpCode: mp.mp_code,
+                            clientNome: r.client,
+                            catalogDensity: mp.mp_density,
+                        }),
                     },
                 });
             });
@@ -410,7 +423,12 @@ export default function Estoque() {
                             for (const mp of mps) {
                                 if (mp.stock_id !== editing.id)
                                     continue;
-                                if (applyReceiptEditToProductionMp(mp, liveStock, { lotChanged, unitChanged, densityChanged, newLot })) {
+                                if (applyReceiptEditToProductionMp(mp, liveStock, {
+                                    lotChanged,
+                                    unitChanged,
+                                    densityChanged,
+                                    newLot,
+                                })) {
                                     changed = true;
                                 }
                             }
@@ -426,7 +444,11 @@ export default function Estoque() {
                         }
                     }
                     catch (syncErr) {
-                        toast({ title: t('rawMaterialStock.messages.productionSyncFailed'), description: syncErr.message, variant: 'destructive' });
+                        toast({
+                            title: t('rawMaterialStock.messages.productionSyncFailed'),
+                            description: syncErr.message,
+                            variant: 'destructive',
+                        });
                     }
                 }
             }
@@ -508,20 +530,45 @@ export default function Estoque() {
     const openMovementView = (movement) => setViewingMovement(movement);
     const removeMovement = (movement) => setDeleteMovementTarget(movement);
     const confirmDeleteMovement = async () => {
-        if (!deleteMovementTarget)
+        if (!deleteMovementTarget || deletingMovementRef.current)
             return;
-        const movement = deleteMovementTarget;
+        deletingMovementRef.current = true;
+        try {
+            await deleteMovementAndRestore(deleteMovementTarget);
+        }
+        catch (err) {
+            toast({ title: t('errors.saveFailed'), description: err?.message, variant: 'destructive' });
+            reloadAfterMovement();
+        }
+        finally {
+            deletingMovementRef.current = false;
+        }
+    };
+    const deleteMovementAndRestore = async (movement) => {
         const qty = parseFloat(movement.quantity) || 0;
         const stock = items.find((s) => s.id === movement.stock_id);
-        if (stock && qty > 0) {
-            const restoredBalance = (parseFloat(stock.current_stock) || 0) + qty;
-            const patch = { current_stock: restoredBalance };
-            if (stock.packaging_capacity) {
-                patch.packaging_quantity = calcPackagingQty(restoredBalance, stock.packaging_capacity);
-            }
-            await base44.entities.RawMaterialStock.update(stock.id, patch);
+        // Já excluída em outra aba ou por outro usuário: devolver de novo duplicaria o saldo.
+        const atual = await base44.entities.StockMovement.get(movement.id).catch(() => null);
+        if (!atual?.id) {
+            setDeleteMovementTarget(null);
+            throw new Error('Esta movimentação não foi encontrada. O saldo não foi alterado.');
         }
-        await base44.entities.StockMovement.delete(movement.id);
+        await comCompensacao(async (compensacao) => {
+            let restored = null;
+            if (stock && qty > 0) {
+                // Soma no banco: o saldo da tela pode estar desatualizado.
+                restored = await restoreStock(stock.id, qty);
+                compensacao.registrar('devolução do saldo', () => deductStock(stock.id, qty));
+            }
+            await base44.entities.StockMovement.delete(movement.id);
+            if (restored && stock.packaging_capacity) {
+                await base44.entities.RawMaterialStock.update(stock.id, {
+                    packaging_quantity: calcPackagingQty(Number(restored.balance_after), stock.packaging_capacity),
+                }).catch((err) => {
+                    console.error('[Estoque] Quantidade de embalagens não atualizada:', err);
+                });
+            }
+        });
         setDeleteMovementTarget(null);
         reloadAfterMovement();
         toast({

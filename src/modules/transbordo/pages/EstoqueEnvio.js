@@ -19,14 +19,14 @@ import { mergeTankasUnificadas, buildIndTankaDetalhe, } from "@transbordo/lib/ta
 import { sumReservadoForProdutoCliente, } from "@painel/lib/materialReservas";
 import { ORIGEM_INDUSTRIALIZACAO, ORIGEM_TRANSBORDO, buildVasilhameReservaChave, getVasilhameEmbalagensDisponiveis, getVasilhameReservaAtiva, isVasilhameReservado, resolveVasilhameQuantidadeReservada, sumReservadoVasilhamesConteudo, } from "@painel/lib/vasilhameReservas";
 import { containerClientMatches } from "@transbordo/lib/saidaOrigem";
-import { getDominantLote, repairVasilhameComposicao, unifyDuplicateVasilhames, normalizeVasilhameLote } from "@transbordo/lib/vasilhameComposicao";
-import { relinkSaidasVasilhameIds } from "@transbordo/lib/vasilhameSaidaLink";
+import { getDominantLote, repairVasilhameComposicao, normalizeVasilhameLote } from "@transbordo/lib/vasilhameComposicao";
+import { criarMonitorGravacoes } from "@shared/lib/monitorGravacoes";
 import { formatQuantidade, formatVolume, roundVolume, parseDensidade, } from "@transbordo/lib/format";
 import { agregadoCoversPhysicalSlot, applyAce75EstoqueEnvioAjuste, applyPhasetreat19472EstoqueEnvioAjuste, collectControleQualidadeLotes, aggregateEstoqueEnvioProdutos, collectEstoqueEnvioFontes, estoqueEnvioGrupoKey, resolveSaldoTankaEstoqueEnvio, } from "@transbordo/lib/estoqueEnvioProdutos";
 import { getLatestRecipeForProduct, normalizeProductMatchKey, } from "@industrializacao/lib/recipeRevisions";
 import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
 import { buildMateriaPrimaIndex, buildPlacaCapacidadeStats, collectTankIdentityNames, isEstoqueEnvioEmbaladoUnitario, isMateriaPrimaProduto, mapIndContainersForEstoqueEnvio, matchesCapacidadePadrao, resolveQuantidadeFisicaVasilhame, resolveVasilhameCapacidade, } from "@transbordo/lib/estoqueEnvioVasilhames";
-import { listAllAjustesManuais } from "@transbordo/lib/estoqueAjusteManual";
+import { listAllAjustesManuaisComAviso } from "@transbordo/lib/estoqueAjusteManual";
 const PRODUCT_COLORS = [
     "#90EE90", "#87CEEB", "#DDA0DD", "#F0E68C", "#FFB6C1",
     "#E6E6FA", "#98FB98", "#FABD74", "#B0E0E6", "#DEB887",
@@ -172,7 +172,7 @@ export default function EstoqueEnvio() {
                     listTankas(),
                     entities.clientes.list("nome", { select: "id,nome" }),
                     entities.materialReservas.filter({ status: "ativa" }).catch(() => []),
-                    listAllAjustesManuais().catch(() => []),
+                    listAllAjustesManuaisComAviso(),
                 ]);
                 if (cancelled)
                     return;
@@ -253,15 +253,15 @@ export default function EstoqueEnvio() {
                         setIndStockReady(false);
                     }
                 })();
-                // Reparo legado de vasilhames roda em segundo plano no máximo 1x por sessão.
-                if (!EstoqueEnvio._vasilhameRepairRan) {
-                    EstoqueEnvio._vasilhameRepairRan = true;
+                // Composição ajustada só na tela; nada é gravado ao abrir.
+                {
                     void (async () => {
                         try {
-                            const { kept, deletedIds } = await unifyDuplicateVasilhames(vasilhamesInitial, entities, { beforeDelete: relinkSaidasVasilhameIds });
-                            let vasilhamesOk = deletedIds.length > 0 ? kept : vasilhamesInitial;
-                            let changed = deletedIds.length > 0;
-                            const repaired = [...vasilhamesOk];
+                            const { entities: somenteTela } = criarMonitorGravacoes(entities, {
+                                seed: { vasilhames: vasilhamesInitial },
+                            });
+                            let changed = false;
+                            const repaired = [...vasilhamesInitial];
                             const targets = [];
                             repaired.forEach((v, idx) => {
                                 if ((v.status || "No Pátio") === "No Pátio" &&
@@ -276,7 +276,7 @@ export default function EstoqueEnvio() {
                                 const results = await Promise.all(slice.map(async ({ idx, v }) => ({
                                     idx,
                                     v,
-                                    next: await repairVasilhameComposicao(v, trans, entities),
+                                    next: await repairVasilhameComposicao(v, trans, somenteTela),
                                 })));
                                 for (const r of results) {
                                     if (r.next !== r.v)
@@ -971,7 +971,8 @@ export default function EstoqueEnvio() {
                     saldoTanka = roundVolume(saldoTanka * scale);
                     saldoAtual = roundVolume(saldoEmbalado + saldoTanque + saldoTanka);
                 }
-                if (hasTankaFisica && !isUnidadeVolumeEntrada(unidadeLivro)) {
+                if (hasTankaFisica &&
+                    !isUnidadeVolumeEntrada(unidadeLivro)) {
                     saldoAtual = Math.round(saldoAtual);
                 }
                 const saldoFinal = Math.max(0, hasTankaFisica && !isUnidadeVolumeEntrada(unidadeLivro)

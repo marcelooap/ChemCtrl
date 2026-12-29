@@ -250,9 +250,9 @@ export function buildEstoqueEmbaladoFromDestino({
 }
 
 /** Remove estoque gerado por um transbordo (edit/delete). */
-export async function deleteEstoqueDoTransbordo(transbordoId) {
+export async function deleteEstoqueDoTransbordo(transbordoId, entitiesApi = entities) {
   if (!transbordoId) return;
-  await entities.estoque.deleteMany({
+  await entitiesApi.estoque.deleteMany({
     transbordo_id: transbordoId,
   });
 }
@@ -314,11 +314,11 @@ export async function migrateVasilhamesEmbaladosParaEstoque() {
  * Move bombonas/tambores/IBC do Estoque Embalado para a tela de Vasilhames
  * e remove os registros correspondentes do estoque.
  */
-export async function migrateEstoqueEmbaladoParaVasilhames() {
+export async function migrateEstoqueEmbaladoParaVasilhames(entitiesApi = entities) {
   const [estoqueList, vasilhames, transbordos] = await Promise.all([
-    entities.estoque.list(),
-    entities.vasilhames.list(),
-    entities.transbordos.list(),
+    entitiesApi.estoque.list(),
+    entitiesApi.vasilhames.list(),
+    entitiesApi.transbordos.list(),
   ]);
 
   const candidatos = (estoqueList || []).filter(isEstoqueEmbalagemUnitaria);
@@ -472,11 +472,11 @@ export async function migrateEstoqueEmbaladoParaVasilhames() {
   }
 
   if (toCreate.length > 0) {
-    await entities.vasilhames.bulkCreate(toCreate);
+    await entitiesApi.vasilhames.bulkCreate(toCreate);
   }
 
   for (const id of toDeleteIds) {
-    await entities.estoque.delete(id);
+    await entitiesApi.estoque.delete(id);
   }
 
   return {
@@ -680,8 +680,8 @@ function unitarioTotalsForMerge(v) {
  * Consolida no banco bombonas/IBC/tambores duplicados do mesmo OP + tipo
  * (No Pátio e Expedido). Legado: N linhas "01 x …" → 1 linha "0N x …".
  */
-export async function consolidateUnitarioVasilhamesDuplicados() {
-  const list = await entities.vasilhames.list();
+export async function consolidateUnitarioVasilhamesDuplicados(entitiesApi = entities) {
+  const list = await entitiesApi.vasilhames.list();
   const candidatos = (list || []).filter((v) =>
     isDestinoEstoqueEmbalado(v.tipo || "")
   );
@@ -723,7 +723,7 @@ export async function consolidateUnitarioVasilhamesDuplicados() {
       null;
 
     const consolidatedComp = consolidated.composicao || [];
-    await entities.vasilhames.update(primary.id, {
+    await entitiesApi.vasilhames.update(primary.id, {
       volume: consolidated.volume,
       peso_liquido: consolidated.peso_liquido,
       peso_bruto: consolidated.peso_bruto,
@@ -751,7 +751,7 @@ export async function consolidateUnitarioVasilhamesDuplicados() {
 
     for (const o of others) {
       replacements.push({ from: o.id, to: primary.id });
-      await entities.vasilhames.delete(o.id);
+      await entitiesApi.vasilhames.delete(o.id);
       deleted += 1;
     }
     mergedGroups += 1;
@@ -767,7 +767,7 @@ export async function consolidateUnitarioVasilhamesDuplicados() {
   }
 
   if (replacements.length > 0) {
-    await relinkSaidasVasilhameIds(replacements);
+    await relinkSaidasVasilhameIds(replacements, entitiesApi);
   }
 
   return { mergedGroups, deleted, details };
@@ -780,7 +780,8 @@ export async function consolidateUnitarioVasilhamesDuplicados() {
  */
 export async function splitConsolidatedUnitarioVasilhames(
   vasilhames = [],
-  transbordos = []
+  transbordos = [],
+  entitiesApi = entities
 ) {
   let updated = 0;
   let created = 0;
@@ -882,7 +883,7 @@ export async function splitConsolidatedUnitarioVasilhames(
         },
       ];
 
-      await entities.vasilhames.update(primary.id, {
+      await entitiesApi.vasilhames.update(primary.id, {
         placa: buildPlacaEmbalagens(firstGroup.qtd || 1, tipo),
         barril: "",
         volume: firstGroup.volume,
@@ -932,7 +933,7 @@ export async function splitConsolidatedUnitarioVasilhames(
       }));
 
       if (toCreate.length > 0) {
-        await entities.vasilhames.bulkCreate(toCreate);
+        await entitiesApi.vasilhames.bulkCreate(toCreate);
         created += toCreate.length;
       }
     }
@@ -946,8 +947,8 @@ export async function splitConsolidatedUnitarioVasilhames(
  * - Nº Barril vazio (exibe "—")
  * - Placa no padrão "04 x Bombonas de 200 L"
  */
-export async function normalizeBarrilEmbalagensUnitarias() {
-  const list = await entities.vasilhames.list();
+export async function normalizeBarrilEmbalagensUnitarias(entitiesApi = entities) {
+  const list = await entitiesApi.vasilhames.list();
   const toFix = [];
 
   for (const v of list || []) {
@@ -976,7 +977,7 @@ export async function normalizeBarrilEmbalagensUnitarias() {
     return { updated: 0 };
   }
 
-  await entities.vasilhames.bulkUpdate(toFix);
+  await entitiesApi.vasilhames.bulkUpdate(toFix);
   return { updated: toFix.length };
 }
 

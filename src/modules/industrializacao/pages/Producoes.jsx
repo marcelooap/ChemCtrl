@@ -23,7 +23,6 @@ import ProductionViewDialog from '@industrializacao/components/production/Produc
 import FractionalBadge from '@industrializacao/components/production/FractionalBadge';
 import { isComplementPending } from '@industrializacao/lib/fractionalSupply';
 import {
-  healStaleFractionalMpVolumes,
   resolveProductionRecipe,
   syncFractionalVolumesAfterMpChange,
 } from '@industrializacao/lib/syncProductionMpVolumes';
@@ -41,6 +40,8 @@ import moment from 'moment';
 import { usePermissions } from '@industrializacao/lib/rbac/PermissionProvider';
 import { RBAC_ADMIN_SLUG } from '@industrializacao/lib/rbac/permissionCatalog';
 import { deductStock, restoreStock, restoreStockFromMaterials } from '@industrializacao/lib/stockRpc';
+import { lerAtual, mesmasMateriasPrimas } from '@industrializacao/lib/lerAtual';
+import { comCompensacao } from '@shared/lib/compensacao';
 import {
   healProductionsCanceledByCqReject,
   syncOrderFromProductions,
@@ -126,8 +127,6 @@ export default function Producoes() {
   const [qrToken, setQrToken] = useState(null);
   const [qrLabel, setQrLabel] = useState('');
   const openViewRequestRef = useRef(0);
-  const viewingRef = useRef(null);
-  viewingRef.current = viewing;
 
   // Corrige legado: OP Cancelado por CQ Reprovado → Finalizado (ex.: OP146).
   // A chave vive no módulo: reabrir a tela na mesma sessão não repete o reparo
@@ -150,43 +149,6 @@ export default function Producoes() {
       });
   }, [productions, load]);
 
-  // MP editada sem recálculo: aponta o volume das MPs atuais e realinha embalagens.
-  useEffect(() => {
-    if (!productions?.length || !recipes?.length) return undefined;
-    let cancelled = false;
-    healStaleFractionalMpVolumes({
-      entities: base44.entities,
-      productions,
-      recipes,
-      containers,
-      origins: containerOrigins,
-      transfers,
-    })
-      .then(async (count) => {
-        if (cancelled || !count) return;
-        await Promise.all([
-          load?.(),
-          refreshContainers?.(),
-          refreshOrigins?.(),
-        ]);
-        const current = viewingRef.current;
-        if (!current?.id) return;
-        try {
-          const full = await base44.entities.Production.get(current.id);
-          if (cancelled || !full) return;
-          setViewing(full);
-          applyPackagingState(full, containers, containerOrigins);
-        } catch (_err) {
-          /* a lista recarregada já reflete o apontado corrigido */
-        }
-      })
-      .catch((err) => {
-        console.error('[Producoes] Falha ao realinhar volume após edição de MP:', err);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [productions, recipes, containers, containerOrigins, transfers, load, refreshContainers, refreshOrigins]);
   const { toast } = useToast();
   const navigate = useNavigate();
 
@@ -273,6 +235,7 @@ export default function Producoes() {
   }, [filtered]);
   const fmt = (n) => fmtNumber(n, { minimumFractionDigits: 0 }, i18n.language);
   const fmtMoney = (n) => fmtCurrency(n, 'BRL', i18n.language);
+  const cancelandoRef = useRef(false);
   const savePkg = async () => {
     const price = parseFloat(unitPrice) || 0;
     const totalValue = price * (editingPkg.mass || 0);
@@ -286,6 +249,11 @@ export default function Producoes() {
     if (clientOrder.trim()) updates.client_order = clientOrder.trim();
 
     setSavingPkg(true);
+    const falhas = [];
+    const anotarFalha = (oQue) => (err) => {
+      console.error(`[Producoes] Falha ao atualizar ${oQue}:`, err);
+      if (!falhas.includes(oQue)) falhas.push(oQue);
+    };
     try {
       await base44.entities.Production.update(editingPkg.id, updates);
 
@@ -293,23 +261,23 @@ export default function Producoes() {
         const syncedClientOrder = clientOrder.trim();
         const opNum = editingPkg.op_number;
         if (editingPkg.order_id) {
-          await base44.entities.Order.update(editingPkg.order_id, { client_order: syncedClientOrder }).catch(() => {});
+          await base44.entities.Order.update(editingPkg.order_id, { client_order: syncedClientOrder }).catch(anotarFalha('o pedido'));
           // Propaga para todas as OPs do mesmo pedido (campo denormalizado)
           await base44.entities.Production.updateMany(
             { order_id: editingPkg.order_id },
             { client_order: syncedClientOrder }
-          ).catch(() => {});
+          ).catch(anotarFalha('as demais OPs do pedido'));
         }
         const allQR = await base44.entities.QualityResult.filter({ production_id: editingPkg.id });
         await Promise.all(
           allQR.map((qr) =>
-            base44.entities.QualityResult.update(qr.id, { op_number: opNum }).catch(() => {})
+            base44.entities.QualityResult.update(qr.id, { op_number: opNum }).catch(anotarFalha('os resultados de CQ'))
           )
         );
         const allC = containers.filter((c) => c.op_number === opNum);
         await Promise.all(
           allC.map((c) =>
-            base44.entities.Container.update(c.id, { op_number: opNum }).catch(() => {})
+            base44.entities.Container.update(c.id, { op_number: opNum }).catch(anotarFalha('os vasilhames'))
           )
         );
       }
@@ -325,7 +293,15 @@ export default function Producoes() {
         })
       );
       setShowEditPkg(false);
-      toast({ title: t('production.messages.updated') });
+      if (falhas.length > 0) {
+        toast({
+          title: `OP salva, mas não foi possível atualizar ${falhas.join(', ')}`,
+          description: 'Salve novamente para completar a atualização.',
+          variant: 'destructive',
+        });
+      } else {
+        toast({ title: t('production.messages.updated') });
+      }
     } catch (err) {
       toast({ title: t('production.messages.updateError'), description: err.message, variant: 'destructive' });
     } finally {
@@ -336,7 +312,7 @@ export default function Producoes() {
   const canCancel = (status) => ['Aguardando Início', 'Em Produção'].includes(status);
 
   const saveMpQuantities = async (updatedMps) => {
-    if (!viewing) return;
+    if (!viewing || savingMp) return;
 
     if (updatedMps.some((m) => !m.stock_id)) {
       toast({
@@ -345,6 +321,25 @@ export default function Producoes() {
         variant: 'destructive',
       });
       throw new Error('missing_lot');
+    }
+
+    // A diferença de estoque é calculada sobre as MPs da tela: elas precisam ser
+    // as mesmas do banco, ou o saldo seria baixado ou devolvido duas vezes.
+    try {
+      const atual = await lerAtual(base44.entities, 'Production', viewing.id);
+      if (
+        atual.status !== viewing.status
+        || !mesmasMateriasPrimas(atual.raw_materials_used, viewing.raw_materials_used)
+      ) {
+        throw new Error('Esta OP foi alterada por outro usuário. Feche e abra novamente. Nada foi gravado.');
+      }
+    } catch (err) {
+      toast({
+        title: t('production.messages.updateError'),
+        description: err?.message,
+        variant: 'destructive',
+      });
+      throw err;
     }
 
     const oldMps = parseArr(viewing.raw_materials_used);
@@ -388,21 +383,14 @@ export default function Producoes() {
 
     setSavingMp(true);
     try {
-      for (const stockId of stockIds) {
-        const oldQty = oldByStock[stockId] || 0;
-        const newQty = newByStock[stockId] || 0;
-        const delta = newQty - oldQty;
-        if (Math.abs(delta) < 0.0005) continue;
-
-        const stock = stocks.find((s) => s.id === stockId);
-        if (!stock) continue;
-
-        if (delta > 0) {
-          await deductStock(stockId, delta);
-        } else {
-          await restoreStock(stockId, Math.abs(delta));
-        }
-      }
+      const deltas = [...stockIds]
+        .map((stockId) => ({
+          stockId,
+          delta: (newByStock[stockId] || 0) - (oldByStock[stockId] || 0),
+        }))
+        .filter(({ delta }) => Math.abs(delta) >= 0.0005)
+        // Baixas primeiro: são as que o banco pode recusar por falta de saldo.
+        .sort((a, b) => b.delta - a.delta);
 
       const normalized = updatedMps.map((m) => {
         const stock = m.stock_id ? stocks.find((s) => s.id === m.stock_id) : null;
@@ -417,14 +405,27 @@ export default function Producoes() {
         };
       });
 
-      await base44.entities.Production.update(viewing.id, {
-        raw_materials_used: normalized,
+      await comCompensacao(async (compensacao) => {
+        for (const { stockId, delta } of deltas) {
+          const qty = Math.abs(delta);
+          if (delta > 0) {
+            await deductStock(stockId, qty);
+            compensacao.registrar('baixa de matéria-prima', () => restoreStock(stockId, qty));
+          } else {
+            await restoreStock(stockId, qty);
+            compensacao.registrar('devolução de matéria-prima', () => deductStock(stockId, qty));
+          }
+        }
+        await base44.entities.Production.update(viewing.id, {
+          raw_materials_used: normalized,
+        });
       });
 
       let nextProduction = { ...viewing, raw_materials_used: normalized };
       let nextContainers = containers;
       let nextOrigins = containerOrigins;
 
+      let volumeErr = null;
       if (viewing.fractional_supply) {
         const synced = await syncFractionalVolumesAfterMpChange({
           entities: base44.entities,
@@ -434,6 +435,10 @@ export default function Producoes() {
           origins: containerOrigins,
           transfers,
           forcePackaging: true,
+        }).catch((err) => {
+          console.error('[Producoes] Falha ao recalcular volume da OP:', err);
+          volumeErr = err;
+          return {};
         });
         nextProduction = synced.production || nextProduction;
         nextContainers = synced.containers || nextContainers;
@@ -446,7 +451,15 @@ export default function Producoes() {
       );
       applyPackagingState(nextProduction, nextContainers, nextOrigins);
       load();
-      toast({ title: t('production.messages.mpUpdated') });
+      if (volumeErr) {
+        toast({
+          title: 'Matérias-primas salvas, mas o volume da OP não foi recalculado',
+          description: volumeErr?.message,
+          variant: 'destructive',
+        });
+      } else {
+        toast({ title: t('production.messages.mpUpdated') });
+      }
     } catch (err) {
       toast({
         title: t('production.messages.updateError'),
@@ -460,10 +473,11 @@ export default function Producoes() {
   };
 
   const confirmCancel = async () => {
-    if (!cancelTarget) return;
+    if (!cancelTarget || cancelandoRef.current) return;
+    cancelandoRef.current = true;
     try {
       // A listagem usa projeção sem raw_materials_used — buscar OP completa antes de devolver MP.
-      const fullOp = await base44.entities.Production.get(cancelTarget.id);
+      const fullOp = await lerAtual(base44.entities, 'Production', cancelTarget.id);
       if (fullOp?.status === 'Cancelado') {
         toast({
           title: t('production.cancel.error'),
@@ -477,12 +491,31 @@ export default function Producoes() {
         return;
       }
 
-      await restoreStockFromMaterials(fullOp.raw_materials_used);
+      if (!canCancel(fullOp?.status)) {
+        load();
+        throw new Error(`A OP está em "${fullOp?.status}" e não pode mais ser cancelada. Nada foi gravado.`);
+      }
 
-      // Cancelar OP; depois recalcular o pedido só com OPs Finalizado / abertas
-      await base44.entities.Production.update(cancelTarget.id, {
-        status: 'Cancelado',
-        end_time: fullOp.end_time || cancelTarget.end_time || new Date().toISOString(),
+      await comCompensacao(async (compensacao) => {
+        // Cancela primeiro, e só se o status não mudou desde a leitura: duas
+        // pessoas cancelando ao mesmo tempo não devolvem a MP duas vezes.
+        const { modified } = await base44.entities.Production.updateMany(
+          { id: cancelTarget.id, status: fullOp.status },
+          {
+            status: 'Cancelado',
+            end_time: fullOp.end_time || cancelTarget.end_time || new Date().toISOString(),
+          }
+        );
+        if (!modified) {
+          throw new Error('A OP foi alterada por outro usuário. Atualize a página. Nada foi gravado.');
+        }
+        compensacao.registrar('cancelamento da OP', () =>
+          base44.entities.Production.update(cancelTarget.id, {
+            status: fullOp.status,
+            end_time: fullOp.end_time || null,
+          })
+        );
+        await restoreStockFromMaterials(fullOp.raw_materials_used, compensacao);
       });
 
       const orderId = fullOp.order_id || cancelTarget.order_id;
@@ -512,6 +545,8 @@ export default function Producoes() {
         description: err?.message,
         variant: 'destructive',
       });
+    } finally {
+      cancelandoRef.current = false;
     }
   };
 

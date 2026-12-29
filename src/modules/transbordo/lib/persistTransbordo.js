@@ -37,6 +37,8 @@ import {
   volumeGravadoComoMassa,
 } from '@transbordo/lib/vasilhameOrigemTransbordo';
 import { relinkSaidasVasilhameIds } from '@transbordo/lib/vasilhameSaidaLink';
+import { entidadesComDesfazer } from '@transbordo/lib/gravacoesComDesfazer';
+import { comCompensacao } from '@shared/lib/compensacao';
 import { relinkReservasVasilhamesTransbordo } from '@painel/lib/vasilhameReservas';
 import { allocateTransbordoCodigo } from '@transbordo/lib/allocateBusinessCodes';
 import { computeNextGlobalTCode } from '@shared/services/transbordosMappers';
@@ -142,7 +144,7 @@ function isMissingOperadorUsuarioColumn(err) {
   );
 }
 
-async function saveTransbordoRow(payload, editingId) {
+async function saveTransbordoRow(entities, payload, editingId) {
   try {
     if (editingId) return await entities.transbordos.update(editingId, payload);
     return await entities.transbordos.create(payload);
@@ -364,6 +366,7 @@ export async function revertTopUpsDoTransbordo({
   densFallback = 0,
   produtoFiltrado = false,
   filtroExtras = {},
+  db = entities,
 }) {
   if (!transbordo) return;
   const codigo = transbordo.codigo_transbordo;
@@ -424,14 +427,14 @@ export async function revertTopUpsDoTransbordo({
     if (candidate.transbordo_id === transbordo.id && hasForeignSlice) {
       patch.transbordo_id = null;
     }
-    const reverted = await entities.vasilhames.update(candidate.id, patch);
+    const reverted = await db.vasilhames.update(candidate.id, patch);
     candidate.volume = newVol;
     candidate.composicao = cleaned;
     if (patch.transbordo_id === null) candidate.transbordo_id = null;
 
     if (produtoFiltrado) {
       await upsertFiltracaoForVasilhame(
-        entities,
+        db,
         reverted || {
           ...candidate,
           volume: newVol,
@@ -451,7 +454,7 @@ export async function revertTopUpsDoTransbordo({
  */
 async function syncFracionadoDosDestinos(
   destinos = [],
-  { produtoFiltrado = false, filtroExtras = {}, codigo = "", transbordoId = null } = {}
+  { produtoFiltrado = false, filtroExtras = {}, codigo = "", transbordoId = null, db = entities } = {}
 ) {
   const byKey = new Map();
   for (const d of destinos) {
@@ -461,7 +464,7 @@ async function syncFracionadoDosDestinos(
   }
   if (byKey.size === 0) return;
 
-  const rows = await entities.vasilhames.list();
+  const rows = await db.vasilhames.list();
   for (const row of rows || []) {
     if ((row.tipo || "Vasilhame") !== "Vasilhame") continue;
     if ((row.status || "No Pátio") !== "No Pátio" || row.data_saida) continue;
@@ -473,10 +476,10 @@ async function syncFracionadoDosDestinos(
       capacidadeOperacionalDoTanque(row, row.volume)
     );
     if (Boolean(row.fracionado) === fracionado) continue;
-    const updated = await entities.vasilhames.update(row.id, { fracionado });
+    const updated = await db.vasilhames.update(row.id, { fracionado });
     const next = updated || { ...row, fracionado };
     if (produtoFiltrado && fracionado !== true) {
-      await upsertFiltracaoForVasilhame(entities, next, {
+      await upsertFiltracaoForVasilhame(db, next, {
         codigo: codigo || next.codigo || "",
         transbordo_id: transbordoId || next.transbordo_id || null,
         ...filtroExtras,
@@ -622,7 +625,7 @@ export async function allocateNextTransbordoCodigo(transbordos = []) {
  * Persiste transbordo + vasilhames/FIFO/estoque (mesma regra da tela Transbordo).
  * @returns {Promise<object>} transbordo salvo
  */
-export async function persistTransbordo({
+async function gravarTransbordo({
   data,
   editingTransbordo = null,
   transbordos = [],
@@ -632,7 +635,7 @@ export async function persistTransbordo({
   validacoesPendentes = [],
   excludeValidacaoId = null,
   ajustes = [],
-}) {
+}, entities) {
       const editingIdEarly = editingTransbordo?.id || data?.id || null;
 
       // Se o lote declarado não cobre o volume mas a tanka tem saldo total,
@@ -921,9 +924,10 @@ export async function persistTransbordo({
           densFallback: dens,
           produtoFiltrado,
           filtroExtras,
+          db: entities,
         });
 
-        savedTransbordo = await saveTransbordoRow(payload, editingId);
+        savedTransbordo = await saveTransbordoRow(entities, payload, editingId);
         // Ids atuais, antes de recriar: saídas já validadas apontam para eles.
         // Mantém os registros antigos no banco até os novos serem criados com sucesso
         // para evitar perda total dos vasilhames em caso de falha/timeout no bulkCreate.
@@ -931,20 +935,15 @@ export async function persistTransbordo({
           (v) => v?.transbordo_id && v.transbordo_id === editingId
         );
         // Preserva SAE/partículas antes do delete+recreate (evita voltar a Pendente).
-        try {
-          filtracaoAnalisesPreservadas = await snapshotFiltracaoAnalises(entities, {
-            vasilhameIds: previousOwned.map((v) => v.id).filter(Boolean),
-            transbordoId: editingId,
-          });
-        } catch (err) {
-          console.error(
-            "[Transbordo] Falha ao preservar análises de filtração na reedição:",
-            err
-          );
-        }
+        // Sem essa cópia a análise já lançada seria perdida: a falha interrompe a edição.
+        filtracaoAnalisesPreservadas = await snapshotFiltracaoAnalises(entities, {
+          vasilhameIds: previousOwned.map((v) => v.id).filter(Boolean),
+          transbordoId: editingId,
+        });
       } else {
         codigo = await allocateTransbordoCodigo(transbordos);
         savedTransbordo = await saveTransbordoRow(
+          entities,
           {
             ...payload,
             codigo_transbordo: codigo,
@@ -1233,8 +1232,8 @@ export async function persistTransbordo({
         }
         if (replacements.length > 0) {
           await Promise.all([
-            relinkSaidasVasilhameIds(replacements),
-            relinkReservasVasilhamesTransbordo(replacements),
+            relinkSaidasVasilhameIds(replacements, entities),
+            relinkReservasVasilhamesTransbordo(replacements, entities),
           ]);
         }
       }
@@ -1252,7 +1251,7 @@ export async function persistTransbordo({
           await entities.vasilhames.delete(oldId);
         }
         await entities.filtracoes.deleteMany({ transbordo_id: editingId });
-        await deleteEstoqueDoTransbordo(editingId);
+        await deleteEstoqueDoTransbordo(editingId, entities);
       }
 
       if (produtoFiltrado && createdVasilhames.length > 0) {
@@ -1284,8 +1283,8 @@ export async function persistTransbordo({
       const afterSave = await entities.vasilhames.list();
       await unifyDuplicateVasilhames(afterSave, entities, {
         beforeDelete: async (pairs) => {
-          await relinkSaidasVasilhameIds(pairs);
-          await relinkReservasVasilhamesTransbordo(pairs);
+          await relinkSaidasVasilhameIds(pairs, entities);
+          await relinkReservasVasilhamesTransbordo(pairs, entities);
         },
       });
       await syncFracionadoDosDestinos(destinosOperacionais, {
@@ -1293,6 +1292,7 @@ export async function persistTransbordo({
         filtroExtras,
         codigo,
         transbordoId: savedTransbordo.id,
+        db: entities,
       });
 
       // Origem tankagem: baixa volume + composição no vasilhame (parcial ou total)
@@ -1316,23 +1316,74 @@ export async function persistTransbordo({
         dataSaida: payload.data,
       });
 
-      await syncEstoqueSaldos(affectedEstoqueIds);
+  return { savedTransbordo, affectedEstoqueIds, produtoFiltrado, filtroEmUso };
+}
 
-      // Top-up e unificação de placa alteram o tanque depois do espelho inicial.
-      // Realinha o volume da filtração ao conteúdo que a tela de Vasilhames exibe.
-      try {
-        const vasilhamesFinais = await entities.vasilhames.list();
-        await alignFiltracoesComVasilhames(entities, {
-          vasilhames: vasilhamesFinais,
-          transbordos,
-        });
-        if (produtoFiltrado && filtroEmUso) {
-          await vincularFiltroPendenteAoFiltroEmUso(entities, filtroEmUso);
-        }
-      } catch (err) {
-        console.error("[Transbordo] Falha ao alinhar volume das filtrações:", err);
-      }
+/**
+ * Grava o transbordo e tudo o que depende dele. Se uma etapa falha, as anteriores
+ * são desfeitas. O saldo do estoque é derivado e vem depois: se só ele falhar, o
+ * transbordo está gravado e o retorno traz `avisos`, para ninguém lançar de novo.
+ */
+export async function persistTransbordo(params) {
+  const editingId = params.editingTransbordo?.id || null;
+  let entrada = params;
+  if (editingId) {
+    // A lista da tela pode estar desatualizada; desfazer aportes sobre ela erraria o volume.
+    const [atual, vasilhames] = await Promise.all([
+      transbordoAtual(params.editingTransbordo),
+      entities.vasilhames.list(),
+    ]);
+    entrada = { ...params, editingTransbordo: atual, vasilhames };
+  }
+
+  const { savedTransbordo, affectedEstoqueIds, produtoFiltrado, filtroEmUso } =
+    await comCompensacao((compensacao) =>
+      gravarTransbordo(entrada, entidadesComDesfazer(entities, compensacao))
+    );
+
+  const avisos = await atualizarSaldosAposTransbordo(affectedEstoqueIds);
+
+  // Top-up e unificação de placa alteram o tanque depois do espelho inicial.
+  // Realinha o volume da filtração ao conteúdo que a tela de Vasilhames exibe.
+  try {
+    await alignFiltracoesComVasilhames(entities, {
+      vasilhames: await entities.vasilhames.list(),
+      transbordos: params.transbordos || [],
+    });
+    if (produtoFiltrado && filtroEmUso) {
+      await vincularFiltroPendenteAoFiltroEmUso(entities, filtroEmUso);
+    }
+  } catch (err) {
+    console.error("[Transbordo] Falha ao alinhar volume das filtrações:", err);
+    avisos.push("O volume na tela de Filtração não foi atualizado.");
+  }
 
   invalidateTransbordoWorkspaceCache();
-  return savedTransbordo;
+  return { ...savedTransbordo, avisos };
+}
+
+/** Relê o transbordo e recusa se ele sumiu ou mudou desde que a tela carregou. */
+export async function transbordoAtual(vista) {
+  const atual = await entities.transbordos.get(vista.id);
+  const mudou =
+    atual?.updated_at && vista.updated_at && atual.updated_at !== vista.updated_at;
+  if (!atual || mudou) {
+    throw new Error(
+      "Este transbordo foi alterado ou excluído por outro usuário. Atualize a página. Nada foi gravado."
+    );
+  }
+  return atual;
+}
+
+/** Recalcula os saldos depois da gravação; devolve o aviso em vez de falhar. */
+export async function atualizarSaldosAposTransbordo(estoqueIds) {
+  try {
+    await syncEstoqueSaldos(estoqueIds);
+    return [];
+  } catch (err) {
+    console.error("[Transbordo] Falha ao recalcular o saldo do estoque:", err);
+    return [
+      "O saldo do estoque não foi recalculado. Não lance de novo; abra e salve o registro para recalcular.",
+    ];
+  }
 }

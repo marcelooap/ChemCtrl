@@ -11,6 +11,8 @@ import {
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { entities } from '@transbordo/services/entities';
+import { criarMonitorGravacoes, juntarPendentes } from "@shared/lib/monitorGravacoes";
+import CorrecoesPendentes from "@shared/components/CorrecoesPendentes";
 import { useInternalAuth as useAuth } from '@/lib/InternalAuthContext';
 import { Plus, Search, Eye, Pencil, Trash2, RefreshCw, Truck, AlertTriangle } from "lucide-react";
 import { Button } from "@shared/components/ui/button";
@@ -277,6 +279,7 @@ export default function Saida({
   const [fiscalError, setFiscalError] = useState("");
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [pendentes, setPendentes] = useState([]);
   const { busy: submitBusy, run: runSubmit } = useSubmitGuard();
   // Expedição: remove Data Solicitação (-1) e adiciona Transporte (+1) → mantém 11.
   const tableColSpan = isExpedicao ? 12 : 11;
@@ -298,9 +301,27 @@ export default function Saida({
   );
 
   const runHealsInBackground = useCallback(
-    async ({ list, volumes, entradasDoc }) => {
+    async ({ list, volumes, entradasDoc, workspace, correcao = null }) => {
       setSyncing(true);
+      // Sem `correcao` nada é gravado: vira a lista de "Correções pendentes".
+      const monitor =
+        correcao?.transbordo ||
+        criarMonitorGravacoes(entities, {
+          seed: {
+            saidas: list || [],
+            vasilhames: workspace.vasilhames || [],
+            transbordos: workspace.transbordos || [],
+            estoque: workspace.estoque || [],
+          },
+        });
+      const db = monitor.entities;
+      let monitorInd = correcao?.industrializacao || null;
       try {
+        try {
+          await persistDeclaredVolumeDecimals(volumes, db);
+        } catch (err) {
+          console.error("[Saida] Falha ao gravar as casas decimais do volume:", err);
+        }
         let transbordosAlinhados = volumes.transbordos || [];
         try {
           const densCtx = {
@@ -318,7 +339,7 @@ export default function Saida({
             nextTrans.push({ ...t, ...patch });
           }
           if (densUpdates.length > 0) {
-            await entities.transbordos.bulkUpdate(densUpdates);
+            await db.transbordos.bulkUpdate(densUpdates);
           }
           transbordosAlinhados = nextTrans;
         } catch (densErr) {
@@ -336,6 +357,7 @@ export default function Saida({
             transbordos: transbordosAlinhados,
             vasilhames: volumes.vasilhames,
             saidas: nextList,
+            entitiesApi: db,
           });
           nextList = healed.saidas || nextList;
           vasilhamesAlinhados = healed.vasilhames || volumes.vasilhames;
@@ -356,7 +378,7 @@ export default function Saida({
             const updatedSlice = await Promise.all(
               slice.map(async ({ idx, row, patch }) => {
                 try {
-                  const updated = await entities.vasilhames.update(row.id, patch);
+                  const updated = await db.vasilhames.update(row.id, patch);
                   return { idx, next: { ...row, ...(updated || {}), ...patch } };
                 } catch (err) {
                   console.error(
@@ -386,16 +408,23 @@ export default function Saida({
             vasilhames: vasilhamesAlinhados,
             containers: indContainers,
             transbordos: transbordosAlinhados,
-            entitiesApi: entities,
+            entitiesApi: db,
           });
           nextList = volHealed.saidas || nextList;
         } catch (err) {
           console.error("[Transbordo] Falha ao alinhar volume das saídas:", err);
         }
         try {
+          monitorInd =
+            monitorInd ||
+            criarMonitorGravacoes(base44.entities, {
+              seed: { Container: indContainers },
+            });
           await reconcileValidatedSaidaEmbalagens(nextList, {
             vasilhames: vasilhamesAlinhados,
             containers: indContainers,
+            entitiesApi: db,
+            indEntities: monitorInd.entities,
           });
         } catch (err) {
           console.error(
@@ -403,6 +432,7 @@ export default function Saida({
             err
           );
         }
+        if (!correcao) setPendentes(juntarPendentes(monitor, monitorInd));
         // Heals não devem competir com scroll/interação — defer para transição.
         startTransition(() => {
           setSaidas(applySaidaVisibility(nextList));
@@ -417,6 +447,33 @@ export default function Saida({
   );
 
   const loadSeqRef = useRef(0);
+
+  const aplicarCorrecoes = async () => {
+    const transbordo = criarMonitorGravacoes(entities, { simular: false });
+    const industrializacao = criarMonitorGravacoes(base44.entities, { simular: false });
+    const [entradasDoc, workspace] = await Promise.all([
+      entities.entradas.list(undefined, { skipTankHydration: true }),
+      loadTransbordoWorkspaceLists({ force: true }),
+    ]);
+    const volumes = applyDeclaredVolumeDecimals({
+      estoque: workspace.estoque || [],
+      entradas: entradasDoc,
+      transbordos: workspace.transbordos || [],
+      vasilhames: workspace.vasilhames || [],
+    });
+    await runHealsInBackground({
+      list: workspace.saidas || [],
+      volumes,
+      entradasDoc,
+      workspace,
+      correcao: { transbordo, industrializacao },
+    });
+    void loadData({ silent: true });
+    return {
+      feitas: transbordo.resultado.feitas + industrializacao.resultado.feitas,
+      falhas: [...transbordo.resultado.falhas, ...industrializacao.resultado.falhas],
+    };
+  };
 
   const loadData = async ({ silent = false } = {}) => {
     const seq = ++loadSeqRef.current;
@@ -489,7 +546,6 @@ export default function Saida({
               transbordos: trans,
               vasilhames: vascs,
             });
-            void persistDeclaredVolumeDecimals(volumes);
 
             startTransition(() => {
               setSaidas(applySaidaVisibility(saics));
@@ -502,6 +558,7 @@ export default function Saida({
               list: saics,
               volumes,
               entradasDoc,
+              workspace,
             });
           })
           .catch((err) => {
@@ -1189,13 +1246,20 @@ export default function Saida({
               {syncing ? " · sincronizando…" : ""}
             </p>
           </div>
-          <Button
-            onClick={() => navigate(`${basePath}/novo`)}
-            className="bg-primary hover:bg-primary/90 gap-2"
-          >
-            <Plus className="w-4 h-4" />
-            Nova Saída
-          </Button>
+          <div className="flex items-center gap-2">
+            <CorrecoesPendentes
+              pendentes={pendentes}
+              onAplicar={aplicarCorrecoes}
+              disabled={syncing}
+            />
+            <Button
+              onClick={() => navigate(`${basePath}/novo`)}
+              className="bg-primary hover:bg-primary/90 gap-2"
+            >
+              <Plus className="w-4 h-4" />
+              Nova Saída
+            </Button>
+          </div>
         </div>
 
         {/* Filters */}

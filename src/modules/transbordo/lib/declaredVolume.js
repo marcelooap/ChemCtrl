@@ -332,16 +332,21 @@ export function applyDeclaredVolumeDecimals({
 let persistTask = null;
 
 /** Grava a correção uma vez. Chamadas seguintes aguardam a mesma escrita. */
-export function persistDeclaredVolumeDecimals(result) {
+async function gravarDecimais(result, entitiesApi) {
+  await Promise.all([
+    entitiesApi.transbordos.bulkUpdate(result.transbordoPatches),
+    entitiesApi.vasilhames.bulkUpdate(result.vasilhamePatches),
+    entitiesApi.estoque.bulkUpdate(result.estoquePatches),
+  ]);
+}
+
+export function persistDeclaredVolumeDecimals(result, entitiesApi = entities) {
   if (!result?.dirty) return Promise.resolve();
+  if (entitiesApi !== entities) return gravarDecimais(result, entitiesApi);
   if (persistTask) return persistTask;
   persistTask = (async () => {
     try {
-      await Promise.all([
-        entities.transbordos.bulkUpdate(result.transbordoPatches),
-        entities.vasilhames.bulkUpdate(result.vasilhamePatches),
-        entities.estoque.bulkUpdate(result.estoquePatches),
-      ]);
+      await gravarDecimais(result, entities);
     } catch (err) {
       console.warn(
         "[ChemFlow] Não foi possível gravar as casas decimais do volume:",

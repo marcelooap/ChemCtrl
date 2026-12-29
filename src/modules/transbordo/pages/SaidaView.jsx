@@ -1,12 +1,14 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { entities } from '@transbordo/services/entities';
+import { criarMonitorGravacoes } from "@shared/lib/monitorGravacoes";
 import { loadTransbordoWorkspaceLists } from "@transbordo/services/transbordoWorkspace";
 import { useInternalAuth as useAuth } from '@/lib/InternalAuthContext';
 import { AlertTriangle, ArrowLeft, FileDown } from "lucide-react";
 import { Button } from "@shared/components/ui/button";
 import { Switch } from "@shared/components/ui/switch";
 import { Label } from "@shared/components/ui/label";
+import { toast } from "@shared/components/ui/use-toast";
 import { formatVolume, formatMass, formatNum } from "@transbordo/lib/format";
 import {
   M,
@@ -250,6 +252,10 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
             transbordos: trans,
             vasilhames: vascs,
             saidas: s ? [s] : [],
+            // Só apresentação: abrir a saída não grava nada.
+            entitiesApi: criarMonitorGravacoes(entities, {
+              seed: { saidas: s ? [s] : [], vasilhames: vascs, transbordos: trans, estoque: ents },
+            }).entities,
           });
           saidaRow =
             (healed.saidas || []).find((row) => row.id === s?.id) || s;
@@ -259,9 +265,8 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
         }
         if (cancelled) return;
 
-        let indContainers = [];
         try {
-          indContainers = await loadContainersForSaidas(
+          const indContainers = await loadContainersForSaidas(
             saidaRow ? [saidaRow] : [],
             base44.entities.Container
           );
@@ -270,7 +275,6 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
             vasilhames: vasRows,
             containers: indContainers,
             transbordos: trans,
-            entitiesApi: entities,
           });
           saidaRow =
             (volHealed.saidas || []).find((row) => row.id === s?.id) ||
@@ -283,18 +287,6 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
         }
         if (cancelled) return;
 
-        try {
-          await reconcileValidatedSaidaEmbalagens(saidaRow ? [saidaRow] : [], {
-            vasilhames: vasRows,
-            containers: indContainers,
-          });
-        } catch (err) {
-          console.error(
-            "[Transbordo] Falha ao reconciliar expedição da saída:",
-            err
-          );
-        }
-        if (cancelled) return;
         setSaida(saidaRow);
         setVasilhames(vasRows);
       } catch {
@@ -359,6 +351,11 @@ export default function SaidaView({ basePath = DEFAULT_BASE_PATH } = {}) {
       }
     } catch (err) {
       console.error("[SaidaView] Falha ao alternar validação fiscal:", err);
+      toast({
+        title: "Validação não concluída",
+        description: err?.message || "Atualize a página e tente novamente.",
+        variant: "destructive",
+      });
     }
     setUpdatingFiscal(false);
   };

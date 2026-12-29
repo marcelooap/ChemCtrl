@@ -316,7 +316,7 @@ export default function Tankagem() {
         Boolean(prev.produto_nome) &&
         (produtos || []).some(
           (p) =>
-            matchProdutoCliente(p, { clienteNome }) &&
+            matchProdutoCliente(p, { clienteNome: clientNome }) &&
             normProdutoKey(p.produto) === normProdutoKey(prev.produto_nome)
         );
       return {

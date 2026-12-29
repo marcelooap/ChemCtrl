@@ -23,8 +23,9 @@ import { buildEntradaCodigoById } from "@transbordo/lib/entradaCodigo";
 import { reconcileEntradasComVasilhames, reconcileOrigemVasilhameTransbordo, } from "@transbordo/lib/vasilhameOrigemTransbordo";
 import { loteQuantidadeEstoque, loteUnidadeEstoque } from "@transbordo/lib/conversao";
 import { formatQuantidade } from "@transbordo/lib/format";
-import { applyDeclaredVolumeDecimals, persistDeclaredVolumeDecimals, } from "@transbordo/lib/declaredVolume";
-import { syncEntradaEstoqueCascade } from "@transbordo/lib/cascadeEntradaUpdate";
+import { applyDeclaredVolumeDecimals, } from "@transbordo/lib/declaredVolume";
+import { syncEntradaEstoqueCascade, validarLotesDaEntrada, } from "@transbordo/lib/cascadeEntradaUpdate";
+import { toast } from "@shared/components/ui/use-toast";
 import { computeEntradaSaldoResumo, persistAjustePatioAlocacoes, validateAjusteQuantidade, } from "@transbordo/lib/entradaAjusteSaldo";
 import { Can } from '@industrializacao/lib/rbac/Can';
 import { ensureClienteByNome } from "@transbordo/lib/ensureCliente";
@@ -34,7 +35,7 @@ import { resolveTipoRecebimento } from "@transbordo/lib/tipoRecebimento";
 import { createEntradaCompleta } from "@transbordo/lib/createEntradaCompleta";
 import { prepareEntradaView } from "@industrializacao/lib/syncMpEntradaTransbordo";
 import { syncVasilhamesFromEntradaLotes } from "@transbordo/lib/syncVasilhamesFromEntrada";
-import { reverterTransbordosDaEntrada } from "@transbordo/lib/excluirTransbordo";
+import { excluirEntradaCompleta } from "@transbordo/lib/excluirTransbordo";
 import { findVasilhameExpedidoDaEntrada } from "@transbordo/lib/vasilhamePatio";
 import { useSubmitGuard } from "@/shared/hooks/useSubmitGuard";
 import { peekScrollAnchor, scheduleScrollRestore } from "@shared/lib/preserveScroll";
@@ -156,7 +157,8 @@ export default function Entrada() {
                     const recovered = await reconcileEntradasComVasilhames({
                         entradas: entradasLista,
                         vasilhames: vascs,
-                        entities,
+                        // Só leitura: a correção do código é gravada em "Correções pendentes".
+                        entities: { entradas: entities.entradas },
                     });
                     entradasLista = recovered.entradas || entradasLista;
                 }
@@ -170,12 +172,9 @@ export default function Entrada() {
                         transbordos: transbs,
                         entradas: entradasLista,
                         estoque: ests,
-                        entities,
                     });
-                    if (origemHeal.changed) {
+                    if (origemHeal.changed)
                         vasilhamesLista = origemHeal.vasilhames;
-                        invalidateTransbordoWorkspaceCache();
-                    }
                 }
                 catch (err) {
                     console.error("[Entrada] Falha ao corrigir tanque de origem:", err);
@@ -186,7 +185,6 @@ export default function Entrada() {
                     transbordos: transbs,
                     vasilhames: vasilhamesLista,
                 });
-                void persistDeclaredVolumeDecimals(volumes);
                 const baseExtras = [
                     ...(prods || []).map((p) => p.cliente_nome),
                     ...(entradasLista || []).map((e) => e.cliente_nome),
@@ -401,7 +399,7 @@ export default function Entrada() {
         const [existingEstoque, vasilhamesList, saidasList] = await Promise.all([
             entities.estoque.filter({ entrada_id: editingEntrada.id }),
             Promise.resolve(vasilhamesValidados || []),
-            entities.saidas.list().catch(() => []),
+            entities.saidas.list(),
         ]);
         const estoqueDaEntrada = (existingEstoque || []).filter((e) => !String(e?.grupo_entrada || "").startsWith("TB"));
         // Trava de persistência: piso = volume já saído do pátio (não o transbordado interno).
@@ -451,25 +449,27 @@ export default function Entrada() {
         delete entradaPayload.validade_indeterminada;
         delete entradaPayload.ajuste_alocacoes;
         delete entradaPayload.ajuste_manter_na_origem;
-        const savedEntrada = await entities.entradas.update(editingEntrada.id, entradaPayload);
         const grupoId = data.grupo_entrada || `GRP-${Date.now()}`;
-        const entradaCodigo = idMap[savedEntrada.id] ||
+        const entradaCodigo = idMap[editingEntrada.id] ||
             `E${String(entradas.length + 1).padStart(3, "0")}`;
-        const existingByIndex = [...existingEstoque].sort((a, b) => {
-            const da = new Date(a.created_at || a.created_date || 0).getTime();
-            const db = new Date(b.created_at || b.created_date || 0).getTime();
-            return da - db;
-        });
-        const estoqueRecords = (entradaPayload.lotes || []).map((lote, index) => {
+        // Cada lote do formulário carrega o id do seu registro de estoque.
+        const existingById = new Map(estoqueDaEntrada.map((row) => [String(row.id), row]));
+        const lotesComRef = entradaPayload.lotes || [];
+        entradaPayload.lotes = lotesComRef.map(({ estoque_ref_id: _ref, ...lote }) => lote);
+        const estoqueRecords = entradaPayload.lotes.map((lote, index) => {
             const loteQtd = loteQuantidadeEstoque(lote);
             const lotePreco = lote.preco_unitario || data.preco_unitario || 0;
-            const prev = existingByIndex[index];
+            const estoqueRefId = lotesComRef[index]?.estoque_ref_id || null;
+            const prev = estoqueRefId
+                ? existingById.get(String(estoqueRefId))
+                : null;
             const prevLoteJson = Array.isArray(prev?.lotes) && prev.lotes[0] ? prev.lotes[0] : null;
             const notaFiscalTroca = prev?.nota_fiscal_troca ??
                 prevLoteJson?.nota_fiscal_troca ??
                 null;
             const record = {
-                entrada_id: savedEntrada.id,
+                ...(estoqueRefId ? { _estoqueId: estoqueRefId } : {}),
+                entrada_id: editingEntrada.id,
                 entrada_codigo: prev?.entrada_codigo || entradaCodigo,
                 grupo_entrada: grupoId,
                 cliente_id: nullIfEmpty(data.cliente_id),
@@ -531,6 +531,13 @@ export default function Entrada() {
             }
             return record;
         });
+        // Confere os lotes antes da primeira gravação: recusar depois deixaria o
+        // cabeçalho da entrada alterado e os lotes antigos.
+        await validarLotesDaEntrada({
+            entradaId: editingEntrada.id,
+            estoqueRecords,
+        });
+        const savedEntrada = await entities.entradas.update(editingEntrada.id, entradaPayload);
         const { savedEstoques } = await syncEntradaEstoqueCascade({
             entradaId: savedEntrada.id,
             estoqueRecords,
@@ -582,14 +589,21 @@ export default function Entrada() {
         const snap = peekScrollAnchor();
         setDeleteId(null);
         try {
-            await reverterTransbordosDaEntrada(id);
+            const { avisos } = await excluirEntradaCompleta(id);
+            if (avisos.length) {
+                toast({ title: "Entrada excluída com aviso", description: avisos.join(" "), variant: "destructive" });
+            }
             setEntradas((prev) => prev.filter((e) => e.id !== id));
             setEstoque((prev) => prev.filter((e) => e.entrada_id !== id));
-            await entities.estoque.deleteMany({ entrada_id: id });
-            await entities.entradas.delete(id);
             await loadData({ silent: true });
         }
-        catch {
+        catch (err) {
+            console.error("[Entrada] Falha ao excluir:", err);
+            toast({
+                title: "Exclusão não concluída",
+                description: err?.message || "Falha ao excluir a entrada.",
+                variant: "destructive",
+            });
             await loadData({ silent: true });
         }
         scheduleScrollRestore(snap);
@@ -606,6 +620,10 @@ export default function Entrada() {
             setEntradas((prev) => prev.map((e) => e.id === entrada.id
                 ? { ...e, comunicacao_enviada: !checked }
                 : e));
+            toast({
+                title: "Não foi possível atualizar o envio de e-mail",
+                variant: "destructive",
+            });
         }
     };
     return (_jsxs("div", { className: "flex h-full min-h-0 flex-col overflow-hidden gap-4", children: [_jsxs("div", { className: "shrink-0 space-y-4", children: [_jsxs("div", { className: "flex items-center justify-between", children: [_jsxs("div", { children: [_jsx("h1", { className: "text-2xl font-bold text-foreground", children: "Entradas" }), _jsxs("p", { className: "text-sm text-muted-foreground mt-0.5", children: [entradas.length, " registro(s) de recebimento"] })] }), _jsx(Can, { permission: "tb_entrada.create", children: _jsxs(Button, { onClick: handleNew, className: "bg-primary hover:bg-primary/90 gap-2", children: [_jsx(Plus, { className: "w-4 h-4" }), "Nova Entrada"] }) })] }), _jsxs("div", { className: "flex items-center gap-4 flex-wrap", children: [_jsxs("div", { className: "relative flex-1 min-w-[260px] max-w-md", children: [_jsx(Search, { className: "absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" }), _jsx(Input, { value: search, onChange: (e) => setSearch(e.target.value), placeholder: "Buscar por ID, produto, cliente, lote, NF ou tanque...", className: "pl-10 bg-card" })] }), _jsx("div", { className: "w-56", children: _jsx(SearchableSelect, { value: clienteFilter, onChange: (label) => setClienteFilter(label), options: clienteFilterOptions, getOptionLabel: (c) => c.nome, getOptionValue: (c) => c.id, placeholder: "Cliente", ariaLabel: "Filtrar por cliente", inputClassName: "h-9 bg-card text-base font-normal text-foreground shadow-sm placeholder:text-muted-foreground md:text-sm" }) }), _jsx("div", { className: "w-52", children: _jsx(SearchableSelect, { value: origemFilter, onChange: (label) => setOrigemFilter(label), options: ORIGEM_OPTIONS, getOptionLabel: (o) => o.label, getOptionValue: (o) => o.value, placeholder: "Origem", inputClassName: "h-9 bg-card text-base font-normal text-foreground shadow-sm placeholder:text-muted-foreground md:text-sm" }) })] })] }), _jsxs("div", { className: "bg-card rounded-xl border border-border shadow-sm flex flex-col flex-1 min-h-0 overflow-hidden", children: [_jsx("div", { className: "overflow-auto flex-1 min-h-0", children: _jsxs("table", { className: "w-full text-sm", children: [_jsx("thead", { children: _jsxs("tr", { className: "text-left text-xs text-muted-foreground border-b border-border bg-muted/40 uppercase sticky top-0 z-10", children: [_jsx("th", { className: "px-5 py-3 font-medium", children: "ID" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Data" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Origem" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "C\u00F3d" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Produto" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Cliente" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Lote(s)" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Qtd. Total" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Unidade" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "Envio E-mail" }), _jsx("th", { className: "px-5 py-3 font-medium", children: "A\u00E7\u00F5es" })] }) }), _jsx("tbody", { children: loading ? (_jsx("tr", { children: _jsx("td", { colSpan: 11, className: "px-5 py-8 text-center text-muted-foreground", children: "Carregando recebimentos..." }) })) : filtered.length === 0 ? (_jsx("tr", { children: _jsx("td", { colSpan: 11, className: "px-5 py-8 text-center text-muted-foreground", children: "Nenhum recebimento encontrado." }) })) : (pagedFiltered.map((e, i) => {

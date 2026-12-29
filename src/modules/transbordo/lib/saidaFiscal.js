@@ -47,6 +47,8 @@ import {
   resolveVasilhameDaSaida,
   saidaItemSemVasilhame,
 } from "@transbordo/lib/vasilhameSaidaLink";
+import { comCompensacao } from "@shared/lib/compensacao";
+import { toast } from "@shared/components/ui/use-toast";
 
 function isConvencionalSaidaItem(item) {
   return item?.tipo === TIPO_CONVENCIONAL || item?.tipo === "convencional";
@@ -227,10 +229,8 @@ async function resolveContainersByIds(ids = [], seedRows = []) {
   const containerApi = base44.entities.Container;
   const fetched =
     typeof containerApi?.getByIds === "function"
-      ? await containerApi.getByIds(missing).catch(() => [])
-      : await Promise.all(
-          missing.map((id) => containerApi.get(id).catch(() => null))
-        );
+      ? await containerApi.getByIds(missing)
+      : await Promise.all(missing.map((id) => containerApi.get(id)));
   for (const row of fetched || []) {
     if (row?.id == null) continue;
     byId.set(String(row.id), row);
@@ -247,10 +247,8 @@ async function resolveStocksByIds(ids = [], seedRows = []) {
   const stockApi = base44.entities.RawMaterialStock;
   const fetched =
     typeof stockApi?.getByIds === "function"
-      ? await stockApi.getByIds(missing).catch(() => [])
-      : await Promise.all(
-          missing.map((id) => stockApi.get(id).catch(() => null))
-        );
+      ? await stockApi.getByIds(missing)
+      : await Promise.all(missing.map((id) => stockApi.get(id)));
   for (const row of fetched || []) {
     if (row?.id == null) continue;
     byId.set(String(row.id), row);
@@ -290,6 +288,98 @@ function buildIndContainerFiscalPatch(container, item, checked, dataSaida) {
   };
 }
 
+/** Situação de baixa por item: muda se outro usuário validar, incluir ou remover. */
+function assinaturaBaixa(saida) {
+  return (saida?.itens || [])
+    .filter((item) => !isItemSaidaVazio(item))
+    .map((item) => `${saidaItemChave(item)}=${itemFoiBaixado(item, saida) ? 1 : 0}`)
+    .sort()
+    .join("|");
+}
+
+function assinaturaQuantidades(saida) {
+  return (saida?.itens || [])
+    .filter((item) => !isItemSaidaVazio(item))
+    .map(
+      (item) =>
+        `${saidaItemChave(item)}=${Number(item.volume_solicitado) || 0}/${Number(item.quantidade_solicitada) || 0}`
+    )
+    .sort()
+    .join("|");
+}
+
+const MSG_SAIDA_ALTERADA =
+  "Esta saída foi alterada por outro usuário. Atualize a página e confira os itens antes de validar. Nada foi gravado.";
+
+/** Situação da saída no banco agora; recusa se não for a que o usuário viu. */
+async function carregarSaidaParaValidacao(vista) {
+  const atual = await entities.saidas.get(vista.id);
+  if (!atual?.id) {
+    throw new Error("Saída não encontrada. Atualize a página. Nada foi gravado.");
+  }
+  // Quantidades podem diferir por ajuste de exibição da própria tela; só é
+  // conflito quando a linha também mudou no banco.
+  const linhaMudou =
+    String(atual.updated_at || "") !== String(vista.updated_at || "");
+  if (
+    assinaturaBaixa(atual) !== assinaturaBaixa(vista) ||
+    (linhaMudou && assinaturaQuantidades(atual) !== assinaturaQuantidades(vista))
+  ) {
+    throw new Error(MSG_SAIDA_ALTERADA);
+  }
+  return { ...vista, ...atual, itens: vista.itens };
+}
+
+/**
+ * Grava a saída e confirma o resultado. Se a resposta se perder, relê para
+ * saber se o banco gravou: desfazer uma validação já gravada devolveria saldo
+ * de material que saiu.
+ */
+async function gravarSaidaConfirmada(saidaId, patch) {
+  try {
+    await entities.saidas.update(saidaId, patch);
+    return;
+  } catch (err) {
+    let atual;
+    try {
+      atual = await entities.saidas.get(saidaId);
+    } catch (leituraErr) {
+      console.error("[saidaFiscal] Falha ao confirmar gravação:", leituraErr);
+      const incerto = new Error(
+        "A conexão falhou ao gravar a validação e não foi possível confirmar o resultado. Atualize a página e confira a saída antes de tentar novamente."
+      );
+      incerto.resultadoIncerto = true;
+      throw incerto;
+    }
+    if (assinaturaBaixa(atual) === assinaturaBaixa({ ...atual, ...patch })) {
+      return;
+    }
+    throw err;
+  }
+}
+
+/** Valores atuais dos campos que serão alterados, para poder restaurá-los. */
+function valoresAnteriores(row, patch) {
+  const antes = {};
+  for (const key of Object.keys(patch)) {
+    if (key !== "id") antes[key] = row?.[key] ?? null;
+  }
+  return antes;
+}
+
+/** Quantidade que a RPC de estoque de fato movimentou. */
+function quantidadeMovimentada(resultado, pedida) {
+  const antes = Number(resultado?.balance_before);
+  const depois = Number(resultado?.balance_after);
+  return Number.isFinite(antes) && Number.isFinite(depois)
+    ? Math.abs(antes - depois)
+    : pedida;
+}
+
+function avisar(title, description) {
+  toast({ title, description, variant: "destructive" });
+}
+
 /**
  * Alterna envio fiscal da saída:
  * - enviado: baixa estoque (embalado + convencional via origem), expede vasilhames
@@ -298,7 +388,29 @@ function buildIndContainerFiscalPatch(container, item, checked, dataSaida) {
  * `itemChaves`: opcional — restringe o movimento a itens específicos
  * (desvalidação individual). Demais itens preservam o status atual.
  */
-export async function applySaidaFiscalToggle(
+export async function applySaidaFiscalToggle(saidaVista, checked, options = {}) {
+  if (!saidaVista?.id) throw new Error("Saída inválida");
+  const saida = await carregarSaidaParaValidacao(saidaVista);
+  const { updated, sincronizarSaldo } = await comCompensacao((compensacao) =>
+    movimentarSaidaFiscal(saida, checked, options, compensacao)
+  );
+
+  // Daqui em diante a validação já está gravada: falha no recálculo não a desfaz.
+  try {
+    await sincronizarSaldo();
+  } catch (err) {
+    console.error("[saidaFiscal] Falha ao recalcular saldo:", err);
+    avisar(
+      checked
+        ? "Saída validada, mas o saldo não foi recalculado"
+        : "Validação removida, mas o saldo não foi recalculado",
+      `${err?.message || "Falha na sincronização."} Não repita a operação; atualize a página e confira o saldo do lote.`
+    );
+  }
+  return updated;
+}
+
+async function movimentarSaidaFiscal(
   saida,
   checked,
   {
@@ -308,10 +420,9 @@ export async function applySaidaFiscalToggle(
     transbordos = null,
     moduleScope = "all",
     itemChaves = null,
-  } = {}
+  },
+  compensacao
 ) {
-  if (!saida?.id) throw new Error("Saída inválida");
-
   if (isSaidaCancelada(saida)) {
     throw new Error(
       "Não é possível alterar a validação de uma saída com carregamento cancelado. A baixa de saldo e a data de saída permanecem registradas."
@@ -359,6 +470,14 @@ export async function applySaidaFiscalToggle(
     checked && !chavesFiltro && itensPendentes.length > 0 && itensJaBaixados.length > 0;
   // Desvalidar também limpa flag órfã (validado:true com módulo já pendente),
   // para o histórico de embalagens deixar de mostrar a saída.
+  const itensInformados = itensEscopo.filter((item) => !isItemSaidaVazio(item));
+  if (
+    checked &&
+    itensInformados.length > 0 &&
+    itensInformados.every((item) => itemFoiBaixado(item, saida))
+  ) {
+    throw new Error("Esta saída já está validada. Nada foi gravado.");
+  }
   let itensMovimento = !checked
     ? itensEscopo.filter(
         (item) => itemFoiBaixado(item, saida) || itemTemFlagValidadoOrfao(item)
@@ -594,6 +713,18 @@ export async function applySaidaFiscalToggle(
         `Não foi possível expedir o vasilhame ${entityLabel(lostContainer)}. Atualize a página e tente novamente.`
       );
     }
+    const lostStock = itens.find(
+      (item) =>
+        item?.tipo === TIPO_IND_RETORNO_MP &&
+        !item.movement_id &&
+        item.stock_id &&
+        !stockById.get(String(item.stock_id))
+    );
+    if (lostStock) {
+      throw new Error(
+        `Matéria-prima do lote ${lostStock.lote || lostStock.produto_nome || "informado"} não encontrada no estoque. Nada foi gravado.`
+      );
+    }
   }
 
   // Convencional Transbordo: expedir / retornar ao pátio ANTES do sync de estoque.
@@ -617,10 +748,10 @@ export async function applySaidaFiscalToggle(
     // Volume fresco do banco em lote — evita N+1 e residual fantasma.
     const freshRows =
       typeof entities.vasilhames.getByIds === "function"
-        ? await entities.vasilhames.getByIds(vasilhameIds).catch(() => [])
+        ? await entities.vasilhames.getByIds(vasilhameIds)
         : (
             await Promise.all(
-              vasilhameIds.map((vid) => entities.vasilhames.get(vid).catch(() => null))
+              vasilhameIds.map((vid) => entities.vasilhames.get(vid))
             )
           ).filter(Boolean);
     const freshById = new Map(
@@ -796,6 +927,14 @@ export async function applySaidaFiscalToggle(
       vasilhameUpdates.push(patch);
     }
     if (vasilhameUpdates.length > 0) {
+      // Valores absolutos: registrar antes cobre a gravação parcial do lote.
+      const antes = vasilhameUpdates.map((patch) => ({
+        id: patch.id,
+        ...valoresAnteriores(vasilhameById.get(String(patch.id)), patch),
+      }));
+      compensacao.registrar("situação dos vasilhames", () =>
+        entities.vasilhames.bulkUpdate(antes)
+      );
       await entities.vasilhames.bulkUpdate(vasilhameUpdates);
     }
   }
@@ -827,6 +966,10 @@ export async function applySaidaFiscalToggle(
       continue;
     }
     const patch = buildIndContainerFiscalPatch(c, item, checked, dataSaida);
+    const antes = valoresAnteriores(c, patch);
+    compensacao.registrar(`situação do vasilhame ${entityLabel(item)}`, () =>
+      base44.entities.Container.update(cid, antes)
+    );
     await base44.entities.Container.update(cid, patch);
     containerById.set(cid, { ...c, ...patch });
   }
@@ -856,25 +999,42 @@ export async function applySaidaFiscalToggle(
         await base44.entities.StockMovement.update(item.movement_id, {
           data_saida: checked ? dataSaida : null,
         });
-      } catch {
-        // não bloqueia a validação fiscal se a atualização da data falhar
+      } catch (err) {
+        // Não bloqueia a validação fiscal, mas o usuário precisa saber.
+        console.error("[saidaFiscal] Data de saída da movimentação:", err);
+        avisar(
+          "Data de saída não gravada na movimentação de MP",
+          `Lote ${item.lote || "—"}: ${err?.message || "falha ao atualizar"}.`
+        );
       }
       continue;
     }
     if (!item.stock_id) continue;
 
     const stock = stockById.get(String(item.stock_id));
-    if (!stock) continue;
+    if (!stock) {
+      avisar(
+        "Saldo de MP não devolvido",
+        `O lote ${item.lote || "—"} não existe mais no estoque.`
+      );
+      continue;
+    }
 
     const qtd = item.quantidade_solicitada || 0;
     const available = stock.current_stock || 0;
 
     if (checked) {
       const adjusted = qtd > 0 ? await deductStock(stock.id, qtd) : null;
+      const baixado = adjusted ? quantidadeMovimentada(adjusted, qtd) : 0;
+      if (baixado > 0) {
+        compensacao.registrar(`baixa da MP lote ${stock.lot || "—"}`, () =>
+          restoreStock(stock.id, baixado)
+        );
+      }
       const newBalance = Number(adjusted?.balance_after ?? Math.max(0, available - qtd));
       const balanceBefore = Number(adjusted?.balance_before ?? available);
       const obsTag = `[saida:${saida.id}] Saída comercial ${saida.codigo || ""}`.trim();
-      await base44.entities.StockMovement.create({
+      const movimento = await base44.entities.StockMovement.create({
         stock_id: stock.id,
         entry_id: stock.entry_id || "",
         mp_code: stock.mp_code || item.produto_codigo || "",
@@ -891,24 +1051,35 @@ export async function applySaidaFiscalToggle(
         balance_before: balanceBefore,
         balance_after: newBalance,
       });
+      if (movimento?.id) {
+        compensacao.registrar(`movimentação da MP lote ${stock.lot || "—"}`, () =>
+          base44.entities.StockMovement.delete(movimento.id)
+        );
+      }
       stockById.set(String(stock.id), { ...stock, current_stock: newBalance });
     } else {
       // Reverte: remove movimentações geradas por esta saída e devolve o saldo
-      try {
-        const linked = await base44.entities.StockMovement.filter({
-          stock_id: item.stock_id,
-          destination: DESTINO_RETORNO_MP,
-        });
-        const tag = `[saida:${saida.id}]`;
-        for (const mov of linked || []) {
-          if (String(mov.observations || "").includes(tag)) {
-            await base44.entities.StockMovement.delete(mov.id);
-          }
-        }
-      } catch {
-        // segue com restore mesmo se a limpeza da movimentação falhar
-      }
+      const linked = await base44.entities.StockMovement.filter({
+        stock_id: item.stock_id,
+        destination: DESTINO_RETORNO_MP,
+      });
+      const tag = `[saida:${saida.id}]`;
+      const movimentosDaSaida = (linked || []).filter((mov) =>
+        String(mov.observations || "").includes(tag)
+      );
       const adjusted = qtd > 0 ? await restoreStock(stock.id, qtd) : null;
+      if (adjusted) {
+        compensacao.registrar(`devolução da MP lote ${stock.lot || "—"}`, () =>
+          deductStock(stock.id, quantidadeMovimentada(adjusted, qtd))
+        );
+      }
+      for (const mov of movimentosDaSaida) {
+        await base44.entities.StockMovement.delete(mov.id);
+        const { id: _id, ...dadosMov } = mov;
+        compensacao.registrar(`movimentação da MP lote ${stock.lot || "—"}`, () =>
+          base44.entities.StockMovement.create(dadosMov)
+        );
+      }
       const newBalance = Number(adjusted?.balance_after ?? available + qtd);
       stockById.set(String(stock.id), { ...stock, current_stock: newBalance });
     }
@@ -926,6 +1097,9 @@ export async function applySaidaFiscalToggle(
   if ((scope === "all" || scope === ORIGEM_TRANSBORDO) && controlaReserva) {
     if (checked) {
       await rpcAbaterReservasSaida(saida.id, null, "fiscal");
+      compensacao.registrar("baixa das reservas", () =>
+        rpcEstornarReservasSaida(saida.id, "fiscal")
+      );
       try {
         const fresh = await entities.saidas.get(saida.id);
         itensFinais = mergeReservaAbatimentoFlags(updatedItens, fresh?.itens);
@@ -934,6 +1108,9 @@ export async function applySaidaFiscalToggle(
       }
     } else if (!chavesFiltro) {
       await rpcEstornarReservasSaida(saida.id, "fiscal");
+      compensacao.registrar("estorno das reservas", () =>
+        rpcAbaterReservasSaida(saida.id, null, "fiscal")
+      );
       try {
         const fresh = await entities.saidas.get(saida.id);
         itensFinais = mergeReservaAbatimentoFlags(updatedItens, fresh?.itens);
@@ -950,7 +1127,7 @@ export async function applySaidaFiscalToggle(
         updatedItens,
         chavesMovimento,
         "fiscal",
-        { persist: false }
+        { persist: false, compensacao }
       );
     }
   }
@@ -958,15 +1135,21 @@ export async function applySaidaFiscalToggle(
   // Status da saída só depois dos tanques/containers e da reserva.
   // Se a gravação falhar, a validação não fica marcada sem data de saída / Expedido.
   const quantidade_total = calcSaidaQuantidadeTotal(itensFinais);
-  await entities.saidas.update(saida.id, {
+  const antesDeGravar = await entities.saidas.get(saida.id);
+  if (assinaturaBaixa(antesDeGravar) !== assinaturaBaixa(saida)) {
+    throw new Error(MSG_SAIDA_ALTERADA);
+  }
+  await gravarSaidaConfirmada(saida.id, {
     ...updates,
     itens: itensFinais,
     quantidade_total,
   });
+  compensacao.confirmar();
 
   // O recálculo lê as saídas persistidas, inclusive as flags por item.
   // Reusa o snapshot já carregado para não repetir 01_transbordos.list.
-  if (estoqueIds.length > 0) {
+  const sincronizarSaldo = async () => {
+    if (estoqueIds.length === 0) return;
     const transbordosSaldo = await ensureTransbordos();
     await syncEstoqueSaldos(
       estoqueIds,
@@ -976,13 +1159,16 @@ export async function applySaidaFiscalToggle(
         vasilhames: [...vasilhameById.values()],
       })
     );
-  }
+  };
 
   return {
-    ...saida,
-    ...updates,
-    itens: itensFinais,
-    quantidade_total,
+    updated: {
+      ...saida,
+      ...updates,
+      itens: itensFinais,
+      quantidade_total,
+    },
+    sincronizarSaldo,
   };
 }
 
@@ -1013,7 +1199,7 @@ async function estornarReservasItensSelecionados(
   itens,
   chavesMovimento,
   origem = "fiscal",
-  { persist = true } = {}
+  { persist = true, compensacao = null } = {}
 ) {
   let changed = false;
   const next = [];
@@ -1043,14 +1229,19 @@ async function estornarReservasItensSelecionados(
             // Baixa parcial (ou legado qty=0) devolve a parcela abatida.
             const nextQty =
               reserva.status === "removida" && atual > 0 ? atual : atual + qtd;
-            await entities.materialReservas.update(reserva.id, {
+            const patch = {
               quantidade: nextQty,
               status: "ativa",
               removido_em: null,
               removido_por_id: null,
               removido_por_nome: null,
               motivo_remocao: null,
-            });
+            };
+            await entities.materialReservas.update(reserva.id, patch);
+            const antes = valoresAnteriores(reserva, patch);
+            compensacao?.registrar("estorno da reserva do item", () =>
+              entities.materialReservas.update(reserva.id, antes)
+            );
             restored = true;
           }
         } catch (err) {
@@ -1058,6 +1249,7 @@ async function estornarReservasItensSelecionados(
             "[saidaFiscal] Falha ao estornar reserva do item desvalidado:",
             err
           );
+          throw err;
         }
       }
       // Não limpa a flag se o estorno da reserva falhou (evita estado órfão).
@@ -1117,9 +1309,18 @@ function sumVolByVasilhame(itens = []) {
 export async function resyncTransbordoStockAfterSaidaEdit(
   previousSaida,
   nextItens = [],
-  { estoque = [], vasilhames = [], transbordos = null, dataSaida = null } = {}
+  {
+    estoque = [],
+    vasilhames: vasilhamesDaTela = [],
+    transbordos = null,
+    dataSaida = null,
+    compensacao = null,
+  } = {}
 ) {
-  const prevItens = previousSaida?.itens || [];
+  // Item ainda pendente nunca saiu do tanque: não há volume a devolver.
+  const prevItens = (previousSaida?.itens || []).filter((item) =>
+    itemFoiBaixado(item, previousSaida)
+  );
   const oldEmb = prevItens.filter(
     (i) =>
       (i.tipo === TIPO_EMBALADO || i.tipo === "embalado") &&
@@ -1138,11 +1339,21 @@ export async function resyncTransbordoStockAfterSaidaEdit(
     ...Object.keys(newConv.map),
   ]);
 
+  // O volume é ajustado pela diferença: precisa partir do valor atual do banco,
+  // não do que estava na tela quando o formulário abriu.
+  let vasilhames = vasilhamesDaTela;
+  if (vasilhameIds.size > 0) {
+    const atuais = await entities.vasilhames.getByIds([...vasilhameIds]);
+    const porId = indexById(vasilhamesDaTela);
+    for (const row of atuais || []) porId.set(String(row.id), row);
+    vasilhames = [...porId.values()];
+  }
   const vasilhameById = indexById(vasilhames);
   const dataSaidaRegistro = dataSaida || todayDateInputValue();
 
   if (vasilhameIds.size > 0) {
     const patches = [];
+    const anteriores = [];
     const seenTargets = new Set();
     for (const vid of vasilhameIds) {
       const item = newConv.itemById[vid] || oldConv.itemById[vid];
@@ -1240,9 +1451,13 @@ export async function resyncTransbordoStockAfterSaidaEdit(
       }
 
       patches.push(patch);
+      anteriores.push({ id: v.id, ...valoresAnteriores(v, patch) });
       vasilhameById.set(String(v.id), { ...v, ...patch });
     }
     if (patches.length > 0) {
+      compensacao?.registrar("volume dos vasilhames", () =>
+        entities.vasilhames.bulkUpdate(anteriores)
+      );
       await entities.vasilhames.bulkUpdate(patches);
     }
   }
@@ -1279,6 +1494,110 @@ export async function resyncTransbordoStockAfterSaidaEdit(
   }
 }
 
+function somarPorChave(itens, tipo, campoId, campoQtd) {
+  const map = new Map();
+  for (const item of itens || []) {
+    if (item?.tipo !== tipo || !item[campoId]) continue;
+    // Movimentação própria: a baixa já foi feita na Industrialização.
+    if (tipo === TIPO_IND_RETORNO_MP && item.movement_id) continue;
+    const id = String(item[campoId]);
+    map.set(id, (map.get(id) || 0) + (Number(item[campoQtd]) || 0));
+  }
+  return map;
+}
+
+/**
+ * Após editar uma saída validada: ajusta vasilhames e matéria-prima da
+ * Industrialização apenas pela diferença entre o que já tinha saído e o que
+ * passa a sair, sobre os valores atuais do banco. Registro sem diferença não
+ * é tocado.
+ */
+export async function resyncIndustrializacaoAfterSaidaEdit(
+  previousSaida,
+  nextItens = [],
+  { dataSaida = null, compensacao = null } = {}
+) {
+  const prevItens = (previousSaida?.itens || []).filter((item) =>
+    itemFoiBaixado(item, previousSaida)
+  );
+  const diferentes = (antes, depois) =>
+    [...new Set([...antes.keys(), ...depois.keys()])].filter(
+      (id) => Math.abs((antes.get(id) || 0) - (depois.get(id) || 0)) > 0.0005
+    );
+
+  const volAntes = somarPorChave(
+    prevItens, TIPO_IND_VASILHAME, "container_id", "volume_solicitado"
+  );
+  const volDepois = somarPorChave(
+    nextItens, TIPO_IND_VASILHAME, "container_id", "volume_solicitado"
+  );
+  const containerIds = diferentes(volAntes, volDepois);
+  if (containerIds.length > 0) {
+    const containers = await resolveContainersByIds(containerIds);
+    for (const id of containerIds) {
+      const c = containers.get(id);
+      if (!c) {
+        throw new Error("Vasilhame da saída não encontrado. Atualize a página.");
+      }
+      const antes = volAntes.get(id) || 0;
+      const depois = volDepois.get(id) || 0;
+      const volume = Number(c.volume) || 0;
+      const expedido = String(c.status || "") === "Expedido" || Boolean(c.departure_date);
+      // Saída total mantém o volume no cadastro: ele já é o conteúdo cheio.
+      const preservado = expedido && volume > 0;
+      const novoVolume = Math.max(
+        0,
+        roundVolume(volume + (preservado ? 0 : antes) - depois)
+      );
+      let patch;
+      if (depois > 0 && novoVolume <= 0) {
+        patch = {
+          status: "Expedido",
+          departure_date: c.departure_date || dataSaida || todayDateInputValue(),
+        };
+      } else if (depois <= 0 && preservado) {
+        patch = { status: "No Pátio", departure_date: null };
+      } else {
+        const dens = parseDensidade(c.density);
+        const liquido = dens > 0 ? novoVolume * dens : Math.max(0, c.net_weight || 0);
+        patch = {
+          volume: novoVolume,
+          net_weight: liquido,
+          gross_weight: (Number(c.tare) || 0) + liquido,
+          status: "No Pátio",
+          departure_date: null,
+        };
+      }
+      const anterior = valoresAnteriores(c, patch);
+      compensacao?.registrar(`vasilhame ${c.container_number || id}`, () =>
+        base44.entities.Container.update(c.id, anterior)
+      );
+      await base44.entities.Container.update(c.id, patch);
+    }
+  }
+
+  const mpAntes = somarPorChave(
+    prevItens, TIPO_IND_RETORNO_MP, "stock_id", "quantidade_solicitada"
+  );
+  const mpDepois = somarPorChave(
+    nextItens, TIPO_IND_RETORNO_MP, "stock_id", "quantidade_solicitada"
+  );
+  for (const id of diferentes(mpAntes, mpDepois)) {
+    const delta = (mpDepois.get(id) || 0) - (mpAntes.get(id) || 0);
+    if (delta > 0) {
+      const res = await deductStock(id, delta);
+      compensacao?.registrar("baixa da matéria-prima", () =>
+        restoreStock(id, quantidadeMovimentada(res, delta))
+      );
+    } else {
+      const res = await restoreStock(id, -delta);
+      compensacao?.registrar("devolução da matéria-prima", () =>
+        deductStock(id, quantidadeMovimentada(res, -delta))
+      );
+    }
+  }
+}
+
 function needsExpedicaoHeal(row) {
   if (!row) return true;
   if (String(row.status || "") !== "Expedido") return true;
@@ -1298,7 +1617,12 @@ function needsExpedicaoHeal(row) {
  */
 export async function reconcileValidatedSaidaEmbalagens(
   saidas = [],
-  { vasilhames = [], containers = [] } = {}
+  {
+    vasilhames = [],
+    containers = [],
+    entitiesApi = entities,
+    indEntities = base44.entities,
+  } = {}
 ) {
   const list = saidas || [];
   if (list.length === 0) return { containersFixed: 0, vasilhamesFixed: 0 };
@@ -1346,7 +1670,7 @@ export async function reconcileValidatedSaidaEmbalagens(
         departure_date: meta.dataSaida || null,
       };
       try {
-        await base44.entities.Container.update(cid, patch);
+        await indEntities.Container.update(cid, patch);
         containersFixed += 1;
       } catch (err) {
         console.error(
@@ -1363,10 +1687,10 @@ export async function reconcileValidatedSaidaEmbalagens(
     const missing = [...vasilhameTargets.keys()].filter((id) => !byId.has(id));
     if (missing.length > 0) {
       const fetched =
-        typeof entities.vasilhames.getByIds === "function"
-          ? await entities.vasilhames.getByIds(missing).catch(() => [])
+        typeof entitiesApi.vasilhames.getByIds === "function"
+          ? await entitiesApi.vasilhames.getByIds(missing).catch(() => [])
           : await Promise.all(
-              missing.map((id) => entities.vasilhames.get(id).catch(() => null))
+              missing.map((id) => entitiesApi.vasilhames.get(id).catch(() => null))
             );
       for (const row of fetched || []) {
         if (row?.id == null) continue;
@@ -1407,7 +1731,7 @@ export async function reconcileValidatedSaidaEmbalagens(
     }
     if (patches.length > 0) {
       try {
-        await entities.vasilhames.bulkUpdate(patches);
+        await entitiesApi.vasilhames.bulkUpdate(patches);
         vasilhamesFixed = patches.length;
       } catch (err) {
         console.error(

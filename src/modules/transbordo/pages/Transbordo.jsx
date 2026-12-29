@@ -5,6 +5,9 @@ import {
   listValidacoesUnificadas,
 } from '@shared/services/validacaoUnificada';
 import { entities } from '@transbordo/services/entities';
+import { useToast } from "@shared/components/ui/use-toast";
+import { criarMonitorGravacoes } from "@shared/lib/monitorGravacoes";
+import CorrecoesPendentes from "@shared/components/CorrecoesPendentes";
 import { listProdutos } from '@transbordo/lib/cadastroProdutosCentral';
 import { listTankas } from '@transbordo/lib/cadastroTankaCentral';
 import { getEstoqueUnidadeEntrada, isUnidadeMassaEntrada, isUnidadeVolumeEntrada, normalizeUnidadeEntrada } from "@transbordo/lib/estoqueSaldo";
@@ -352,6 +355,16 @@ export default function Transbordo() {
   const [deleteId, setDeleteId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [pendentes, setPendentes] = useState([]);
+  const { toast } = useToast();
+  const avisar = (avisos) => {
+    if (!avisos?.length) return;
+    toast({
+      title: "Transbordo gravado com aviso",
+      description: avisos.join(" "),
+      variant: "destructive",
+    });
+  };
   const [page, setPage] = useState(1);
   const loadSeqRef = useRef(0);
   const debouncedSearch = useDebouncedValue(search);
@@ -375,27 +388,37 @@ export default function Transbordo() {
    * e atualizam o estado ao terminar. Resultados de rodadas obsoletas
    * (nova carga ou unmount) são descartados.
    */
-  const runBackgroundMaintenance = async (seq, snapshot) => {
+  const runBackgroundMaintenance = async (seq, snapshot, correcao = null) => {
     setSyncing(true);
+    // Sem `correcao` nada é gravado e as migrações, que criam e excluem linhas,
+    // ficam de fora da tela. Com `correcao` (monitor) percorre tudo: simulado, monta
+    // a prévia sem mexer na tela; real, grava pelo mesmo caminho.
+    const previa = Boolean(correcao?.simular);
+    const seed = {
+      vasilhames: snapshot.brutos.vascs || [],
+      transbordos: snapshot.brutos.trans || [],
+      estoque: snapshot.brutos.ents || [],
+      saidas: snapshot.saics || [],
+    };
+    const db = (correcao || criarMonitorGravacoes(entities, { seed })).entities;
     try {
       let { volumes, prods, entradasDoc } = snapshot;
       let cliens = snapshot.cliens;
       let isos = snapshot.isos;
       let migrationChanged = false;
 
-      // Migrações legadas de embalado rodam no máximo 1x por sessão (evita 4x full-scan a cada visita).
-      if (!Transbordo._legacyMigrationsRan) {
-        Transbordo._legacyMigrationsRan = true;
+      // Migrações legadas de embalado.
+      if (correcao) {
         try {
-          const mig = await migrateEstoqueEmbaladoParaVasilhames();
-          if (mig.deletedEstoque > 0) {
+          const mig = await migrateEstoqueEmbaladoParaVasilhames(db);
+          if (!previa && mig.deletedEstoque > 0) {
             console.info(
               `[ChemFlow] Migrados ${mig.migrated} embalagem(ns) do Estoque → Vasilhames; removidos ${mig.deletedEstoque} do estoque.`
             );
           }
-          const norm = await normalizeBarrilEmbalagensUnitarias();
-          const cons = await consolidateUnitarioVasilhamesDuplicados();
-          if (cons.deleted > 0) {
+          const norm = await normalizeBarrilEmbalagensUnitarias(db);
+          const cons = await consolidateUnitarioVasilhamesDuplicados(db);
+          if (!previa && cons.deleted > 0) {
             console.info(
               `[ChemFlow] Consolidadas ${cons.mergedGroups} embalagem(ns) unitária(s); removidas ${cons.deleted} linha(s) duplicada(s).`
             );
@@ -414,7 +437,15 @@ export default function Transbordo() {
       let saics = snapshot.saics;
       // Só refaz a busca se a migração realmente alterou dados.
       if (migrationChanged) {
-        const fresh = await fetchTransbordoLists({ force: true });
+        const fresh = previa
+          ? {
+              ...snapshot,
+              ents: await db.estoque.list(),
+              trans: await db.transbordos.list(),
+              vascs: await db.vasilhames.list(),
+              saics: await db.saidas.list(),
+            }
+          : await fetchTransbordoLists({ force: true });
         if (seq !== loadSeqRef.current) return;
         volumes = applyDeclaredVolumeDecimals({
           estoque: fresh.ents,
@@ -422,7 +453,6 @@ export default function Transbordo() {
           transbordos: fresh.trans,
           vasilhames: fresh.vascs,
         });
-        void persistDeclaredVolumeDecimals(volumes);
         prods = fresh.prods;
         cliens = fresh.cliens;
         isos = fresh.isos;
@@ -430,6 +460,7 @@ export default function Transbordo() {
         saics = fresh.saics;
       }
 
+      await persistDeclaredVolumeDecimals(volumes, db);
       let transbordosAlinhados = volumes.transbordos;
       let vasilhamesAlinhados = volumes.vasilhames;
       try {
@@ -439,6 +470,7 @@ export default function Transbordo() {
           transbordos: volumes.transbordos,
           vasilhames: volumes.vasilhames,
           saidas: saics,
+          entitiesApi: db,
         });
         transbordosAlinhados = healed.transbordos || transbordosAlinhados;
         vasilhamesAlinhados = healed.vasilhames || vasilhamesAlinhados;
@@ -463,7 +495,7 @@ export default function Transbordo() {
           nextTrans.push({ ...t, ...patch });
         }
         if (densUpdates.length > 0) {
-          await entities.transbordos.bulkUpdate(densUpdates);
+          await db.transbordos.bulkUpdate(densUpdates);
         }
         transbordosAlinhados = nextTrans;
       } catch (densErr) {
@@ -473,20 +505,35 @@ export default function Transbordo() {
         );
       }
       if (seq !== loadSeqRef.current) return;
+      if (previa) return;
       setTransbordos(transbordosAlinhados);
       setProdutos(prods);
       setClientes(cliens);
       setEntradas(volumes.estoque);
         setIsotanques(isos);
         setVasilhames(vasilhamesAlinhados);
+
+      if (!correcao) {
+        const simulacao = criarMonitorGravacoes(entities, { seed: structuredClone(seed) });
+        await runBackgroundMaintenance(seq, structuredClone(snapshot), simulacao);
+        if (seq === loadSeqRef.current) setPendentes(simulacao.pendentes());
+      }
     } catch (maintErr) {
+      if (correcao) throw maintErr;
       console.warn("[Transbordo] Manutenção em segundo plano falhou:", maintErr);
     } finally {
       if (seq === loadSeqRef.current) setSyncing(false);
     }
   };
 
-  const loadData = async ({ silent = false } = {}) => {
+  const aplicarCorrecoes = async () => {
+    const correcao = criarMonitorGravacoes(entities, { simular: false });
+    await loadData({ silent: true, correcao });
+    void loadData({ silent: true });
+    return correcao.resultado;
+  };
+
+  const loadData = async ({ silent = false, correcao = null } = {}) => {
     const seq = ++loadSeqRef.current;
     if (!silent) setLoading(true);
     let snapshot = null;
@@ -500,7 +547,6 @@ export default function Transbordo() {
           transbordos: lists.trans,
           vasilhames: lists.vascs,
         });
-        void persistDeclaredVolumeDecimals(volumes);
         if (seq !== loadSeqRef.current) return null;
         // Primeiro paint com as listas cruas; heals chegam em segundo plano.
         setTransbordos(volumes.transbordos);
@@ -512,6 +558,7 @@ export default function Transbordo() {
         setValidacoesPendentes(lists.validacoesPendentes || []);
         return {
           volumes,
+          brutos: lists,
           prods: lists.prods,
           cliens: lists.cliens,
           isos: lists.isos,
@@ -520,11 +567,14 @@ export default function Transbordo() {
           validacoesPendentes: lists.validacoesPendentes || [],
         };
       });
-    } catch {
+    } catch (err) {
+      if (correcao) throw err;
       if (!silent) setTransbordos([]);
     }
     if (!silent) setLoading(false);
-    if (snapshot) void runBackgroundMaintenance(seq, snapshot);
+    if (!snapshot) return;
+    const manutencao = runBackgroundMaintenance(seq, snapshot, correcao);
+    if (correcao) await manutencao;
   };
 
   useEffect(() => {
@@ -679,7 +729,7 @@ export default function Transbordo() {
   const handleSave = async (data) => {
     setSaveError("");
     try {
-      await persistTransbordo({
+      const { avisos } = await persistTransbordo({
         data,
         editingTransbordo,
         transbordos,
@@ -688,6 +738,7 @@ export default function Transbordo() {
         vasilhames,
         validacoesPendentes,
       });
+      avisar(avisos);
       await loadData({ silent: true });
       setModalOpen(false);
       setEditingTransbordo(null);
@@ -718,7 +769,7 @@ export default function Transbordo() {
         (p) => p.id === toDelete.produto_id
       )?.filtrado;
 
-      await excluirTransbordo({
+      const { avisos } = await excluirTransbordo({
         transbordo: toDelete,
         transbordos,
         isotanques,
@@ -726,9 +777,15 @@ export default function Transbordo() {
         produtoFiltrado,
       });
 
+      avisar(avisos);
       await loadData({ silent: true });
     } catch (err) {
       console.error("[ChemFlow] Erro ao excluir transbordo:", err);
+      toast({
+        title: "Exclusão não concluída",
+        description: err?.message || "Falha ao excluir o transbordo.",
+        variant: "destructive",
+      });
       await loadData({ silent: true });
     }
   };
@@ -767,10 +824,17 @@ export default function Transbordo() {
               )}
             </p>
           </div>
-          <Button onClick={handleNew} className="bg-primary hover:bg-primary/90 gap-2">
-            <Plus className="w-4 h-4" />
-            Novo Transbordo
-          </Button>
+          <div className="flex items-center gap-2">
+            <CorrecoesPendentes
+              pendentes={pendentes}
+              onAplicar={aplicarCorrecoes}
+              disabled={syncing}
+            />
+            <Button onClick={handleNew} className="bg-primary hover:bg-primary/90 gap-2">
+              <Plus className="w-4 h-4" />
+              Novo Transbordo
+            </Button>
+          </div>
         </div>
 
         {/* Filters */}

@@ -39,9 +39,12 @@ import { loteQuantidadeEstoque, loteUnidadeEstoque } from "@transbordo/lib/conve
 import { formatQuantidade } from "@transbordo/lib/format";
 import {
   applyDeclaredVolumeDecimals,
-  persistDeclaredVolumeDecimals,
 } from "@transbordo/lib/declaredVolume";
-import { syncEntradaEstoqueCascade } from "@transbordo/lib/cascadeEntradaUpdate";
+import {
+  syncEntradaEstoqueCascade,
+  validarLotesDaEntrada,
+} from "@transbordo/lib/cascadeEntradaUpdate";
+import { toast } from "@shared/components/ui/use-toast";
 import {
   computeEntradaSaldoResumo,
   persistAjustePatioAlocacoes,
@@ -58,7 +61,7 @@ import { resolveTipoRecebimento } from "@transbordo/lib/tipoRecebimento";
 import { createEntradaCompleta } from "@transbordo/lib/createEntradaCompleta";
 import { prepareEntradaView } from "@industrializacao/lib/syncMpEntradaTransbordo";
 import { syncVasilhamesFromEntradaLotes } from "@transbordo/lib/syncVasilhamesFromEntrada";
-import { reverterTransbordosDaEntrada } from "@transbordo/lib/excluirTransbordo";
+import { excluirEntradaCompleta } from "@transbordo/lib/excluirTransbordo";
 import { findVasilhameExpedidoDaEntrada } from "@transbordo/lib/vasilhamePatio";
 import { useSubmitGuard } from "@/shared/hooks/useSubmitGuard";
 import { peekScrollAnchor, scheduleScrollRestore } from "@shared/lib/preserveScroll";
@@ -202,7 +205,8 @@ export default function Entrada() {
           const recovered = await reconcileEntradasComVasilhames({
             entradas: entradasLista,
             vasilhames: vascs,
-            entities,
+            // Só leitura: a correção do código é gravada em "Correções pendentes".
+            entities: { entradas: entities.entradas },
           });
           entradasLista = recovered.entradas || entradasLista;
         } catch (err) {
@@ -216,12 +220,8 @@ export default function Entrada() {
             transbordos: transbs,
             entradas: entradasLista,
             estoque: ests,
-            entities,
           });
-          if (origemHeal.changed) {
-            vasilhamesLista = origemHeal.vasilhames;
-            invalidateTransbordoWorkspaceCache();
-          }
+          if (origemHeal.changed) vasilhamesLista = origemHeal.vasilhames;
         } catch (err) {
           console.error("[Entrada] Falha ao corrigir tanque de origem:", err);
         }
@@ -232,7 +232,6 @@ export default function Entrada() {
           transbordos: transbs,
           vasilhames: vasilhamesLista,
         });
-        void persistDeclaredVolumeDecimals(volumes);
 
         const baseExtras = [
           ...(prods || []).map((p) => p.cliente_nome),
@@ -510,7 +509,7 @@ export default function Entrada() {
     const [existingEstoque, vasilhamesList, saidasList] = await Promise.all([
       entities.estoque.filter({ entrada_id: editingEntrada.id }),
       Promise.resolve(vasilhamesValidados || []),
-      entities.saidas.list().catch(() => []),
+      entities.saidas.list(),
     ]);
     const estoqueDaEntrada = (existingEstoque || []).filter(
       (e) => !String(e?.grupo_entrada || "").startsWith("TB")
@@ -567,26 +566,27 @@ export default function Entrada() {
     delete entradaPayload.ajuste_alocacoes;
     delete entradaPayload.ajuste_manter_na_origem;
 
-    const savedEntrada = await entities.entradas.update(
-      editingEntrada.id,
-      entradaPayload
-    );
-
     const grupoId = data.grupo_entrada || `GRP-${Date.now()}`;
     const entradaCodigo =
-      idMap[savedEntrada.id] ||
+      idMap[editingEntrada.id] ||
       `E${String(entradas.length + 1).padStart(3, "0")}`;
 
-    const existingByIndex = [...existingEstoque].sort((a, b) => {
-      const da = new Date(a.created_at || a.created_date || 0).getTime();
-      const db = new Date(b.created_at || b.created_date || 0).getTime();
-      return da - db;
-    });
+    // Cada lote do formulário carrega o id do seu registro de estoque.
+    const existingById = new Map(
+      estoqueDaEntrada.map((row) => [String(row.id), row])
+    );
+    const lotesComRef = entradaPayload.lotes || [];
+    entradaPayload.lotes = lotesComRef.map(
+      ({ estoque_ref_id: _ref, ...lote }) => lote
+    );
 
-    const estoqueRecords = (entradaPayload.lotes || []).map((lote, index) => {
+    const estoqueRecords = entradaPayload.lotes.map((lote, index) => {
       const loteQtd = loteQuantidadeEstoque(lote);
       const lotePreco = lote.preco_unitario || data.preco_unitario || 0;
-      const prev = existingByIndex[index];
+      const estoqueRefId = lotesComRef[index]?.estoque_ref_id || null;
+      const prev = estoqueRefId
+        ? existingById.get(String(estoqueRefId))
+        : null;
       const prevLoteJson =
         Array.isArray(prev?.lotes) && prev.lotes[0] ? prev.lotes[0] : null;
       const notaFiscalTroca =
@@ -595,7 +595,8 @@ export default function Entrada() {
         null;
 
       const record = {
-        entrada_id: savedEntrada.id,
+        ...(estoqueRefId ? { _estoqueId: estoqueRefId } : {}),
+        entrada_id: editingEntrada.id,
         entrada_codigo: prev?.entrada_codigo || entradaCodigo,
         grupo_entrada: grupoId,
         cliente_id: nullIfEmpty(data.cliente_id),
@@ -661,6 +662,18 @@ export default function Entrada() {
       return record;
     });
 
+    // Confere os lotes antes da primeira gravação: recusar depois deixaria o
+    // cabeçalho da entrada alterado e os lotes antigos.
+    await validarLotesDaEntrada({
+      entradaId: editingEntrada.id,
+      estoqueRecords,
+    });
+
+    const savedEntrada = await entities.entradas.update(
+      editingEntrada.id,
+      entradaPayload
+    );
+
     const { savedEstoques } = await syncEntradaEstoqueCascade({
       entradaId: savedEntrada.id,
       estoqueRecords,
@@ -719,13 +732,20 @@ export default function Entrada() {
     const snap = peekScrollAnchor();
     setDeleteId(null);
     try {
-      await reverterTransbordosDaEntrada(id);
+      const { avisos } = await excluirEntradaCompleta(id);
+      if (avisos.length) {
+        toast({ title: "Entrada excluída com aviso", description: avisos.join(" "), variant: "destructive" });
+      }
       setEntradas((prev) => prev.filter((e) => e.id !== id));
       setEstoque((prev) => prev.filter((e) => e.entrada_id !== id));
-      await entities.estoque.deleteMany({ entrada_id: id });
-      await entities.entradas.delete(id);
       await loadData({ silent: true });
-    } catch {
+    } catch (err) {
+      console.error("[Entrada] Falha ao excluir:", err);
+      toast({
+        title: "Exclusão não concluída",
+        description: err?.message || "Falha ao excluir a entrada.",
+        variant: "destructive",
+      });
       await loadData({ silent: true });
     }
     scheduleScrollRestore(snap);
@@ -751,6 +771,10 @@ export default function Entrada() {
             : e
         )
       );
+      toast({
+        title: "Não foi possível atualizar o envio de e-mail",
+        variant: "destructive",
+      });
     }
   };
 

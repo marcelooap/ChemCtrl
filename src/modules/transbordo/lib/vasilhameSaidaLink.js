@@ -112,7 +112,7 @@ export function saidaItemSemVasilhame(item, vasilhames = [], options = {}) {
  * Após recriar ou unificar vasilhames, aponta as saídas para o id que permaneceu.
  * `replacements`: [{ from, to }]
  */
-export async function relinkSaidasVasilhameIds(replacements = []) {
+export async function relinkSaidasVasilhameIds(replacements = [], entitiesApi = entities) {
   const map = new Map();
   for (const entry of replacements) {
     const from = String(entry?.from || "").trim();
@@ -122,7 +122,7 @@ export async function relinkSaidasVasilhameIds(replacements = []) {
   }
   if (map.size === 0) return 0;
 
-  const saidas = await entities.saidas.list();
+  const saidas = await entitiesApi.saidas.list();
   const updates = [];
   for (const saida of saidas || []) {
     let changed = false;
@@ -135,6 +135,6 @@ export async function relinkSaidasVasilhameIds(replacements = []) {
     if (changed) updates.push({ id: saida.id, itens });
   }
   if (updates.length === 0) return 0;
-  await entities.saidas.bulkUpdate(updates);
+  await entitiesApi.saidas.bulkUpdate(updates);
   return updates.length;
 }

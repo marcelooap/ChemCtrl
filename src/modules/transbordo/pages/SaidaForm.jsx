@@ -27,7 +27,11 @@ import {
   roundMass,
 } from "@transbordo/lib/format";
 import { todayDateInputValue } from "@/i18n/formatters";
-import { resyncTransbordoStockAfterSaidaEdit } from "@transbordo/lib/saidaFiscal";
+import {
+  resyncIndustrializacaoAfterSaidaEdit,
+  resyncTransbordoStockAfterSaidaEdit,
+} from "@transbordo/lib/saidaFiscal";
+import { comCompensacao } from "@shared/lib/compensacao";
 import { clearSaidaLeituras } from "@transbordo/lib/saidaNovas";
 import { allocateSaidaCodigo } from "@transbordo/lib/allocateBusinessCodes";
 import { buildReservaChave } from "@painel/lib/materialReservas";
@@ -47,7 +51,7 @@ import {
   peekTransbordoWorkspaceLists,
 } from "@transbordo/services/transbordoWorkspace";
 import { emitSaidaChanged } from "@transbordo/lib/saidaSync";
-import { listAllAjustesManuais } from "@transbordo/lib/estoqueAjusteManual";
+import { listAllAjustesManuaisComAviso } from "@transbordo/lib/estoqueAjusteManual";
 import { promoverProdutosPorIds } from "@transbordo/lib/cadastroProdutosCentral";
 import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
 import {
@@ -415,7 +419,7 @@ export default function SaidaForm({
               .filter({ status: "ativa" })
               .catch(() => []),
             listHistoricoTanquePendentes().catch(() => []),
-            listAllAjustesManuais().catch(() => []),
+            listAllAjustesManuaisComAviso(),
             saidaPromise,
           ]);
         if (cancelled) return;
@@ -472,7 +476,6 @@ export default function SaidaForm({
                   vasilhames: vascs || [],
                   containers: Array.isArray(containers) ? containers : [],
                   transbordos: transList || [],
-                  entitiesApi: entities,
                 });
                 const next = (healed.saidas || [])[0];
                 if (next && (healed.updates || []).length > 0 && !cancelled) {
@@ -1164,9 +1167,6 @@ export default function SaidaForm({
         stockSaldos[s.id] = s.current_stock || 0;
       });
 
-      const affectedContainers = new Set();
-      const affectedStocks = new Set();
-
       const isFiscal = editingSaida?.enviado_ao_fiscal;
       const origemPorChave = originalPorChave();
       const jaBaixadoOriginal = (item) => {
@@ -1227,7 +1227,6 @@ export default function SaidaForm({
           containerVolumes[item.container_id] =
             (containerVolumes[item.container_id] || 0) +
             (item.volume_solicitado || 0);
-          affectedContainers.add(item.container_id);
         } else if (
           item.tipo === TIPO_IND_RETORNO_MP &&
           item.stock_id &&
@@ -1236,7 +1235,6 @@ export default function SaidaForm({
           stockSaldos[item.stock_id] =
             (stockSaldos[item.stock_id] || 0) +
             (item.quantidade_solicitada || 0);
-          affectedStocks.add(item.stock_id);
         }
       });
 
@@ -1408,7 +1406,6 @@ export default function SaidaForm({
           const vol = item.volume_solicitado || 0;
           if (isFiscal && jaBaixadoOriginal(item)) {
             containerVolumes[item.container_id] = volAntes - vol;
-            affectedContainers.add(item.container_id);
           }
           const c = containerOriginal[item.container_id];
           const dens =
@@ -1441,7 +1438,6 @@ export default function SaidaForm({
         const qtd = item.quantidade_solicitada || 0;
         if (isFiscal && jaBaixadoOriginal(item)) {
           stockSaldos[item.stock_id] = estoqueAntes - qtd;
-          affectedStocks.add(item.stock_id);
         }
         return {
           ...item,
@@ -1574,44 +1570,37 @@ export default function SaidaForm({
 
       if (isFiscal) {
         // Transbordo: devolve/reaplica saldo de itens removidos/alterados e recalcula estoque.
-        // Industrialização permanece no bloco abaixo (sem alteração de comportamento).
-        await resyncTransbordoStockAfterSaidaEdit(
-          editingSaida,
-          itensPersistidos.filter((item) => item.validado !== false),
-          {
+        // Se o ajuste falhar no meio, tudo volta ao estado anterior — inclusive
+        // a saída —, para que salvar de novo parta de uma base conhecida.
+        const itensBaixados = itensPersistidos.filter(
+          (item) => item.validado !== false
+        );
+        const dataSaidaAjuste =
+          editingSaida?.data_programada || todayDateInputValue() || null;
+        await comCompensacao(async (compensacao) => {
+          compensacao.registrar("dados da saída", async () => {
+            const dadosAnteriores = Object.fromEntries(
+              Object.keys(data).map((key) => [key, editingSaida[key] ?? null])
+            );
+            const desfeito = await rpcSalvarSaidaComReserva({
+              p_id: editingSaida.id,
+              p_data: dadosAnteriores,
+            });
+            if (desfeito.missing) {
+              await entities.saidas.update(editingSaida.id, dadosAnteriores);
+            }
+          });
+          await resyncIndustrializacaoAfterSaidaEdit(editingSaida, itensBaixados, {
+            dataSaida: dataSaidaAjuste,
+            compensacao,
+          });
+          await resyncTransbordoStockAfterSaidaEdit(editingSaida, itensBaixados, {
             estoque: entradas,
             vasilhames,
-            dataSaida:
-              editingSaida?.data_programada || todayDateInputValue() || null,
-          }
-        );
-
-        for (const cid of affectedContainers) {
-          const c = containerOriginal[cid];
-          const newVol = Math.max(0, containerVolumes[cid] || 0);
-          const dens =
-            parseFloat(String(c?.density || "0").replace(",", ".")) || 0;
-          const newNet = dens > 0 ? newVol * dens : Math.max(0, (c?.net_weight || 0));
-          const stillInSaida = formData.itens.some(
-            (i) => i.tipo === TIPO_IND_VASILHAME && i.container_id === cid
-          );
-          await base44.entities.Container.update(cid, {
-            volume: newVol,
-            net_weight: newNet,
-            gross_weight: (c?.tare || 0) + newNet,
-            status: stillInSaida && newVol <= 0 ? "Expedido" : "No Pátio",
-            departure_date:
-              stillInSaida && newVol <= 0
-                ? editingSaida?.data_programada || todayDateInputValue() || null
-                : null,
+            dataSaida: dataSaidaAjuste,
+            compensacao,
           });
-        }
-
-        for (const sid of affectedStocks) {
-          await base44.entities.RawMaterialStock.update(sid, {
-            current_stock: Math.max(0, stockSaldos[sid] || 0),
-          });
-        }
+        });
       }
 
       if (editingSaida?.id && isSaidaModuloPainel(editingSaida)) {

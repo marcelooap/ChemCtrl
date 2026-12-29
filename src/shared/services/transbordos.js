@@ -12,6 +12,8 @@ import {
 } from '@/services/supabase/chemflow';
 import { clampPageSize, pageRange } from '@shared/lib/pagination';
 import { fetchPagedRanges } from '@shared/lib/fetchPagedRanges';
+import { assertBulkFilter } from '@shared/lib/bulkFilter';
+import { comCompensacao } from '@shared/lib/compensacao';
 import {
   TRANSBORDOS_TABLE,
   EXPEDICAO_TABLE,
@@ -400,6 +402,7 @@ export function createTransbordoEntity() {
 
     async deleteMany(query = {}) {
       assertConfigured('transbordos.deleteMany');
+      assertBulkFilter(query, 'transbordos.deleteMany');
       const { error } = await applyQueryFilters(
         chemflowSupabase.from(TRANSBORDOS_TABLE).delete(),
         query
@@ -502,6 +505,7 @@ export function createExpedicaoEntity() {
 
     async deleteMany(query = {}) {
       assertConfigured('expedicao.deleteMany');
+      assertBulkFilter(query, 'expedicao.deleteMany');
       const { error } = await applyQueryFilters(
         chemflowSupabase.from(EXPEDICAO_TABLE).delete(),
         query
@@ -650,21 +654,32 @@ export function createIndTransferUnifiedEntity() {
       throwIfError(tbErr, 'ind.Transfer.create.transbordo');
 
       // Caso 3: Misto (Transbordo + Expedição no mesmo lançamento) -> cria expedições vinculadas
+      const expedicoesVinculadas = [];
       if (split.isMixed) {
-        for (const expDest of split.expedicaoDests) {
-          await expedicaoApi.create({
-            ...enriched,
-            codigo_expedicao: null,
-            transfer_number: null,
-            transbordo_id: tbCreated.id,
-            origem_modulo: TRANSBORDO_ORIGEM_MODULO.INDUSTRIALIZACAO,
-            origens: split.origins,
-            destinos: [expDest],
-          });
-        }
+        // Lançamento misto é um só: ou grava tudo ou nada.
+        await comCompensacao(async (compensacao) => {
+          compensacao.registrar('registro do transbordo', () => this.delete(tbCreated.id));
+          for (const expDest of split.expedicaoDests) {
+            const expRow = await expedicaoApi.create({
+              ...enriched,
+              codigo_expedicao: null,
+              transfer_number: null,
+              transbordo_id: tbCreated.id,
+              origem_modulo: TRANSBORDO_ORIGEM_MODULO.INDUSTRIALIZACAO,
+              origens: split.origins,
+              destinos: [expDest],
+            });
+            if (!expRow?.id) continue;
+            expedicoesVinculadas.push(expRow.id);
+            compensacao.registrar('expedição vinculada', () => expedicaoApi.delete(expRow.id));
+          }
+        });
       }
 
-      return presentIndTransferFromTransbordo(tbCreated);
+      return {
+        ...presentIndTransferFromTransbordo(tbCreated),
+        ...(expedicoesVinculadas.length > 0 ? { expedicoesVinculadas } : {}),
+      };
     },
 
     async update(id, payload) {
