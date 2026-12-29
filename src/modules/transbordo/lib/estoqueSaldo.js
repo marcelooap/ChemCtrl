@@ -2826,28 +2826,6 @@ export function computeEstoqueSaldo(
   vasilhames = [],
   saldoCtx = null
 ) {
-  return computeEstoqueSaldoDetalhe(
-    estoqueItem,
-    transbordos,
-    saidas,
-    vasilhames,
-    saldoCtx
-  ).saldo;
-}
-
-/**
- * Mesmo cálculo de `computeEstoqueSaldo`, informando também quanto saiu além
- * do recebido. O saldo continua limitado a zero; `excedente` existe para a
- * tela avisar em vez de esconder a divergência.
- * @returns {{ saldo: number, excedente: number }}
- */
-export function computeEstoqueSaldoDetalhe(
-  estoqueItem,
-  transbordos,
-  saidas,
-  vasilhames = [],
-  saldoCtx = null
-) {
   const quantidade = getEstoqueQuantidade(estoqueItem);
   const saidoEmb = saldoCtx
     ? saidasEmbaladoFromContext(saldoCtx, estoqueItem) ?? 0
@@ -2874,8 +2852,6 @@ export function computeEstoqueSaldoDetalhe(
     ? roundVolume(bruto)
     : roundQuantidade(bruto);
   const saldo = Math.max(0, arredondado);
-  const excedente =
-    -arredondado > TOLERANCIA_ALINHAMENTO_MASSA_KG ? -arredondado : 0;
   // Residual clássico L×dens após baixa do saldo inteiro
   // (ex.: 1.000 − 999,53 = 0,47 kg). Não zera parcial legítimo (saída inteira).
   if (
@@ -2888,34 +2864,9 @@ export function computeEstoqueSaldoDetalhe(
       TOLERANCIA_ALINHAMENTO_MASSA_KG + 1e-9 &&
     Math.abs(saidoTotal - Math.round(saidoTotal)) > 1e-6
   ) {
-    return { saldo: 0, excedente: 0 };
+    return 0;
   }
-  return { saldo, excedente };
-}
-
-/**
- * Itens convencionais de saídas validadas cujo vasilhame não existe mais.
- * O cálculo depende do vasilhame para achar o lote; sem ele a baixa não é
- * descontada e o saldo volta a subir.
- */
-export function listSaidasSemVasilhame(saidas = [], vasilhames = []) {
-  const ids = new Set((vasilhames || []).map((v) => String(v?.id)));
-  const out = [];
-  for (const saida of saidas || []) {
-    if (!isSaidaValidadaNoModulo(saida, ORIGEM_TRANSBORDO)) continue;
-    for (const item of saida.itens || []) {
-      if (item?.validado === false || item?.tipo !== "convencional") continue;
-      if (!item.vasilhame_id || ids.has(String(item.vasilhame_id))) continue;
-      out.push({
-        saida_id: saida.id,
-        saida_codigo: saida.codigo || "",
-        vasilhame_id: item.vasilhame_id,
-        placa: item.vasilhame_placa || "",
-        lote: item.lote || "",
-      });
-    }
-  }
-  return out;
+  return saldo;
 }
 
 /**

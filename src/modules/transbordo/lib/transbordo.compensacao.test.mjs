@@ -38,6 +38,11 @@ const inicial = () => ({
   t_saidas: [{ id: SAIDA, codigo: "S1", status: "Pendente", itens: [{ tipo: "convencional", vasilhame_id: TANQUE }] }],
   "01_estoque_produtos": [
     {
+      id: 89, legacy_estoque_id: ESTOQUE, legacy_entrada_id: uuid(9), id_entrada: "E1", origem: "ARMAZENAGEM",
+      produto_id: PRODUTO, produto_nome: "P", produto_codigo: "P1", cliente_id: CLIENTE, lote: "L1", densidade: "1",
+      unidade_medida: "L", tipo_recebimento: "GRANEL", saldo_inicial: 1500, saldo_final: 1500, updated_at: "v1",
+    },
+    {
       id: 90, legacy_estoque_id: uuid(8), origem: "ARMAZENAGEM", transbordo_id: OP,
       produto_nome: "P", saldo_inicial: 5, saldo_final: 5, validacao: "PENDENTE", updated_at: "v1",
     },

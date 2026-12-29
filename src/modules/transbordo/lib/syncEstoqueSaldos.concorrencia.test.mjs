@@ -9,9 +9,7 @@ const consulta = { select: () => consulta, order: () => consulta, range: async (
 chemflowSupabase.from = () => consulta;
 const { entities } = await import("@transbordo/services/entities");
 const { ESTOQUE_CONFLITO } = await import("@transbordo/services/estoqueProdutos");
-const { syncEstoqueSaldos, computeEstoqueSaldoDetalhe, listSaidasSemVasilhame } = await import(
-  "./estoqueSaldo.js"
-);
+const { syncEstoqueSaldos, computeEstoqueSaldo } = await import("./estoqueSaldo.js");
 
 const lote = (extra) => ({
   id: "e1",
@@ -109,18 +107,7 @@ test("lotes do mesmo tanque: calcular só o segundo não toma o volume do primei
   assert.equal(soB.has("a"), false);
 });
 
-test("saída maior que a entrada: saldo zero e excedente informado", () => {
-  const { saldo, excedente } = computeEstoqueSaldoDetalhe(lote(), [], [saidaEmb(1300)], []);
-  assert.deepEqual([saldo, excedente], [0, 300]);
-  const normal = computeEstoqueSaldoDetalhe(lote(), [], [saidaEmb(400)], []);
-  assert.deepEqual([normal.saldo, normal.excedente], [600, 0]);
-});
-
-test("saída validada com vasilhame excluído é listada", () => {
-  const saida = {
-    ...saidaEmb(1),
-    itens: [{ tipo: "convencional", vasilhame_id: "v1", validado: true, vasilhame_placa: "AAA" }],
-  };
-  assert.equal(listSaidasSemVasilhame([saida], [{ id: "v1" }]).length, 0);
-  assert.deepEqual(listSaidasSemVasilhame([saida], []).map((s) => s.placa), ["AAA"]);
+test("saída maior que a entrada não deixa saldo negativo", () => {
+  assert.equal(computeEstoqueSaldo(lote(), [], [saidaEmb(1300)], []), 0);
+  assert.equal(computeEstoqueSaldo(lote(), [], [saidaEmb(400)], []), 600);
 });

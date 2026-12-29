@@ -3,10 +3,13 @@ import { entities } from "@transbordo/services/entities";
 import { createGranelEntrada } from "@transbordo/lib/createGranelEntrada";
 import { createEntradaCompleta } from "@transbordo/lib/createEntradaCompleta";
 import { persistTransbordo } from "@transbordo/lib/persistTransbordo";
+import { conferirOrigensDoTransbordo } from "@transbordo/lib/travaQuantidade";
 import {
   getLoteQuantidadeDeclarada,
   kgToLoteUnidade,
   litrosToGal,
+  loteQuantidadeEstoque,
+  loteUnidadeEstoque,
 } from "@transbordo/lib/conversao";
 import { listTankas } from "@transbordo/lib/cadastroTankaCentral";
 import {
@@ -1228,6 +1231,32 @@ function swapGranelPlaceholders(transbordoPayload, savedEstoques, entradaCodigo)
 }
 
 /**
+ * Confere as quantidades antes de aprovar: depois da aprovação a recusa
+ * deixaria o registro validado sem transbordo (ou uma entrada sem uso).
+ */
+async function conferirQuantidadesDaOperacao({ tipo, granel_payload, transbordo_payload }) {
+  let operacao = transbordo_payload;
+  let estoqueConhecido = [];
+  if (tipo === "granel_transbordo") {
+    // Os lotes ainda não existem no estoque: vale a quantidade que será recebida.
+    estoqueConhecido = (granel_payload?.lotes || []).map((lote, i) => ({
+      id: `granel-a-receber-${i}`,
+      lote: lote.lote,
+      lotes: [lote],
+      densidade: lote.densidade,
+      saldo_inicial: loteQuantidadeEstoque(lote),
+      unidade_medida: loteUnidadeEstoque(lote),
+    }));
+    operacao = swapGranelPlaceholders(operacao, estoqueConhecido, "Granel");
+  }
+  await conferirOrigensDoTransbordo({
+    operacao,
+    transbordos: await entities.transbordos.list(),
+    estoqueConhecido,
+  });
+}
+
+/**
  * Efetiva o movimento físico (entrada granel + transbordo) a partir dos
  * payloads da validação. Usado pelo Transbordo e pela Industrialização.
  *
@@ -1243,6 +1272,7 @@ export async function persistOperacaoFromValidacao({
 }) {
   let entradaId = null;
   let estoqueProdutosIds = [];
+  let estoqueConhecido = [];
   const { produto_acabado_industrializacao: _pa, ...dadosTransbordo } =
     transbordoPayload || {};
   let nextTransbordo = sanitizeFkIdsInPayload(dadosTransbordo);
@@ -1257,6 +1287,7 @@ export async function persistOperacaoFromValidacao({
       const { savedEntrada, savedEstoques, entrada_codigo } =
         await resolveEstoqueFromMpRows(mpRows);
       entradaId = savedEntrada?.id || null;
+      estoqueConhecido = savedEstoques || [];
       nextTransbordo = swapGranelPlaceholders(
         nextTransbordo,
         savedEstoques || [],
@@ -1269,6 +1300,7 @@ export async function persistOperacaoFromValidacao({
       const { savedEntrada, savedEstoques, entrada_codigo } =
         await createGranelEntrada({ data: granelSafe });
       entradaId = savedEntrada?.id || null;
+      estoqueConhecido = savedEstoques || [];
       estoqueProdutosIds = (savedEstoques || [])
         .map((row) => row?.estoque_produtos_id)
         .filter((id) => id != null);
@@ -1305,6 +1337,8 @@ export async function persistOperacaoFromValidacao({
     isotanques,
     vasilhames,
     excludeValidacaoId,
+    estoqueConhecido,
+    listasAtuais: true,
     validacoesPendentes: (validacoesPendentes || []).filter(
       (v) => String(v?.status || "").toLowerCase() === "pendente"
     ),
@@ -1356,7 +1390,8 @@ function isAlreadyValidatedError(err) {
  * Materializa entrada/transbordo após a aprovação atômica e grava o vínculo
  * de volta no registro de validação (01_vasilhames).
  */
-async function materializarOperacaoAposAprovacao(atual) {
+async function materializarOperacaoAposAprovacao(atual, { conferida = false } = {}) {
+  if (!conferida) await conferirQuantidadesDaOperacao(atual);
   const opResult = await persistOperacaoFromValidacao({
     tipo: atual.tipo,
     granelPayload: atual.granel_payload,
@@ -1444,6 +1479,10 @@ export async function efetivarValidacao({ id, tabela = null, validadoPor = null 
     };
   }
 
+  if (precisaMaterializarTransbordo(atual)) {
+    await conferirQuantidadesDaOperacao(atual);
+  }
+
   let result;
   try {
     result = await aprovarRegistroValidacaoAtomico({
@@ -1474,7 +1513,7 @@ export async function efetivarValidacao({ id, tabela = null, validadoPor = null 
   // (`granel_transbordo` ou `transbordo`) ainda sem transbordo efetivado,
   // cria a entrada em 01_estoque_produtos (se granel_transbordo) e o transbordo em 01_transbordos.
   if (precisaMaterializarTransbordo(atual)) {
-    await materializarOperacaoAposAprovacao(atual);
+    await materializarOperacaoAposAprovacao(atual, { conferida: true });
   }
 
   const refreshed = await refreshValidacaoRow(atual);

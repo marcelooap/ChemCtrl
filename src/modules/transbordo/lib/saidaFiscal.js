@@ -47,6 +47,11 @@ import {
   resolveVasilhameDaSaida,
   saidaItemSemVasilhame,
 } from "@transbordo/lib/vasilhameSaidaLink";
+import {
+  conferirAumentoNaSaida,
+  conferirItensDaSaida,
+  conteudoDoVasilhame,
+} from "@transbordo/lib/travaQuantidade";
 import { comCompensacao } from "@shared/lib/compensacao";
 import { toast } from "@shared/components/ui/use-toast";
 
@@ -743,7 +748,23 @@ async function movimentarSaidaFiscal(
     }
   });
 
+  // Confere antes da primeira gravação, já com os tanques lidos do banco.
+  const pendentesDeBaixa = new Set(
+    itens.filter((item) => !itemFoiBaixado(item, saida)).map((item) => itensAll.indexOf(item))
+  );
+  const conferirQuantidades = async () => {
+    if (!checked) return;
+    await conferirItensDaSaida({
+      saidaId: saida.id,
+      itens: updatedItens.filter((_, i) => pendentesDeBaixa.has(i)),
+      vasilhameById,
+      containerById,
+      transbordos: allTransbordos,
+    });
+  };
+
   const vasilhameIds = Object.keys(volByVasilhame);
+  if (vasilhameIds.length === 0) await conferirQuantidades();
   if (vasilhameIds.length > 0) {
     // Volume fresco do banco em lote — evita N+1 e residual fantasma.
     const freshRows =
@@ -815,6 +836,8 @@ async function movimentarSaidaFiscal(
         }
       }
     }
+
+    await conferirQuantidades();
 
     const vasilhameUpdates = [];
     for (const vid of Object.keys(volByVasilhame)) {
@@ -1380,6 +1403,13 @@ export async function resyncTransbordoStockAfterSaidaEdit(
       // Saída total mantém volume/peso no cadastro (auditoria). Nesses casos,
       // currentVol já é o volume total do vasilhame — não somar oldVol em cima.
       const expedidoComVolumePreservado = wasExpedido && currentVol > 0;
+      conferirAumentoNaSaida({
+        nome: v.placa,
+        antes: oldVol,
+        depois: newVolTaken,
+        volume: conteudoDoVasilhame(v),
+        jaSaiu: wasExpedido,
+      });
       const volAdj = expedidoComVolumePreservado
         ? -newVolTaken
         : oldVol - newVolTaken;
@@ -1545,6 +1575,13 @@ export async function resyncIndustrializacaoAfterSaidaEdit(
       const expedido = String(c.status || "") === "Expedido" || Boolean(c.departure_date);
       // Saída total mantém o volume no cadastro: ele já é o conteúdo cheio.
       const preservado = expedido && volume > 0;
+      conferirAumentoNaSaida({
+        nome: c.container_number,
+        antes,
+        depois,
+        volume,
+        jaSaiu: expedido,
+      });
       const novoVolume = Math.max(
         0,
         roundVolume(volume + (preservado ? 0 : antes) - depois)

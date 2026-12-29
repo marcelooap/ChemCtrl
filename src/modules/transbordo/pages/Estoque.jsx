@@ -64,7 +64,6 @@ import { uniqueClientesByNome } from "@painel/lib/recebimentoCatalog";
 import { ESTOQUE_STATUS_WMS_EVENT } from "@transbordo/lib/saidaStatusWms";
 import { buildEstoqueView } from "@transbordo/lib/estoqueView";
 import { useSubmitGuard } from "@/shared/hooks/useSubmitGuard";
-import EstoqueDivergenciasAviso from "@transbordo/components/estoque/EstoqueDivergenciasAviso";
 import { peekScrollAnchor, scheduleScrollRestore } from "@shared/lib/preserveScroll";
 
 const STATUS_OPTIONS = [
@@ -154,7 +153,6 @@ export default function Estoque() {
   const [saidas, setSaidas] = useState([]);
   const [vasilhames, setVasilhames] = useState([]);
   const [ajustesManuais, setAjustesManuais] = useState([]);
-  const [saidasSemVasilhame, setSaidasSemVasilhame] = useState([]);
   const [bloqueiosAtivos, setBloqueiosAtivos] = useState(() => peekBloqueiosAtivos() || []);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState(() =>
@@ -186,7 +184,6 @@ export default function Estoque() {
     setTransbordos(view.transbordos);
     setSaidas(view.saidas);
     setVasilhames(view.vasilhames);
-    setSaidasSemVasilhame(view.saidasSemVasilhame || []);
   };
 
   /**
@@ -719,11 +716,6 @@ export default function Estoque() {
           </div>
         </div>
       </div>
-
-      <EstoqueDivergenciasAviso
-        estoque={estoque}
-        saidasSemVasilhame={saidasSemVasilhame}
-      />
 
       {/* Table */}
       <div className="bg-card rounded-xl border border-border shadow-sm flex flex-col flex-1 min-h-0 overflow-hidden">

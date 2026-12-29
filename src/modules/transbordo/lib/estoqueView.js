@@ -3,13 +3,12 @@ import {
 } from "@transbordo/lib/declaredVolume";
 import {
   compareOrdemReivindicacao,
-  computeEstoqueSaldoDetalhe,
+  computeEstoqueSaldo,
   computeEstoqueQuantidadesPorLocal,
   createEstoqueSaldoContext,
   getEstoqueQuantidade,
   getEstoqueUnidade,
   hydrateEstoqueFiscal,
-  listSaidasSemVasilhame,
 } from "@transbordo/lib/estoqueSaldo";
 import { isEstoqueEmbalagemUnitaria } from "@transbordo/lib/transbordoEmbalado";
 import {
@@ -95,7 +94,7 @@ export async function buildEstoqueView(
     const quantidade = getEstoqueQuantidade(hydrated);
     const unidade_medida = getEstoqueUnidade(hydrated);
     const itemOp = { ...hydrated, quantidade, unidade_medida };
-    const { saldo: saldo_final, excedente } = computeEstoqueSaldoDetalhe(
+    const saldo_final = computeEstoqueSaldo(
       itemOp,
       volumes.transbordos,
       saidas,
@@ -115,7 +114,6 @@ export async function buildEstoqueView(
       saldo_final,
       saldo_atual: saldo_final,
       expedido: Math.max(0, quantidade - saldo_final),
-      saldo_excedente: excedente,
       locaisSaldo,
     });
   }
@@ -126,6 +124,5 @@ export async function buildEstoqueView(
     saidas,
     vasilhames: volumes.vasilhames,
     volumes,
-    saidasSemVasilhame: listSaidasSemVasilhame(saidas, volumes.vasilhames),
   };
 }

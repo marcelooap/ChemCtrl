@@ -31,6 +31,7 @@ import {
   isOrigemEmbaladoMassa,
   resolveVasilhameNumeroOp,
 } from '@transbordo/lib/vasilhameComposicao';
+import { conferirOrigensDoTransbordo, mesclarComBanco } from '@transbordo/lib/travaQuantidade';
 import { syncTankaVasilhamesAfterOrigem } from '@transbordo/lib/tankaVolume';
 import {
   litrosRecebidosDoVasilhame,
@@ -635,6 +636,7 @@ async function gravarTransbordo({
   validacoesPendentes = [],
   excludeValidacaoId = null,
   ajustes = [],
+  estoqueConhecido = [],
 }, entities) {
       const editingIdEarly = editingTransbordo?.id || data?.id || null;
 
@@ -752,6 +754,16 @@ async function gravarTransbordo({
               }),
           ...(lotesRet.length > 0 ? { lotes_retirados: lotesRet } : {}),
         };
+      });
+      await conferirOrigensDoTransbordo({
+        operacao: { densidade: data.densidade, origens },
+        anterior:
+          editingTransbordo ||
+          (editingIdEarly &&
+            transbordos.find((t) => String(t.id) === String(editingIdEarly))) ||
+          null,
+        transbordos,
+        estoqueConhecido,
       });
       let destinos = (data.destinos || []).map((d) => {
         const volume_total = roundVolume(d.volume_total || d.volume || 0);
@@ -1326,14 +1338,18 @@ async function gravarTransbordo({
  */
 export async function persistTransbordo(params) {
   const editingId = params.editingTransbordo?.id || null;
-  let entrada = params;
+  // Outro usuário pode ter transbordado do mesmo lote depois que a tela abriu.
+  const transbordos = params.listasAtuais
+    ? params.transbordos
+    : mesclarComBanco(params.transbordos, await entities.transbordos.list());
+  let entrada = { ...params, transbordos };
   if (editingId) {
     // A lista da tela pode estar desatualizada; desfazer aportes sobre ela erraria o volume.
     const [atual, vasilhames] = await Promise.all([
       transbordoAtual(params.editingTransbordo),
       entities.vasilhames.list(),
     ]);
-    entrada = { ...params, editingTransbordo: atual, vasilhames };
+    entrada = { ...entrada, editingTransbordo: atual, vasilhames };
   }
 
   const { savedTransbordo, affectedEstoqueIds, produtoFiltrado, filtroEmUso } =
