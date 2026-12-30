@@ -56,10 +56,20 @@ export function contarEmbalagensUnitarias(value) {
   return Math.max(1, Math.round(n));
 }
 
+/** Diferença origem × destinos abaixo disto é arredondamento, não divergência. */
+const TOLERANCIA_FECHAMENTO_L = 0.01;
+
+/**
+ * Sobra que não abre outra embalagem. O dobro da tolerância de fechamento porque
+ * a contagem também roda em kg (origem embalada), onde a densidade amplia a sobra.
+ */
+const SOBRA_ARREDONDAMENTO_EMBALAGEM = 0.02;
+
 /**
  * Qtd. de embalagens físicas (IBC, bombona, tambor).
  * Qualquer volume positivo abaixo da capacidade ainda é 1 embalagem
- * (411 L num IBC de 1.000 L → 1). O resto acima das cheias abre outra.
+ * (411 L num IBC de 1.000 L → 1). O resto acima das cheias abre outra,
+ * salvo sobra de arredondamento (1.665,58 L em bombonas de 208,197 L → 8, não 9).
  */
 export function qtdEmbalagensFromVolume(total, volumePorEmbalagem) {
   const t = roundVolume(total);
@@ -67,7 +77,43 @@ export function qtdEmbalagensFromVolume(total, volumePorEmbalagem) {
   if (!(t > 0) || !(per > 0)) return 0;
   const cheias = Math.floor((t + 1e-9) / per);
   const resto = roundVolume(t - cheias * per);
-  return Math.max(1, cheias + (resto > 0 ? 1 : 0));
+  return Math.max(1, cheias + (resto > SOBRA_ARREDONDAMENTO_EMBALAGEM ? 1 : 0));
+}
+
+/**
+ * Fecha destinos com o volume retirado de cada origem quando a diferença é só
+ * arredondamento (< 0,01 L): 8 × 208,197 = 1.665,576 L para um saldo de 1.665,58 L.
+ * O último destino da origem absorve a sobra, para o saldo zerar.
+ * Diferença de 0,01 L ou mais é divergência real e fica como está.
+ */
+export function alinharDestinosAsOrigens(origens = [], destinos = []) {
+  const volumeDe = (d) => roundVolume(d.volume_total || d.volume || 0);
+  const alinhados = [...destinos];
+  for (const o of origens) {
+    if (!o._uid) continue;
+    const indices = destinos
+      .map((_, i) => i)
+      .filter((i) => destinos[i].origem_uid === o._uid && volumeDe(destinos[i]) > 0);
+    const retirado = roundVolume(o.volume_retirado || 0);
+    if (!(retirado > 0) || indices.length === 0) continue;
+    const destinado = indices.reduce((s, i) => s + volumeDe(destinos[i]), 0);
+    const diff = roundVolume(retirado - destinado);
+    if (diff === 0 || Math.abs(diff) >= TOLERANCIA_FECHAMENTO_L) continue;
+    const ultimo = indices[indices.length - 1];
+    const d = destinos[ultimo];
+    const anterior = volumeDe(d);
+    const volume = roundVolume(anterior + diff);
+    if (!(volume > 0)) continue;
+    alinhados[ultimo] = {
+      ...d,
+      volume,
+      volume_total: volume,
+      ...(Number(d.peso_liquido) > 0
+        ? { peso_liquido: roundMass((Number(d.peso_liquido) * volume) / anterior) }
+        : {}),
+    };
+  }
+  return alinhados;
 }
 
 /**

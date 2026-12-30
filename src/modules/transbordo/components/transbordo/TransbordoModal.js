@@ -11,7 +11,7 @@ import OrigemCard from "./OrigemCard";
 import DestinoCard from "./DestinoCard";
 import { assertLotesDisponiveis, assertOrigensNaoBloqueadas } from "@industrializacao/lib/lotBlockRpc";
 import { listBloqueiosAtivos, peekBloqueiosAtivos, indexBloqueiosAtivos, getResumoBloqueioEstoque, getBloqueioVasilhame, isTankaLoteBloqueado, BLOQUEIOS_CHANGED_EVENT, } from "@shared/lib/bloqueiosSaldo";
-import { distributeByWeights, formatVolume, formatMass, parseDensidade, roundVolume, roundMass, kgLotesToLitrosInteiros, qtdEmbalagensFromVolume, litrosFromMassaKg, massaKgFromLitrosOperacionais, resolveMassaOperacionalKg, } from "@transbordo/lib/format";
+import { alinharDestinosAsOrigens, distributeByWeights, formatVolume, formatMass, parseDensidade, roundVolume, roundMass, kgLotesToLitrosInteiros, qtdEmbalagensFromVolume, litrosFromMassaKg, massaKgFromLitrosOperacionais, resolveMassaOperacionalKg, } from "@transbordo/lib/format";
 import { loteToKg, loteToLitros, saldoKgToLitros, applyPesoLiquidoForaMargem } from "@transbordo/lib/conversao";
 import { computeDisponivelTransbordo, computeEstoqueLocaisPersistidos, embaladoSaldoToLitros, getEstoqueUnidadeEntrada, isEstoqueEmbalado, isUnidadeMassaEntrada, normalizeUnidadeEntrada, saldoPatioGalEmLitros, } from "@transbordo/lib/estoqueSaldo";
 import { findAllLinkedTransbordos, multipleTransbordosMessage, } from "@transbordo/lib/findLinkedTransbordo";
@@ -928,7 +928,9 @@ export default function TransbordoModal({ open, onClose, onSave, editingTransbor
     // Formulário operacional sempre em L; massa operacional preserva residual
     // (peso líquido fora da margem) quando coerente com L×densidade.
     const volumeOrigens = roundVolume(origens.reduce((sum, o) => sum + (o.volume_retirado || 0), 0));
-    const volumeDestinos = roundVolume(destinos.reduce((sum, d) => sum + (d.volume_total || d.volume || 0), 0));
+    // Sobra de arredondamento (< 0,01 L) já absorvida: é o que confere e o que grava.
+    const destinosAlinhados = alinharDestinosAsOrigens(origens, destinos);
+    const volumeDestinos = roundVolume(destinosAlinhados.reduce((sum, d) => sum + (d.volume_total || d.volume || 0), 0));
     const massaFromOrigens = roundMass(origens.reduce((sum, o) => {
         const vol = Number(o.volume_retirado) || 0;
         const fromVol = densidade > 0 ? roundMass(vol * densidade) : 0;
@@ -954,7 +956,7 @@ export default function TransbordoModal({ open, onClose, onSave, editingTransbor
     const volumesMatch = Math.abs(volumeOrigens - volumeDestinos) === 0;
     const findOrigemDesbalanceada = () => origens.find((o) => {
         const volO = roundVolume(o.volume_retirado || 0);
-        const volD = roundVolume(destinos
+        const volD = roundVolume(destinosAlinhados
             .filter((d) => d.origem_uid === o._uid)
             .reduce((s, d) => s + (d.volume_total || d.volume || 0), 0));
         return volO !== volD;
@@ -1266,8 +1268,8 @@ export default function TransbordoModal({ open, onClose, onSave, editingTransbor
             };
         });
         const destinosOrdered = [
-            ...origens.flatMap((o) => destinos.filter((d) => d.origem_uid && d.origem_uid === o._uid)),
-            ...destinos.filter((d) => !d.origem_uid || !origens.some((o) => o._uid === d.origem_uid)),
+            ...origens.flatMap((o) => destinosAlinhados.filter((d) => d.origem_uid && d.origem_uid === o._uid)),
+            ...destinosAlinhados.filter((d) => !d.origem_uid || !origens.some((o) => o._uid === d.origem_uid)),
         ];
         const origemPorUid = new Map(origensNorm.map((o) => [o._uid, o]));
         const destinosNorm = destinosOrdered.map((d) => {
@@ -1538,7 +1540,7 @@ export default function TransbordoModal({ open, onClose, onSave, editingTransbor
                                                 const destinosDaOrigem = destinos
                                                     .map((d, globalIdx) => ({ d, globalIdx }))
                                                     .filter(({ d }) => d.origem_uid === origem._uid);
-                                                const volumeDestinadoOrigem = roundVolume(destinosDaOrigem.reduce((s, { d }) => s + (d.volume_total || d.volume || 0), 0));
+                                                const volumeDestinadoOrigem = roundVolume(destinosDaOrigem.reduce((s, { globalIdx }) => s + (destinosAlinhados[globalIdx].volume_total || destinosAlinhados[globalIdx].volume || 0), 0));
                                                 return (_jsx(OrigemCard, { index: idx, origem: origem, entradaOptions: adjustOptionsForOrigem(filteredEntradas, origem), tankaOptions: adjustOptionsForOrigem(tankasOperacionais, origem, { keepZeroSaldo: true }), vasilhameOptions: adjustOptionsForOrigem(vasilhamesNoPatio, origem), embaladoOptions: adjustOptionsForOrigem(entradasEmbaladas, origem), densidade: densidade, onChange: (data) => handleUpdateOrigem(idx, data), onDensidadeResolved: handleDensidadeFromOrigem, onRemove: () => handleRemoveOrigem(idx), readOnly: readOnly, lockOrigem: lockOrigens, lockOrigemTipo: lockOrigemTipo, collapsed: !!collapsedOrigens[idx], onToggleCollapse: () => toggleOrigemCollapse(idx), volumeDestinado: volumeDestinadoOrigem, destinosCount: destinosDaOrigem.length, onAddDestino: () => handleAddDestino(origem._uid), children: destinosDaOrigem.map(({ d, globalIdx }, localIdx) => {
                                                         return (_jsx(DestinoCard, { index: localIdx, destino: d, isotanques: tankasOperacionais, vasilhames: vasilhames, produtoId: produtoId, produtoNome: produtoNome, produtoCodigo: produtoCodigo, clienteId: clienteId, clienteNome: clienteNome, densidade: densidade, preserveEntryMass: false, unidadeEntrada: "L", exigeDensidade: origem.tipo_origem === "embalado" ||
                                                                 Boolean(origem.embalado), onChange: (data) => handleUpdateDestino(globalIdx, data), onRemove: () => handleRemoveDestino(globalIdx), readOnly: readOnly, collapsed: !!collapsedDestinos[globalIdx], onToggleCollapse: () => toggleDestinoCollapse(globalIdx), excludeTransbordoId: editingIdForSaldo, excludeTransbordoCodigo: editingCodigoTransbordo, todosDestinos: destinos, validacoesPendentes: validacoesPendentes }, `${d.origem_uid || "d"}-${globalIdx}`));

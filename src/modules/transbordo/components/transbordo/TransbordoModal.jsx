@@ -34,6 +34,7 @@ import {
   BLOQUEIOS_CHANGED_EVENT,
 } from "@shared/lib/bloqueiosSaldo";
 import {
+  alinharDestinosAsOrigens,
   distributeByWeights,
   formatVolume,
   formatMass,
@@ -1148,8 +1149,10 @@ export default function TransbordoModal({
   const volumeOrigens = roundVolume(
     origens.reduce((sum, o) => sum + (o.volume_retirado || 0), 0)
   );
+  // Sobra de arredondamento (< 0,01 L) já absorvida: é o que confere e o que grava.
+  const destinosAlinhados = alinharDestinosAsOrigens(origens, destinos);
   const volumeDestinos = roundVolume(
-    destinos.reduce((sum, d) => sum + (d.volume_total || d.volume || 0), 0)
+    destinosAlinhados.reduce((sum, d) => sum + (d.volume_total || d.volume || 0), 0)
   );
   const massaFromOrigens = roundMass(
     origens.reduce((sum, o) => {
@@ -1188,7 +1191,7 @@ export default function TransbordoModal({
     origens.find((o) => {
       const volO = roundVolume(o.volume_retirado || 0);
       const volD = roundVolume(
-        destinos
+        destinosAlinhados
           .filter((d) => d.origem_uid === o._uid)
           .reduce((s, d) => s + (d.volume_total || d.volume || 0), 0)
       );
@@ -1578,9 +1581,9 @@ export default function TransbordoModal({
     });
     const destinosOrdered = [
       ...origens.flatMap((o) =>
-        destinos.filter((d) => d.origem_uid && d.origem_uid === o._uid)
+        destinosAlinhados.filter((d) => d.origem_uid && d.origem_uid === o._uid)
       ),
-      ...destinos.filter(
+      ...destinosAlinhados.filter(
         (d) => !d.origem_uid || !origens.some((o) => o._uid === d.origem_uid)
       ),
     ];
@@ -2050,7 +2053,11 @@ export default function TransbordoModal({
                     .filter(({ d }) => d.origem_uid === origem._uid);
                   const volumeDestinadoOrigem = roundVolume(
                     destinosDaOrigem.reduce(
-                      (s, { d }) => s + (d.volume_total || d.volume || 0),
+                      (s, { globalIdx }) =>
+                        s +
+                        (destinosAlinhados[globalIdx].volume_total ||
+                          destinosAlinhados[globalIdx].volume ||
+                          0),
                       0
                     )
                   );
